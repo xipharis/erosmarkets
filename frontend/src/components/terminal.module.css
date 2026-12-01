@@ -1,0 +1,112 @@
+.terminal {
+  --text-2xs: 0.6875rem;
+  --text-2xs--line-height: 1rem;
+  --text-xs: 0.75rem;
+  --text-xs--line-height: 1.125rem;
+  --text-sm: 0.8125rem;
+  --text-sm--line-height: 1.25rem;
+  --text-base: 0.9375rem;
+  --text-base--line-height: 1.375rem;
+  --text-lg: 1.125rem;
+  --text-lg--line-height: 1.5rem;
+}
+
+.terminal :global(.label) {
+  font-size: 0.6875rem;
+  line-height: 1rem;
+  letter-spacing: 0.035em;
+}
+
+.marketBar {
+  display: flex;
+  align-items: stretch;
+  min-width: 0;
+  border: 1px solid var(--color-line-strong);
+  border-radius: var(--radius-box) var(--radius-box) 0 0;
+  overflow: clip;
+  background: var(--color-panel);
+}
+.marketBar > :last-child { flex: 1; min-width: 0; border-left: 1px solid var(--color-line); }
+
+.workspace {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-areas: "chart" "trade" "account" "book" "trades" "activity";
+  gap: 1px;
+  border: 1px solid var(--color-line-strong);
+  border-top: 0;
+  border-radius: 0 0 var(--radius-box) var(--radius-box);
+  overflow: clip;
+  background: var(--color-line);
+}
+.workspace > * { min-width: 0; background: var(--color-ground); }
+.chart { grid-area: chart; display: flex; min-height: 20rem; }
+.chart > * { flex: 1; }
+.trade { grid-area: trade; display: flex; flex-direction: column; }
+.trade > :first-child { height: auto; }
+.book { grid-area: book; display: flex; min-height: 0; }
+.book > * { flex: 1; }
+.trades { grid-area: trades; display: flex; min-height: 0; max-height: 28rem; }
+.trades > * { flex: 1; }
+.account { grid-area: account; }
+.activity { grid-area: activity; }
+.activityBar { display: flex; min-width: 0; border-bottom: 1px solid var(--color-line); }
+.activityContent { min-height: 9rem; max-height: 28rem; overflow: auto; }
+
+.details { grid-template-columns: repeat(auto-fit, minmax(min(100%, 17rem), 1fr)); }
+.deadlineList { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.deadlineList :global(.tnum) { white-space: normal; }
+
+@media (max-width: 479px) {
+  .marketBar > a { padding-inline: 0.625rem; }
+  .activityBar { flex-wrap: wrap; }
+  .activityBar > :first-child { flex-basis: 100%; }
+  .activityBar > select { min-height: 2.25rem; max-width: none; width: 100%; border-left: 0; border-top: 1px solid var(--color-line); }
+}
+
+@media (min-width: 768px) {
+  .workspace {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    grid-template-areas: "chart chart" "trade trade" "book trades" "account account" "activity activity";
+  }
+  .chart { min-height: 27rem; }
+  .deadlineList { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+}
+
+/* Chart beside the order form first; the book, trades and details sit below the chart. */
+@media (min-width: 1024px) {
+  .workspace {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) 340px;
+    grid-template-areas: "chart chart trade" "book trades account" "activity activity activity";
+    grid-template-rows: minmax(30rem, auto) auto auto;
+  }
+  .chart { min-height: 30rem; }
+  /* The cells fill the row (Balances can grow taller); their contents keep the 26rem cap and scroll. */
+  .book, .trades { max-height: none; }
+  .book > *, .trades > * { max-height: 26rem; overflow: auto; }
+  .activityContent { min-height: 10rem; }
+}
+
+@media (min-width: 1600px) {
+  .workspace { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) 380px; }
+}
+
+/* Spot (YES/NO tokens): outcome chart beside the order ticket, then book, trades and balances. */
+@media (min-width: 768px) {
+  .workspace.spot { grid-template-areas: "chart chart" "trade trade" "book trades" "account account" "activity activity"; }
+}
+@media (min-width: 1024px) {
+  .workspace.spot {
+    grid-template-columns: minmax(0, 1fr) 340px;
+    grid-template-areas: "chart trade" "book trade" "trades account" "activity activity";
+    grid-template-rows: minmax(28rem, auto) auto auto auto;
+  }
+  .workspace.spot .book { max-height: 26rem; }
+}
+@media (min-width: 1280px) {
+  .workspace.spot {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) 360px;
+    grid-template-areas: "chart chart trade" "book trades account" "activity activity activity";
+    grid-template-rows: minmax(30rem, auto) minmax(0, 24rem) auto;
+  }
+}
