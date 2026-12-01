@@ -10,6 +10,7 @@
     clippy::needless_borrow
 )]
 
+pub mod leverage;
 pub mod tour;
 
 use anchor_lang::{AnchorDeserialize, Discriminator, InstructionData, ToAccountMetas};
@@ -423,6 +424,23 @@ impl Env {
             self.substitute(ixs, signers, base);
         }
         self.send(name, ixs, signers)
+    }
+
+    /// Simulate `ixs` (nothing is committed) and return the transaction metadata: compute units,
+    /// return data, inner instructions (events) and logs.
+    pub fn sim(&mut self, ixs: &[Instruction], signers: &[&Keypair]) -> TxResult {
+        let mut all = vec![compute_budget(CU_LIMIT)];
+        all.extend_from_slice(ixs);
+        let msg = Message::new(&all, Some(&self.payer.pubkey()));
+        let need = &msg.account_keys[..usize::from(msg.header.num_required_signatures)];
+        let mut keys: Vec<&Keypair> = vec![&self.payer];
+        for s in signers {
+            if need.contains(&s.pubkey()) && !keys.iter().any(|k| k.pubkey() == s.pubkey()) {
+                keys.push(s);
+            }
+        }
+        let tx = Transaction::new(&keys, msg, self.svm.latest_blockhash());
+        self.svm.simulate_transaction(tx).map(|s| s.meta)
     }
 
     /// The outcome of `ixs` without committing it ("success" or the error name).
@@ -1340,6 +1358,56 @@ impl Env {
             },
             data,
         )
+    }
+
+    /// `grow_book`: `payer` adds `additional` order slots to `book` (normally `k.book`).
+    pub fn ix_grow_book(
+        &self,
+        payer: &Pk,
+        k: &MarketKeys,
+        book: Pk,
+        additional: u32,
+    ) -> Instruction {
+        ix(
+            eros_engine::accounts::GrowBook {
+                payer: *payer,
+                market: k.market,
+                book,
+                system_program: solana_sdk_ids::system_program::id(),
+                event_authority: event_authority(),
+                program: id(),
+            },
+            eros_engine::instruction::GrowBook { additional },
+        )
+    }
+
+    /// A seeded (10,000 USDC), activated 1x market with a book of `cap` slots and `n` funded
+    /// traders (1,000 USDC each, allocated), the index fed for a minute.
+    pub fn trading_market(&mut self, n: usize, cap: u32) -> (MarketKeys, Vec<Keypair>) {
+        self.init_global();
+        let k = self.new_market(1, cap);
+        let (lp, lp_t) = self.wallet(10_000);
+        let ixs = [
+            self.ix_deposit(&lp.pubkey(), &lp_t, 10_000 * USDC),
+            self.ix_allocate_reserve(&lp.pubkey(), &k, 10_000 * USDC),
+        ];
+        self.ok("deposit+allocate_reserve", &ixs, &[&lp]);
+        let gov = self.governance.insecure_clone();
+        let i = self.ix_activate_market(&gov.pubkey(), &k);
+        self.ok("activate_market", &[i], &[&gov]);
+        let mut ws = Vec::new();
+        for _ in 0..n {
+            let (w, t) = self.fast_wallet(1_000);
+            let ixs = [
+                self.ix_deposit(&w.pubkey(), &t, 1_000 * USDC),
+                self.ix_allocate(&w.pubkey(), &k, 1_000 * USDC),
+            ];
+            self.ok("deposit+allocate", &ixs, &[&w]);
+            ws.push(w);
+        }
+        let t0 = self.now();
+        self.feed(&k, t0, t0 + 60, Q / 2);
+        (k, ws)
     }
 
     /// One complete rollover: begin, pages until done, finish.

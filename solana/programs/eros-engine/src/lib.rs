@@ -41,6 +41,12 @@ pub mod eros_engine {
         instructions::factory::run_init_market_accounts(ctx)
     }
 
+    /// SD-05: append `additional` empty order slots (anyone; the payer pays the rent).
+    pub fn grow_book(ctx: Context<GrowBook>, additional: u32) -> Result<()> {
+        views::check_program(&ctx.accounts.program.to_account_info())?;
+        instructions::factory::run_grow_book(ctx, additional)
+    }
+
     // ---------------------------------------------------------------- CollateralVault
 
     /// `deposit(atoms)`.

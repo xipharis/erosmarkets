@@ -13,7 +13,7 @@ Status values: `not_started` · `in_progress` · `blocked` (say on what) · `unv
 | CP02 | Math kernel crate | CP01 | done | see turn log | Kernel bit-exact vs Python reference and Solidity; SBF build; CU measured; WASM preview package passes the same vectors |
 | CP03 | Order book crate | CP02 | done | see turn log | Rust book replays a 900-action Solidity session identically (1,607 lines); invariants and workflows pass; SBF build clean |
 | CP04 | Risk & clearing crate | CP03 | done | `eros-risk`: 89 tests incl. a line-for-line replay of three Solidity `BookRiskEngine` sessions and gates G0–G7 | |
-| CP05 | Engine program | CP04 | in_progress | `eros-engine`: 45 instructions over `eros-risk`/`eros-book`; 11 LiteSVM workflow tests incl. a 1,287-case account-substitution table and the CU snapshot | Open: `grow_book` (SD-05), `roll_pages`, `backstop_fund`, the CP05-named delta tests, R12 |
+| CP05 | Engine program | CP04 | in_progress | `eros-engine`: 45 instructions over `eros-risk`/`eros-book`; 11 LiteSVM workflow tests incl. a 1,287-case account-substitution table and the CU snapshot | Open: `roll_pages`, `backstop_fund`, the engine `view_*` instructions, the halving and liquidation caps, the CP05-named delta tests, R12 |
 | CP06 | Engine tests & parity | CP05 | not_started | | |
 | CP07 | Oracle programs | CP02 | not_started | | |
 | CP08 | Native market on a Solana DEX | CP05, CP07 | not_started | | |
@@ -37,7 +37,7 @@ Status values: `not_started` · `in_progress` · `blocked` (say on what) · `unv
 | CP01 → CP15 | **SD-04**: production upgrade policy for the programs (not needed for devnet) | open: owner chose to decide later, at CP14/CP15 (2026-11-29) |
 | CP04 | **SD-24**: approve storing nine bounded counters (cursors, counts, the sampling slot) as `u64` instead of `uint256` (docs only; the code already does it) | done: approved (owner, 2026-11-29) |
 | CP05 | Worst-case 8-fill trade at 1,229,518 CU (~12% headroom): when to optimise the per-fill cost | done: after the remaining CP05 items, in CP06; no `maxFills` change (owner, 2026-11-29) |
-| CP05 (SD-03) | A liquidation that closes into the book costs 1,188,375 CU at one examination and exceeds 1.4M CU at two or more: reduce the per-close cost, or lower `MAX_EXAMINED` as a delta | open |
+| CP05 (SD-03) | A liquidation that closes into the book costs 1,188,375 CU at one examination and exceeds 1.4M CU at two or more: reduce the per-close cost, or lower `MAX_EXAMINED` as a delta | done: option (c), lower the on-chain examination cap now and optimise the per-close cost in CP06 (owner, 2026-11-30) |
 | CP05 (SD-18) | D1: approve the batched event self-CPI as an exception to `emit_cpi!` | done: approved on conditions (a) Anchor event-CPI format and (b) every recorded event reaches a batch, in order (owner, 2026-11-29) |
 | CP05 | D2: `claim` before claims open | done: match EVM, `Unauthorized` (owner, 2026-11-29) |
 | CP05 | D3: who may call `redeem_reserve` | done: match EVM, anyone; the escrow goes to the owner (owner, 2026-11-29) |
@@ -395,6 +395,18 @@ Status values: `not_started` · `in_progress` · `blocked` (say on what) · `unv
 - **Real vs mock:** program, book, engine, SPL Token and the ed25519 precompile real (LiteSVM, Agave 4.1.2); registry and resolution authorities are test keypairs for the eros-oracle PDAs; cluster tags A/B are test inputs.
 - **Spec deltas:** SD-03 (finding), SD-08, SD-18 (D1), SD-23 updated.
 - **Next turn:** the SD-03 liquidation CU decision; then the remaining CP05 items (`grow_book`, `roll_pages`, `backstop_fund`, the CP05-named delta tests).
+
+### 2026-11-30 Claude — CP05 (`grow_book`, SD-05)
+- **Owner decisions:** SD-03 liquidation compute, option (c): lower the on-chain examination cap now, optimise the per-close cost in CP06 (owner, 2026-11-30; implemented in a later CP05 commit).
+- **Did:**
+  - `grow_book(additional)` (SD-05): permissionless; the payer pays the extra rent; at most 116 slots (10 KiB) per instruction and 16,384 in all; growth only appends zeroed slots and updates the recorded capacity, so every live order keeps its id and queue place. Emits `BookGrown`.
+  - Test `grow_book_preserves_live_orders_and_ids` (written first): fill a 64-slot book, `BookFull`, bounds refused (0, over 10 KiB, another market's book), growth byte-identical except the capacity, new slots taken in order, cancelled slot reused with the next generation, a stale id cannot reach it, growth to 16,384 then `BadCapacity`.
+  - The tour calls `grow_book`, so the substitution table covers it; shared test helpers (`support::leverage`, `Env::trading_market`, `Env::ix_grow_book`) replace copies in `keeper_fee.rs` and `cu.rs`.
+- **Found (not yet changed, owner decision needed):** on a *leveraged* market (calibrated 5x profile) one fill costs ≈ 268k CU, so `place_order` fits 4 fills (1,244,439 CU) and fails at 5–8; the committed snapshot's 1,229,518 CU for 8 fills was measured on a 1x market. Each taker-cap halving costs ≈ 54k CU when IM binds (≈ 8k when the deficit cap binds), so the SD-03a cap is still 64 and must be set from these numbers.
+- **Tests (command → exit code):** `anchor build -p eros_engine` → 0 (1,487,496 bytes; IDL regenerated); `cargo test -p eros-engine-tests` → 0 (19); `EROS_CU_WRITE=1 cargo test -p eros-engine-tests --test cu` → 0 (`grow_book` 8,809 CU added; every other entry within 0.31%); `cargo test -p eros-risk` → 0 (94); `cargo fmt --all --check` → 0; `cargo clippy --workspace --all-targets -- -D warnings` → 0; `gen_engine_bindings.py --check` → 0; `check_mapping.py` → 0; `check_deltas.py` → 0 (29 of 58 named tests exist).
+- **Standing suite:** R1/R2/R3/R4 not rerun (EVM tree, reference and frontend untouched; forge build ran for R14). R12 skipped: nothing the browser reads changed.
+- **Real vs mock:** program, book, engine, SPL Token real (LiteSVM, Agave 4.1.2).
+- **Next:** owner decision on the leveraged `maxFills` finding; then the SD-03a halving cap, the SD-03 liquidation cap and the CU-bound tests.
 
 Add newest entries at the bottom. Copy this template:
 

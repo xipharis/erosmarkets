@@ -268,6 +268,86 @@ pub struct InitMarketAccounts<'info> {
     pub reserve: AccountLoader<'info, ReserveVault>,
 }
 
+// ------------------------------------------------------------------------- grow_book
+
+/// The most bytes one instruction may add to an account (`MAX_PERMITTED_DATA_INCREASE`).
+pub const MAX_DATA_INCREASE: usize = 10 * 1024;
+
+/// SD-05: anyone grows a live market's order slab, paying the extra rent.
+#[event_cpi]
+#[derive(Accounts)]
+pub struct GrowBook<'info> {
+    #[account(mut)]
+    pub payer: Signer<'info>,
+    #[account(
+        mut,
+        seeds = [MARKET_SEED, market.load()?.market_id.as_ref()],
+        bump = market.load()?.bump,
+        constraint = market.load()?.status == STATUS_LIVE @ EngineError::DeploymentFailed,
+    )]
+    pub market: AccountLoader<'info, MarketAccount>,
+    #[account(mut, address = market.load()?.book @ EngineError::BadAccount)]
+    pub book: AccountLoader<'info, BookAccount>,
+    pub system_program: Program<'info, System>,
+}
+
+/// `BookGrown`: the order slab now holds `capacity` slots (slot 0 included).
+#[event]
+pub struct BookGrown {
+    pub market: Pubkey,
+    pub capacity: u32,
+}
+
+/// Append `additional` empty order slots. Growth never moves or rewrites a byte that exists:
+/// the header, the levels and every live order keep their place, so every order id stays valid.
+pub fn run_grow_book(ctx: Context<GrowBook>, additional: u32) -> Result<()> {
+    let a = &ctx.accounts;
+    if additional == 0 {
+        return err!(EngineError::BadArgument);
+    }
+    let cap = a.market.load()?.book_capacity;
+    let info = a.book.as_ref();
+    if info.data_len() != book_bytes(cap) || a.book.load()?.capacity != cap {
+        return err!(EngineError::BadAccount);
+    }
+    let new_cap = cap
+        .checked_add(additional)
+        .ok_or(EngineError::BadCapacity)?;
+    let add_bytes = book_bytes(new_cap).saturating_sub(book_bytes(cap));
+    if new_cap > MAX_BOOK_CAPACITY || add_bytes > MAX_DATA_INCREASE {
+        return err!(EngineError::BadCapacity);
+    }
+    let new_len = book_bytes(new_cap);
+    let need = Rent::get()?
+        .minimum_balance(new_len)
+        .saturating_sub(info.lamports());
+    if need > 0 {
+        anchor_lang::system_program::transfer(
+            CpiContext::new(
+                a.system_program.key(),
+                anchor_lang::system_program::Transfer {
+                    from: a.payer.to_account_info(),
+                    to: info.clone(),
+                },
+            ),
+            need,
+        )?;
+    }
+    // The runtime zero-fills the grown region.
+    info.resize(new_len)?;
+    a.book.load_mut()?.capacity = new_cap;
+    a.market.load_mut()?.book_capacity = new_cap;
+    let market = a.market.key();
+    emit_one(
+        &a.event_authority.to_account_info(),
+        &a.program.to_account_info(),
+        BookGrown {
+            market,
+            capacity: new_cap,
+        },
+    )
+}
+
 pub fn run_init_market_accounts(ctx: Context<InitMarketAccounts>) -> Result<()> {
     let a = &ctx.accounts;
     let market_key = a.market.key();

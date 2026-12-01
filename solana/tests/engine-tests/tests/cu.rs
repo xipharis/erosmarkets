@@ -4,7 +4,6 @@
 //! committed snapshot `solana/snapshots/engine-cu.json`; `EROS_CU_WRITE=1` rewrites it.
 mod support;
 
-use solana_keypair::Keypair;
 use solana_signer::Signer;
 use std::collections::BTreeMap;
 use std::path::PathBuf;
@@ -14,34 +13,6 @@ const TOLERANCE_PCT: u64 = 5;
 
 fn snapshot_path() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../snapshots/engine-cu.json")
-}
-
-/// A seeded, activated market with `n` funded traders, the index fed for a minute.
-fn trading_market(env: &mut Env, n: usize) -> (MarketKeys, Vec<Keypair>) {
-    env.init_global();
-    let k = env.new_market(1, 256);
-    let (lp, lp_t) = env.wallet(10_000);
-    let ixs = [
-        env.ix_deposit(&lp.pubkey(), &lp_t, 10_000 * USDC),
-        env.ix_allocate_reserve(&lp.pubkey(), &k, 10_000 * USDC),
-    ];
-    env.ok("deposit+allocate_reserve", &ixs, &[&lp]);
-    let gov = env.governance.insecure_clone();
-    let i = env.ix_activate_market(&gov.pubkey(), &k);
-    env.ok("activate_market", &[i], &[&gov]);
-    let mut ws = Vec::new();
-    for _ in 0..n {
-        let (w, t) = env.fast_wallet(1_000);
-        let ixs = [
-            env.ix_deposit(&w.pubkey(), &t, 1_000 * USDC),
-            env.ix_allocate(&w.pubkey(), &k, 1_000 * USDC),
-        ];
-        env.ok("deposit+allocate", &ixs, &[&w]);
-        ws.push(w);
-    }
-    let t0 = env.now();
-    env.feed(&k, t0, t0 + 60, Q / 2);
-    (k, ws)
 }
 
 fn examined(m: &litesvm::types::TransactionMetadata) -> (usize, usize, usize) {
@@ -65,7 +36,7 @@ fn examined(m: &litesvm::types::TransactionMetadata) -> (usize, usize, usize) {
 
 /// Worst case: 2 self-trades and 3 expired makers in front of 3 fills (8 examined).
 fn worst_mixed(env: &mut Env) -> u64 {
-    let (k, ws) = trading_market(env, 7);
+    let (k, ws) = env.trading_market(7, 256);
     let taker = &ws[0];
     for tick in [501, 502] {
         let i = env.ix_place(&taker.pubkey(), &k, place(2, false, tick, 10));
@@ -106,7 +77,7 @@ fn worst_mixed(env: &mut Env) -> u64 {
 
 /// Eight makers, each filled.
 fn worst_fills(env: &mut Env) -> u64 {
-    let (k, ws) = trading_market(env, 9);
+    let (k, ws) = env.trading_market(9, 256);
     for (n, w) in ws[1..9].iter().enumerate() {
         let i = env.ix_place(&w.pubkey(), &k, place(2, false, 501 + n as u16, 10));
         env.ok("place_order (rest)", &[i], &[w]);

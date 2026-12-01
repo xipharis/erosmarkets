@@ -9,45 +9,11 @@ mod support;
 
 use eros_engine::instruction as ixn;
 use eros_engine::state::*;
-use eros_risk::pod::U256s;
-use eros_risk::state::{EnvelopeS, ParamsS};
-use solana_keypair::Keypair;
 use solana_signer::Signer;
+use support::leverage::{
+    cancel_each, context, feed_sealed as feed, quote, rest, stage_calibrated_5x,
+};
 use support::*;
-
-/// The eros-risk `profile(5, true)` fixture.
-fn calibrated_5x() -> ParamsS {
-    let w = |v: u128| U256s::of(eros_math::U256::from(v));
-    let env = || {
-        let mut e = EnvelopeS {
-            valid_from: 0,
-            valid_until: u64::MAX,
-            h_len: 1,
-            sigma_len: 1,
-            ..EnvelopeS::default()
-        };
-        e.h_secs[0] = 1_000_000_000_000;
-        e.sigma_wad[0] = w(0);
-        e
-    };
-    ParamsS {
-        h0_secs: w(300),
-        absorption_claims_per_min: w(1000),
-        queue_secs: w(0),
-        hazard0_wad_per_day: w(Q / 10_000),
-        hazard1_wad_per_day: w(Q / 10_000),
-        epsilon_wad: w(Q / 100),
-        gamma_wad: w(3 * Q / 2),
-        s_wad: w(Q / 200),
-        lambda_wad_per_claim: w(Q / 1_000_000),
-        deployment_cap_x: w(5),
-        realized: env(),
-        template_env: env(),
-        template: 0,
-        calibrated: 1,
-        _pad: [0; 6],
-    }
-}
 
 struct Wallets {
     owners: Vec<Pk>,
@@ -74,118 +40,6 @@ fn check(env: &Env, w: &Wallets, k: &MarketKeys) {
     );
     let wallets: u64 = w.tokens.iter().map(|t| env.token_balance(t)).sum();
     assert_eq!(wallets + vault, w.total, "atoms conserved");
-}
-
-/// Trader `mm` quotes one bid and one ask 10 ticks around `p` (the book the PERP series
-/// samples), first cancelling every order it still has by id, so no stale order stays on the
-/// book (`cancel_all` is an O(1) epoch bump that leaves them there until pruned).
-fn quote(env: &mut Env, k: &MarketKeys, mm: &Keypair, live: &mut Vec<u32>, p: u16, size: u64) {
-    cancel_each(env, k, mm, live);
-    for (buy, tick) in [(true, p - 10), (false, p + 10)] {
-        rest(env, k, mm, live, place(2, buy, tick, size));
-    }
-}
-
-fn rest(
-    env: &mut Env,
-    k: &MarketKeys,
-    mm: &Keypair,
-    live: &mut Vec<u32>,
-    o: eros_engine::PlaceArgs,
-) {
-    let i = env.ix_place(&mm.pubkey(), k, o);
-    let m = env.ok("place_order (quote)", &[i], &[mm]);
-    let id = u32::from_le_bytes(returned(&m)[..4].try_into().unwrap());
-    if id != 0 {
-        live.push(id);
-    }
-}
-
-fn cancel_each(env: &mut Env, k: &MarketKeys, mm: &Keypair, live: &mut Vec<u32>) {
-    for id in live.drain(..) {
-        let i = env.ix_trade(&mm.pubkey(), k, ixn::Cancel { order_id: id });
-        // A quote that was filled or pruned is gone already.
-        let _ = env.send("cancel", &[i], &[mm]);
-    }
-}
-
-/// Index points every 10 s over [from, to], each book capture in the next slot (the eros-risk
-/// sampler cadence: a capture is sealed by a newer index point in a later slot).
-fn feed(env: &mut Env, k: &MarketKeys, from: i64, to: i64, price_wad: u128) {
-    let signer = env.index_signer.insecure_clone();
-    let mut t = from;
-    while t <= to {
-        env.set_time(t);
-        let seq = env.engine(&k.market).price.source_last_sequence + 1;
-        let o = env.observation(k, seq, t as u64, price_wad);
-        let ixs = env.ix_observe(k, o, &signer);
-        env.ok("submit_observation", &ixs, &[]);
-        env.next_slot();
-        let i = env.ix_sample_perp(k);
-        env.ok("sample_perp", &[i], &[]);
-        t += 10;
-    }
-}
-
-/// The pricing context the engine would see now, computed natively from the on-chain bytes
-/// (a read-only view; nothing is written back).
-fn context(env: &Env, k: &MarketKeys) -> eros_risk::context::RiskContext {
-    struct View(u64, u64);
-    impl eros_risk::Host for View {
-        fn now(&self) -> u64 {
-            self.0
-        }
-        fn slot(&self) -> u64 {
-            self.1
-        }
-        fn emit(&mut self, _: eros_risk::Event) {}
-        fn hash(&self, _: &[&[u8]]) -> [u8; 32] {
-            unreachable!()
-        }
-        fn sha256(&self, _: &[&[u8]]) -> [u8; 32] {
-            unreachable!()
-        }
-        fn vault_credit_free(&mut self, _: &[u8; 32], _: eros_math::U256) -> eros_risk::R<()> {
-            unreachable!()
-        }
-        fn vault_debit_free(&mut self, _: &[u8; 32], _: eros_math::U256) -> eros_risk::R<()> {
-            unreachable!()
-        }
-        fn vault_fee_escrow_add(&mut self, _: &[u8; 32], _: eros_math::U256) -> eros_risk::R<()> {
-            unreachable!()
-        }
-        fn vault_total_fee_escrow_add(&mut self, _: eros_math::U256) -> eros_risk::R<()> {
-            unreachable!()
-        }
-        fn vault_pay_fees(&mut self, _: &[u8; 32]) -> eros_risk::R<eros_math::U256> {
-            unreachable!()
-        }
-        fn vault_unrecognize(&mut self, _: eros_math::U256) -> eros_risk::R<()> {
-            unreachable!()
-        }
-        fn vault_send(&mut self, _: &[u8; 32], _: eros_math::U256) -> eros_risk::R<()> {
-            unreachable!()
-        }
-        fn keeper_q(&self, _: &[u8; 32]) -> eros_math::U256 {
-            unreachable!()
-        }
-        fn set_keeper_q(&mut self, _: &[u8; 32], _: eros_math::U256) {
-            unreachable!()
-        }
-    }
-    let md = env.data(&k.market);
-    let mut m: Vec<eros_risk::Market> =
-        bytemuck::pod_collect_to_vec(&md[ENGINE_OFFSET..ENGINE_OFFSET + ENGINE_BYTES]);
-    let mut rows: Vec<eros_risk::TraderRow> =
-        bytemuck::pod_collect_to_vec(&env.data(&k.traders.pubkey())[HEADER_BYTES..]);
-    let mut obs: Vec<eros_risk::state::ObsStore> =
-        bytemuck::pod_collect_to_vec(&env.data(&k.observations.pubkey())[HEADER_BYTES..]);
-    let mut rv: Vec<eros_risk::state::ReserveVaultS> =
-        bytemuck::pod_collect_to_vec(&env.data(&k.reserve.pubkey())[HEADER_BYTES..]);
-    let clock: anchor_lang::solana_program::clock::Clock = env.svm.get_sysvar();
-    let mut h = View(clock.unix_timestamp as u64, clock.slot);
-    let e = eros_risk::Engine::new(&mut m[0], &mut rows, &mut rv[0], &mut obs[0], &mut h);
-    e.pricing_context().expect("pricing context")
 }
 
 fn keeper_ledger_q(env: &Env, k: &MarketKeys, keeper: &Pk) -> u128 {
@@ -265,34 +119,7 @@ fn a_keeper_with_no_deposit_liquidates_then_withdraws_its_fee() {
         t += 10;
     }
     let activated = activated.expect("pricing activates within two minutes of history");
-    let params = bytemuck::bytes_of(&calibrated_5x()).to_vec();
-    let params_pda = pda(&[b"params", k.market.as_ref()]);
-    for (n, chunk) in params.chunks(800).enumerate() {
-        let i = ix(
-            eros_engine::accounts::WriteParams {
-                governance: gov.pubkey(),
-                market: k.market,
-                params: params_pda,
-                system_program: solana_sdk_ids::system_program::id(),
-            },
-            ixn::WriteParams {
-                offset: (n * 800) as u32,
-                bytes: chunk.to_vec(),
-            },
-        );
-        env.ok("write_params", &[i], &[&gov]);
-    }
-    let i = ix(
-        eros_engine::accounts::StageRiskParams {
-            governance: gov.pubkey(),
-            core: Env::core(&k),
-            params: params_pda,
-            event_authority: event_authority(),
-            program: id(),
-        },
-        ixn::StageRiskParams {},
-    );
-    env.ok("stage_risk_params", &[i], &[&gov]);
+    stage_calibrated_5x(&mut env, &k);
     let end1 = env.engine(&k.market).acct.epoch.end as i64;
     feed(&mut env, &k, activated + 10, end1 - 10, Q / 2);
     // The rollover opens a new market order epoch, which invalidates resting orders without

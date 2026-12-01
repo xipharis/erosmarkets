@@ -57,6 +57,10 @@ pub fn tour(env: &mut Env) {
         }
     }
 
+    // SD-05: anyone grows a book (the payer pays the rent).
+    let i = env.ix_grow_book(&lp.pubkey(), &k, k.book.pubkey(), 16);
+    env.ok("grow_book", &[i], &[&lp]);
+
     // Money in; both markets seeded, with the same traders registered in each.
     let i = env.ix_deposit(&lp.pubkey(), &lp_t, 20_000 * USDC);
     env.ok("deposit", &[i], &[&lp]);

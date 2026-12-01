@@ -1728,6 +1728,72 @@
       ]
     },
     {
+      "name": "grow_book",
+      "docs": [
+        "SD-05: append `additional` empty order slots (anyone; the payer pays the rent)."
+      ],
+      "discriminator": [
+        104,
+        61,
+        180,
+        17,
+        78,
+        217,
+        149,
+        158
+      ],
+      "accounts": [
+        {
+          "name": "payer",
+          "writable": true,
+          "signer": true
+        },
+        {
+          "name": "market",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  109,
+                  97,
+                  114,
+                  107,
+                  101,
+                  116
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "market"
+              }
+            ]
+          }
+        },
+        {
+          "name": "book",
+          "writable": true
+        },
+        {
+          "name": "system_program",
+          "address": "11111111111111111111111111111111"
+        },
+        {
+          "name": "event_authority"
+        },
+        {
+          "name": "program"
+        }
+      ],
+      "args": [
+        {
+          "name": "additional",
+          "type": "u32"
+        }
+      ]
+    },
+    {
       "name": "halt",
       "discriminator": [
         24,
@@ -4544,6 +4610,19 @@
   ],
   "events": [
     {
+      "name": "BookGrown",
+      "discriminator": [
+        56,
+        197,
+        238,
+        149,
+        35,
+        158,
+        200,
+        145
+      ]
+    },
+    {
       "name": "EngineEvents",
       "discriminator": [
         176,
@@ -5045,6 +5124,25 @@
           },
           {
             "name": "_pad",
+            "type": "u32"
+          }
+        ]
+      }
+    },
+    {
+      "name": "BookGrown",
+      "docs": [
+        "`BookGrown`: the order slab now holds `capacity` slots (slot 0 included)."
+      ],
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "market",
+            "type": "pubkey"
+          },
+          {
+            "name": "capacity",
             "type": "u32"
           }
         ]
