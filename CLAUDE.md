@@ -16,7 +16,7 @@ You are the coding agent porting Eros Markets (EventPerp) from Monad to Solana. 
 1. Start of turn: `git fetch`; the tree is clean; you are on `port/solana` and fast-forwarded. Read `docs_port/STATUS.md`.
 2. Work one checkpoint at a time, and only once its dependencies are `done`.
 3. Write the checkpoint's workflow tests first, then implement.
-4. Run the checkpoint's exit criteria and the standing suite in `docs_port/TESTING.md`, including the `browser-skill` click-through.
+4. Run the checkpoint's exit criteria and the standing suite in `docs_port/TESTING.md`. Run the `browser-skill` click-through (R12) only when the change can affect what the browser shows; otherwise record the skip and why.
 5. End of turn: update `docs_port/STATUS.md` (status plus a turn-log entry with commands, exit codes, commits, real vs mock), and `MAPPING.md` and `SPEC_DELTAS.md` if anything changed. Commit and push only when the owner asks. Then stop and report.
 - Never force-push or rewrite pushed history. `main` changes only by a merge the owner asks for.
 - Commit identity and dates are set only as the owner instructs for each commit. Do not write commit-date or identity instructions into repository files.
@@ -48,7 +48,7 @@ You are the coding agent porting Eros Markets (EventPerp) from Monad to Solana. 
 - Tests exercise workflows (multi-step journeys, adversarial orderings, invariants across sequences), not trivial getters or copy-pasted cases. Expected values come from the Python reference, hand arithmetic or spec examples, never from the code under test.
 - A failing test stays failing until the code is fixed. Never weaken a test.
 - Never invent addresses, keys, calibration inputs, command output or results. A check whose tool is missing is `unverified`, not passed. A mock-only pass never counts as a live pass.
-- The browser check uses the `browser-skill` skill to click through the real app. Journeys that need a wallet are `unverified (no wallet)` until the owner provides one.
+- The browser check (only when R12 applies) uses the `browser-skill` skill to click through the real app. Journeys that need a wallet are `unverified (no wallet)` until the owner provides one.
 
 ## End-of-turn report
 Checkpoint(s) attempted and their status (done / in_progress / unverified / blocked, and why); commands with exit codes; files changed; spec deltas; open questions; what's needed from the owner; next step.

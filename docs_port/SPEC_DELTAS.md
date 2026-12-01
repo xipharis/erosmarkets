@@ -35,6 +35,21 @@ Status values: `proposed` (chosen by the agent, conservative, no approval needed
 - **Tests:** `taker_with_max_fills_failing_makers_fits_cu_limit` (CP05), `sweep_chunk_at_max_accounts_fits_cu_limit` (CP05), `liquidation_at_max_examinations_fits_cu_limit` (CP05).
 - **Approval:** only if a default or maximum must fall. **Status:** proposed.
 
+### SD-03a · The taker-cap halving search doesn't fit one transaction (measured in CP02)
+- **EVM:** `OrderAdmissionMath.safeTakerCap` halves an order up to 64 times, running a full admission check each time (two side margins plus `e_min`), until a size passes. Gas grows with the number of halvings, but the call completes.
+- **Solana (measured, `tests/math-bench`, Agave 4.1.2 runtime via LiteSVM 0.15.2):**
+  - one admission check ≈ 89,000 CU;
+  - one halving ≈ 47,000 CU (11 halvings = 519,032 CU);
+  - a 2^40-lot request that needs 41 halvings **exceeds the 1.4M CU transaction cap** and fails (pinned by case 12 of `every_kernel_workload_fits_and_reports_compute_units`).
+- **Options for CP05:**
+  - (a) Cap on-chain halvings at what fits (≈ 20 after the instruction's other work). Larger requests are rejected with `BelowMinSize` if no size passes within the cap.
+  - (b) The client computes the safe size off-chain with the same kernel (the preview package) and submits it. On-chain, the program checks that one size (one admission, ≈ 89k CU) plus at most a few halvings.
+  - (c) Keep 64 halvings and split the work over several transactions (rejected: an order's admission must be atomic).
+- **Chosen:** (a). The economics are unchanged: every size that executes still has the all-prefix proof. Only the automatic down-sizing range shrinks.
+- **Spec:** risk_spec "Admission, maintenance and per-account concentration"; book_interface (taker permit).
+- **Tests:** `taker_with_max_fills_failing_makers_fits_cu_limit` (CP05), `oversized_taker_request_rejected_or_downsized_within_budget` (CP05).
+- **Approval:** **yes**. On 2026-11-29 the owner chose **(a)**: keep automatic down-sizing on-chain, but cap the number of halvings at what fits in one transaction, alongside the rest of the instruction's work. CP05 sets the cap from measurement (estimated ≈ 20). A request that finds no passing size within the cap is rejected (`BelowMinSize`) instead of being shrunk further. **Status:** approved.
+
 ### SD-04 · Code-store factory and code hashes → one program, verifiable builds, upgrade authority
 - **EVM:** each market is a new contract created from code split across `EngineCodeStore` + `EngineCodeStoreTail` (Monad's 128 KiB limit). `MarketFactory` checks the creation-code hash; the manifest pins each contract's `codehash`.
 - **Solana:** one deployed `eros-engine` program serves every market. `create_market` creates accounts, not code. The manifest pins each program's **verifiable-build hash** and **upgrade authority** instead of a `codehash`.
@@ -166,6 +181,20 @@ Status values: `proposed` (chosen by the agent, conservative, no approval needed
 - **Solana:** collateral is a classic **SPL Token** mint (6 decimals), fixed in `Global`. Token-2022 mints are rejected: transfer fees, transfer hooks or confidential extensions would break atom conservation.
 - **Tests:** `token_2022_collateral_mint_is_rejected` (CP05).
 - **Approval:** no. **Status:** proposed.
+
+### SD-19 · `block.chainid` pricing switch → explicit pricing profile
+- **EVM:** `PricingMath` checks `block.chainid == 10143` (Monad testnet). If it matches, it uses 60 s index and basis windows, a 120 s index carry, a 300 s book carry and fast startup. Every other chain uses 300/900 s windows and 30 s carries.
+- **Solana:** there is no chain id. `eros-math::pricing::PricingProfile` (`Production` | `FastTestnet`) carries the same two value sets, and the program stores the profile in its configuration when initialised. Values are unchanged.
+- **Chosen:** devnet uses `FastTestnet`, matching today's Monad testnet behaviour. Anything aimed at mainnet must use `Production`; CP15's security review checks this.
+- **Tests:** `twap_windows_match_reference_exactly` (CP02, the window arithmetic), `pricing_profile_is_fixed_at_initialisation` (CP05).
+- **Approval:** no. **Status:** proposed.
+
+### SD-20 · Preview math: the same kernel compiled to WebAssembly
+- **EVM:** the frontend gets previews from on-chain views (`previewOrder`, `previewAccount`, `MarginLens`) over RPC.
+- **Solana:** computed views become `view_*` instructions run through `simulateTransaction` (MAPPING.md). For offline and instant UI previews there is also `@eros/preview-math`: **`eros-math` compiled to wasm32**, not a TypeScript re-implementation, so the UI and the programs run identical code.
+- **Alternatives:** a TS port (rejected: a second implementation that can drift, as the CP02 Solidity sample showed is easy to get subtly wrong).
+- **Tests:** `margin_kernel_matches_solidity_on_random_profiles` (CP02); `solana/clients/preview-math/test/vectors.test.mjs` runs the same vectors through the WASM build (R6c).
+- **Approval:** no (owner asked for the package in CP02 on 2026-11-29). **Status:** approved.
 
 ### SD-18 · Events through `emit_cpi!`; errors collapse by name
 - **EVM:** events are logs indexed by topic. Libraries define same-named errors (`BadUnits` ×7, `Domain` ×3).

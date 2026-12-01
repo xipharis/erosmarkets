@@ -1,6 +1,6 @@
 [workspace]
 resolver = "2"
-members = ["crates/*", "programs/*"]
+members = ["crates/*", "programs/*", "tests/*"]
 
 [workspace.package]
 version = "0.1.0"
@@ -15,6 +15,14 @@ rust-version = "1.95.0"
 [workspace.dependencies]
 anchor-lang = "=1.2.2"
 anchor-spl = "=1.2.2"
+# CP02 math kernel: 256-bit values (ethnum) with a 512-bit fallback for full-precision mulDiv/mulmod (ruint).
+ethnum = { version = "=1.5.3", default-features = false }
+ruint = { version = "=1.21.1", default-features = false }
+# Test-only
+proptest = "=1.12.0"
+serde_json = "=1.0.154"
+# CP02 preview package (WASM build of eros-math); CLI pinned to the same version (TOOLCHAIN.md).
+wasm-bindgen = "=0.2.130"
 
 [workspace.lints.rust]
 unsafe_code = "forbid"

@@ -40,7 +40,32 @@ Rent-exemption formula: `(bytes + 128) × 6,960 lamports`, i.e. 3,480 lamports/b
 | `MarketText` per market (oracle) | up to ≈ 40 KB | claim templates may be up to `MAX_CLAIM_BYTES = 32,768`; current packs are 3.6–4.4 KB. Staged in chunks (SD-15). |
 | Program data | **unmeasured.** The EVM engine runtime is 122,737 B; SBF binaries are usually several times larger | a deploy also needs a temporary buffer account of the same size, so budget about 2× program size × 6.96 SOL/MB during deploys (CP14) |
 
-## 3. Compute budget (SD-03): EVM gas as a guide, Solana CU unmeasured
+## 3a. Measured kernel compute units (CP02)
+
+Measured by `cargo test -p eros-math-bench --test cu -- --nocapture` after `cargo-build-sbf --tools-version v1.57 --manifest-path tests/math-bench/Cargo.toml`. Run in LiteSVM 0.15.2 with its Agave crates pinned to **4.1.2**, the same runtime as the pinned CLI. Each workload is one instruction in its own transaction (1.4M CU limit requested). The numbers include about 218 CU of entrypoint overhead.
+
+| # | Workload | CU |
+|---|---|---|
+| 1 | `mul_div` on the 512-bit path | 3,790 |
+| 2 | `sqrt_up` of a 255-bit value | 14,983 |
+| 3 | `side_margin`, leveraged (10^6 lots, q = 0.6, 29 days) | 43,946 |
+| 4 | `side_margin`, 2^40 lots (full-backing path) | 11,051 |
+| 5 | `tail` (ε′, Cantelli k) | 11,605 |
+| 6 | premium `cumulative`, 3,600 s across a funding stop and a surcharge boundary | 61,010 |
+| 7 | array `twap` over 64 samples | 163,966 |
+| 8 | `admit`, 3-order book (two side margins + `e_min`) | 89,169 |
+| 9 | `safe_taker_cap`, 11 halvings all rejected | 519,032 |
+| 10 | fill + both deficits + reserve slacks | 12,183 |
+| 11 | liquidation size estimate + bankruptcy tick | 23,302 |
+| 12 | `safe_taker_cap`, 41 halvings | **> 1,400,000 (fails)**, see SD-03a |
+
+What this means for CP05:
+- A taker examining the default 8 makers, each with an admission check, costs roughly 8 × 90k ≈ 720k CU, so it fits.
+- The EVM's 64-maker worst case (≈ 5.8M CU) and the full taker-cap halving search don't fit. SD-03 and SD-03a decide the on-chain bounds.
+- The engine must compute TWAPs with the O(1) cumulative form (`twap_from_cum`), never the array scan (#7).
+- Build-time finding: the SBF linker reports stack-frame overflows as "Error:" lines but `cargo-build-sbf` still **exits 0**. The bench originally overflowed its 4 KiB frame (4,608 bytes) and failed at runtime with "Access violation in stack frame". CI now fails the SBF job on those messages.
+
+## 3. Compute budget (SD-03): EVM gas as a guide (superseded for the kernel by §3a)
 
 Solana caps a transaction at **1,400,000 CU**. Gas and CU don't convert, so the table ranks risk using the EVM measurements; CP02 (micro-benchmarks) and CP05 (per instruction) replace the "risk" column with measured CU.
 

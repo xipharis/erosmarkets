@@ -1,5 +1,5 @@
-# Standing regression suite for the Solana port (docs_port/TESTING.md).
-# Rows are added here as their checkpoints land: R5/R6 (CP02), R7 (CP05), R8 (CP06), R9 (CP07) ...
+# Fast standing regression suite for the Solana port (docs_port/TESTING.md), on every push.
+# Target: a few minutes per run. Deep EVM fuzzing (10k runs) lives in evm-deep.yml (nightly + manual).
 name: solana-port
 
 on:
@@ -17,8 +17,15 @@ concurrency:
 
 jobs:
   evm:
-    name: R1-R2 EVM engine and oracle (untouched)
+    name: R1-R2 EVM engine and oracle (fast fuzz) + R14 guards
     runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    env:
+      # Same tests as the repo's CI profile (it lifts the harness code-size limit), with CI-sized
+      # fuzzing: 256 fuzz runs, 16 invariant runs at depth 32. Locally ~15 s for 930 tests.
+      FOUNDRY_FUZZ_RUNS: "256"
+      FOUNDRY_INVARIANT_RUNS: "16"
+      FOUNDRY_INVARIANT_DEPTH: "32"
     steps:
       - uses: actions/checkout@v4
         with:
@@ -26,21 +33,34 @@ jobs:
       - uses: foundry-rs/foundry-toolchain@v1
         with:
           version: v1.8.3
-      - name: R1 engine
+      - name: Cache forge build outputs
+        uses: actions/cache@v4
+        with:
+          path: |
+            contracts/out
+            contracts/cache
+            oracle/out
+            oracle/cache
+          key: forge-${{ hashFiles('contracts/src/**', 'contracts/test/**', 'contracts/foundry.toml', 'oracle/src/**', 'oracle/test/**', 'oracle/foundry.toml') }}
+          restore-keys: forge-
+      - name: R1 engine (size check + tests)
         working-directory: contracts
         run: forge build --sizes && FOUNDRY_PROFILE=ci forge test
       - name: R2 oracle
         working-directory: oracle
         run: forge build && forge test
-      - name: R14 mapping and spec-delta guards (CP01; needs the ABIs built above)
+      - name: R14 mapping and spec-delta guards (CP01)
         run: |
           python3 solana/scripts/check_mapping.py
           python3 -m unittest solana/scripts/test_check_mapping.py
           python3 solana/scripts/check_deltas.py
+      - name: R6b Solidity kernel sample still matches the committed comparison data (CP02)
+        run: python3 solana/scripts/sample_solidity_kernel.py --check
 
   reference:
-    name: R3 Python reference
+    name: R3 Python reference (math suites)
     runs-on: ubuntu-24.04
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -52,26 +72,33 @@ jobs:
         env:
           PYTHONHASHSEED: "0"
           PYTHONDONTWRITEBYTECODE: "1"
+        # test_a002 checks the old task-runner tooling, which shells out to forge across every task;
+        # it runs in evm-deep.yml (which has Foundry) instead of here.
         run: |
-          for d in a b audit integration; do
+          python -m unittest discover -s reference/tests/a -p 'test_a00[!2].py'
+          for d in b audit integration; do
             python -m unittest discover -s "reference/tests/$d" -p 'test_*.py' || exit 1
           done
 
   frontend:
     name: R4 frontend unit and typecheck (EVM path)
     runs-on: ubuntu-24.04
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
           node-version: "24.21.0"
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
       - run: npm ci --prefix frontend --no-audit --no-fund
       - run: npm test --prefix frontend
       - run: npm run typecheck --prefix frontend
 
   solana-host:
-    name: Solana workspace (host build, fmt, clippy, tests)
+    name: R5-R6 Solana workspace (fmt, clippy, tests, vectors)
     runs-on: ubuntu-24.04
+    timeout-minutes: 20
     defaults:
       run:
         working-directory: solana
@@ -79,27 +106,61 @@ jobs:
       - uses: actions/checkout@v4
       - name: Install pinned host toolchain (rust-toolchain.toml)
         run: rustup show active-toolchain || rustup toolchain install
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: solana
       - run: cargo fmt --all --check
       - run: cargo clippy --workspace --all-targets -- -D warnings
-      - run: cargo test --workspace
+      # The CU benchmark needs the SBF build of the bench program; it runs in solana-sbf.
+      - run: cargo test --workspace --exclude eros-math-bench
+      - name: R6 vectors are what the Python reference exports
+        working-directory: .
+        run: python3 solana/scripts/export_math_vectors.py --check
+      - name: Tools for the preview package (wasm32 target, prebuilt wasm-bindgen 0.2.130)
+        run: rustup target add wasm32-unknown-unknown
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: wasm-bindgen@0.2.130
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24.21.0"
+      - name: R6c preview package (WASM build of eros-math) on the same vectors
+        run: sh clients/preview-math/build.sh && npm test --prefix clients/preview-math
 
   solana-sbf:
-    name: Solana on-chain build (Agave 4.1.2, platform-tools v1.57)
+    name: Solana on-chain build + CU benchmark (Agave 4.1.2, platform-tools v1.57)
     runs-on: ubuntu-24.04
+    timeout-minutes: 25
     defaults:
       run:
         working-directory: solana
     steps:
       - uses: actions/checkout@v4
+      - name: Cache Agave CLI and platform-tools
+        id: agave-cache
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.local/share/solana
+            ~/.cache/solana
+          key: agave-4.1.2-platform-tools-v1.57
       - name: Install Agave 4.1.2
+        if: steps.agave-cache.outputs.cache-hit != 'true'
+        run: sh -c "$(curl -sSfL https://release.anza.xyz/v4.1.2/install)" -- --no-modify-path v4.1.2
+      - run: echo "$HOME/.local/share/solana/install/active_release/bin" >> "$GITHUB_PATH"
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: solana
+      - name: Build every program for SBF (fail on stack-frame overflow, which cargo-build-sbf only prints)
         run: |
-          sh -c "$(curl -sSfL https://release.anza.xyz/v4.1.2/install)" -- --no-modify-path v4.1.2
-          echo "$HOME/.local/share/solana/install/active_release/bin" >> "$GITHUB_PATH"
-      # Compile check only: plain cargo-build-sbf produces different bytes than `anchor build`.
-      # Reproducibility is measured with `anchor build` (CP00) and verifiable builds (CP14).
-      - name: Build every program for SBF
-        run: |
-          for p in programs/*/; do
-            cargo-build-sbf --tools-version v1.57 --manifest-path "$p/Cargo.toml" --sbf-out-dir target/deploy
+          : > sbf-build.log
+          for p in programs/*/ tests/math-bench/; do
+            cargo-build-sbf --tools-version v1.57 --manifest-path "$p/Cargo.toml" --sbf-out-dir target/deploy 2>&1 | tee -a sbf-build.log
           done
+          cargo-build-sbf --tools-version v1.57 --manifest-path crates/eros-math/Cargo.toml 2>&1 | tee -a sbf-build.log
+          if grep -E "overflows the maximum allowed frame space|overwrites values in the frame" sbf-build.log; then
+            echo "SBF stack frame overflow"; exit 1
+          fi
           sha256sum target/deploy/*.so
+      - name: CU benchmark (pinned Agave 4.1.2 runtime via LiteSVM 0.15.2)
+        run: cargo test -p eros-math-bench --test cu -- --nocapture

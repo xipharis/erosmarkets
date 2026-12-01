@@ -10,7 +10,7 @@ Status values: `not_started` · `in_progress` · `blocked` (say on what) · `unv
 |---|---|---|---|---|---|
 | CP00 | Ground rules & toolchain | — | done | see turn log | Every exit criterion passed locally. CI is unverified until `port/solana` is pushed. Pre-existing R3 environment failures recorded. |
 | CP01 | Inventory & EVM→Solana mapping | CP00 | done | see turn log | 1,145 EVM items mapped; 18 spec deltas (SD-04, SD-05, SD-11 await owner approval); capacity estimates |
-| CP02 | Math kernel crate | CP01 | not_started | | |
+| CP02 | Math kernel crate | CP01 | done | see turn log | Kernel bit-exact vs Python reference and Solidity; SBF build; CU measured; WASM preview package passes the same vectors |
 | CP03 | Order book crate | CP02 | not_started | | |
 | CP04 | Risk & clearing crate | CP03 | not_started | | |
 | CP05 | Engine program | CP04 | not_started | | |
@@ -35,6 +35,8 @@ Status values: `not_started` · `in_progress` · `blocked` (say on what) · `unv
 | CP01 → CP07 | **SD-11**: approve or reject the `eros-venue` trust model (Eros arbiter multisig decides disputed assertions instead of UMA's token-holder vote) | done: option (A) only, for now (owner, 2026-11-29) |
 | CP01 → CP03/CP05 | **SD-05**: approve the maximum live orders per market (proposed 16,384; `CAPACITY.md` §1) | done: approved 16,384 (owner, 2026-11-29) |
 | CP01 → CP15 | **SD-04**: production upgrade policy for the programs (not needed for devnet) | open |
+| CP02 → CP05 | **SD-03a**: the taker-cap halving search exceeds one transaction's compute (measured) | done: option (a), cap halvings on-chain (owner, 2026-11-29) |
+| CP02 | Where to build the preview-math package (CP02 task 5) | done: now, in CP02 (owner, 2026-11-29) |
 | CP00 (R3) | Optional: `numpy` in the local Python for `reference/tests/audit` (CI installs it) | open |
 | CP12, CP13 | A browser wallet or Privy test login that the agent's browser profile can use on localnet and devnet | open |
 | CP07, CP10, CP14 | Chainlink CRE account and the Solana-write workflow owner key | open |
@@ -143,6 +145,71 @@ Status values: `not_started` · `in_progress` · `blocked` (say on what) · `unv
 - **Real vs mock:** everything real and local; no Solana runtime involved in CP01.
 - **Spec deltas:** SD-01…SD-18 added. Owner decisions needed: SD-11 (trust model), SD-05 (maximum live orders), SD-04 (production upgrade policy).
 - **Next:** CP02 (math kernel crate). CP07 work that depends on SD-11 waits for the owner's decision.
+
+### 2026-11-29 agent: CP02 (math kernel; in progress)
+- **Did:**
+  - Ported every library in `contracts/src/math/*` to `solana/crates/eros-math` (`no_std`, ~1,900 Solidity lines → 9 modules). Every Solidity revert is a typed `MathError`; no wrapping arithmetic; `clippy::arithmetic_side_effects` and lossy casts are denied.
+  - 256-bit values use `ethnum` 1.5.3; full-precision `mul_div`, `mul_div_up` and `mul_mod` fall back to `ruint` 1.21.1 only when `x·y` overflows 256 bits.
+  - `PricingMath`'s `block.chainid` switch became an explicit `PricingProfile` (SD-19).
+  - Wrote `solana/scripts/export_math_vectors.py`. It writes JSON vectors from the **unchanged** Python reference (B-lane generators replayed with the same seed, so the inputs equal `RiskDifferential.t.sol`'s), plus a directed-rounding oracle of exact fractions. `--check` keeps them current.
+  - Wrote `solana/scripts/sample_solidity_kernel.py`. It generates a test-only harness `contracts/test/port/KernelSample.t.sol` (no EVM source or config changed), runs 400 random risk profiles and 400 premium segments through the Solidity kernel, and records the outputs for a bit-exact comparison.
+  - Added `solana/tests/math-bench` (test-only SBF program) and a LiteSVM 0.15.2 harness pinned to Agave 4.1.2 (the pinned runtime) to measure CU. Results are in `CAPACITY.md` §3a.
+  - CI reworked for speed after the first GitHub run (R3 failed in two task-runner tooling tests that need forge; R1 ran 25 min under the 10k-run profile and was cancelled):
+    - every push: CI-sized fuzzing (256 runs; invariants 16 × 32), forge/cargo/Agave caches, R3 without the tooling suite;
+    - `.github/workflows/evm-deep.yml`: the full 10k-run profile and the tooling suite, nightly and on demand.
+  - Made the browser check conditional (only when the frontend's inputs change), per the owner's instruction.
+- **Findings:**
+  - (1) **SD-03a.** The taker-cap halving search costs ~47k CU per halving. 41 halvings exceed the 1.4M CU transaction limit (pinned by bench case 12), so EVM-style automatic down-sizing can't run on-chain. A decision is needed before CP05.
+  - (2) One admission check ≈ 89k CU, so 8 maker fills ≈ 720k (fits). The EVM's 64-maker worst case doesn't fit (SD-03).
+  - (3) `cargo-build-sbf` reports stack-frame overflows as "Error:" but **exits 0**. The bench overflowed its 4 KiB frame and failed at runtime with an access violation until each workload got its own non-inlined function. CI now fails on those messages.
+  - (4) `HazardMath.tail`'s `EPS_PRIME_ZERO` branch is unreachable with integer inputs (ε′ ≥ W/(W − a) ≥ 1); this is pinned by a test, and the behaviour is unchanged.
+- **Tests (command → exit code):**
+  - `python3 solana/scripts/export_math_vectors.py --check` → 0
+  - `cargo test -p eros-math` → 0, 21 tests:
+    - reference parity (bit-exact): num (mul_div/mul_mod/sqrt/floor/ceil incl. 512-bit and overflow cases), 256-step fill trace (cash, positions, deficits, reserve slacks, conservation), equity/payout, premium;
+    - B lane: margin and tail within T-1, TWAP/bankruptcy/stage exact, size estimate ±1, all-prefix admission safety by enumeration;
+    - directed rounding vs exact fractions: hazard (39 capped + 261 rounded), horizon, ε′/k, σ;
+    - domain/bounds: calibration failures → full backing (81 exact-reason checks), bound edges typed, SD-16 cash bound;
+    - proptest: IM monotone in size, seed `0x4552_4f53`, 512 cases;
+    - Solidity parity: 400 random profiles bit-exact (52 leveraged, every full-backing reason) + 400 premium segments.
+  - `cargo-build-sbf` for `eros-math` and the bench → 0, with 0 frame-overflow lines
+  - `cargo test -p eros-math-bench --test cu` → 0 (13 workloads; case 12 confirmed over budget)
+  - `cargo test --workspace` → 0 (24 passed); `cargo clippy --workspace --all-targets -D warnings` → 0; `cargo fmt --check` → 0
+  - `python3 solana/scripts/sample_solidity_kernel.py --check` → 0
+- **Standing suite:** logs in `artifacts/port/CP02/logs/`
+  - R1 `forge build --sizes` → 0; fast-fuzz `forge test` → 0 (930/930, 15 s, including the new harness test)
+  - R2 → 0 (355/355)
+  - R3: `a` without `test_a002` → 0, `b` → 0, `integration` → 0, `audit` → 1 (pre-existing: missing numpy locally)
+  - R4 → 0
+  - R5/R6 → 0
+  - R14: `check_mapping` → 0, guard tests → 0, `check_deltas` → 0 (20 deltas, 2 of 42 named tests exist)
+  - **R12 skipped:** CP02 adds only code under `solana/`, and the frontend and every input it reads are unchanged.
+- **Real vs mock:** everything real; the CU numbers come from the real Agave 4.1.2 runtime in LiteSVM; the Solidity kernel ran unchanged.
+- **Spec deltas:** added SD-03a (needs approval) and SD-19; SD-05 approved (16,384); SD-11 approved (option A).
+- **Open:** CP02 task 5 (preview-math package: WASM build of `eros-math` vs a TS port; proposed WASM, built with the SDKs in CP09); SD-03a decision.
+- **Next:** close CP02 per the owner's choice on task 5, then CP03 (order book crate).
+
+### 2026-11-29 agent: CP02 (part 2, complete)
+- **Did:**
+  - Built the preview-math package as the owner asked (CP02 task 5):
+    - `solana/crates/eros-math-wasm` compiles the **same** `eros-math` kernel to wasm32 with wasm-bindgen 0.2.130 (crate and CLI pinned equal).
+    - `solana/clients/preview-math` (`@eros/preview-math`) wraps it. JSON in/out with decimal strings for 256-bit values; exports `sideMargin`, `health`, `admit`, `deriveStage`, `bankruptcyTick`, `sizeEstimateLots`, `feeCommitment`, `settlementPreview`, `fundingRate`, `twap`.
+    - Decision recorded as SD-20: WASM, not a TS port, so UI and programs can't drift.
+  - Added CI step R6c (prebuilt wasm-bindgen; WASM build plus the package tests).
+  - SD-03a approved by the owner: option (a), cap the halvings on-chain.
+- **Tests (command → exit code):**
+  - `sh solana/clients/preview-math/build.sh` → 0 (244 KB wasm)
+  - `npm test --prefix solana/clients/preview-math` → 0, 6 tests:
+    - margin within T-1 of the Python reference;
+    - **margin bit-identical to the Solidity kernel on all 400 random profiles**;
+    - stage, bankruptcy and TWAP exact; size estimate ±1;
+    - settlement payouts exact;
+    - admission never admits a set the reference finds unsafe;
+    - typed errors surface as `MathError::…`.
+  - `cargo fmt --check` → 0; `cargo clippy --workspace --all-targets -D warnings` → 0 (WASM crate included, `unsafe_code = forbid` still holds); `cargo test --workspace --exclude eros-math-bench` → 0 (23 passed)
+  - `python3 solana/scripts/check_deltas.py` → 0 (21 deltas; awaiting approval: SD-04 only)
+- **Standing suite:** EVM, reference and frontend unchanged since part 1 (no file under `contracts/src`, `oracle/`, `reference/` or `frontend/` touched), so those results stand. R12 skipped (frontend and its inputs unchanged).
+- **Next:** CP03 (order book crate).
 
 Add newest entries at the bottom. Copy this template:
 

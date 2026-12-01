@@ -1,0 +1,52 @@
+# Deep EVM regression: the repo's full CI fuzzing profile (10k fuzz runs, 256x128 invariants) and
+# the Python task-runner tooling tests. Slow (tens of minutes on GitHub runners), so it runs
+# nightly and on demand, not on every push. The fast suite is in solana-port.yml.
+name: evm-deep
+
+on:
+  schedule:
+    - cron: "30 20 * * *" # 02:00 IST
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  evm-deep:
+    name: R1-R2 full fuzzing profile
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: port/solana
+          submodules: true
+      - uses: foundry-rs/foundry-toolchain@v1
+        with:
+          version: v1.8.3
+      - name: R1 engine, full CI profile
+        working-directory: contracts
+        run: forge build --sizes && FOUNDRY_PROFILE=ci forge test
+      - name: R2 oracle, full CI profile
+        working-directory: oracle
+        run: forge build && FOUNDRY_PROFILE=ci forge test
+
+  reference-tooling:
+    name: R3 task-runner tooling tests (need Foundry)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: port/solana
+          submodules: true
+      - uses: foundry-rs/foundry-toolchain@v1
+        with:
+          version: v1.8.3
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - run: python -m unittest discover -s reference/tests/a -p 'test_a002.py'
+        env:
+          PYTHONHASHSEED: "0"
+          PYTHONDONTWRITEBYTECODE: "1"

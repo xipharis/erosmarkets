@@ -22,18 +22,19 @@ Run it from the repo root at the end of every checkpoint. Record each command an
 
 | # | Area | Command | Since |
 |---|---|---|---|
-| R1 | EVM engine (untouched) | `cd contracts && forge build --sizes && FOUNDRY_PROFILE=ci forge test` on Foundry 1.8.3. The `ci` profile (what the repo's CI runs) lifts the code-size limit for test harnesses that embed several engines. Plain `forge test` on 1.8.3 fails those harness setups on the 128 KiB initcode limit, while `--sizes` still checks production bytecode against 128 KiB. | CP00 |
+| R1 | EVM engine (untouched) | `cd contracts && forge build --sizes && FOUNDRY_PROFILE=ci FOUNDRY_FUZZ_RUNS=256 FOUNDRY_INVARIANT_RUNS=16 FOUNDRY_INVARIANT_DEPTH=32 forge test` on Foundry 1.8.3. The `ci` profile lifts the harness code-size limit, and the env vars give CI-sized fuzzing (~15 s locally for 930 tests). The **deep** run (plain `FOUNDRY_PROFILE=ci forge test`: 10k fuzz runs, ~6 min locally, much longer on GitHub) runs nightly and on demand in `.github/workflows/evm-deep.yml`, and must be run by hand at CP06 and CP15. | CP00 |
 | R2 | EVM oracle (untouched) | `cd oracle && forge build && forge test`. The full build is needed because the UMA sandbox artifacts (`Finder.json` etc.) are only produced by `forge build` and are loaded with `vm.getCode`. | CP00 |
-| R3 | Python reference | `for d in a b audit integration; do python3 -m unittest discover -s reference/tests/$d -p 'test_*.py' \|\| exit 1; done` (same discovery as `scripts/check-task.sh`) | CP00 |
+| R3 | Python reference | `python3 -m unittest discover -s reference/tests/a -p 'test_a00[!2].py' && for d in b audit integration; do python3 -m unittest discover -s reference/tests/$d -p 'test_*.py' \|\| exit 1; done`. `test_a002` (the old task-runner tooling, which shells out to forge for every task) runs in `evm-deep.yml`. | CP00 |
 | R4 | Frontend unit (EVM path) | `npm test --prefix frontend` and `npm run typecheck --prefix frontend` | CP00 |
-| R5 | Rust workspace | `cd solana && cargo test --workspace` | CP02 |
-| R6 | Reference-vector parity | `cd solana && cargo test -p eros-math --test reference_vectors` | CP02 |
+| R5 | Rust workspace | `cd solana && cargo-build-sbf --tools-version v1.57 --manifest-path tests/math-bench/Cargo.toml && cargo test --workspace`. The CU benchmark loads the SBF build; it fails loudly if the build is missing. Also scan the SBF build output for "overflows the maximum allowed frame space": `cargo-build-sbf` prints it but exits 0. | CP02 |
+| R6 | Reference-vector parity | `python3 solana/scripts/export_math_vectors.py --check && cd solana && cargo test -p eros-math` (reference vectors, directed rounding, domain/bounds, Solidity parity). After `forge build`: `python3 solana/scripts/sample_solidity_kernel.py --check`. | CP02 |
+| R6c | Preview package | `sh solana/clients/preview-math/build.sh && npm test --prefix solana/clients/preview-math`: the WASM build of `eros-math` on the same vectors (Python reference, and bit-exact against the Solidity sample). Needs the `wasm32-unknown-unknown` target and `wasm-bindgen-cli` 0.2.130. | CP02 |
 | R7 | Program tests + CU snapshot | `cd solana && anchor build && cargo test -p eros-engine-tests` and the CU snapshot check | CP05 |
 | R8 | EVM↔Solana parity harness | `bash solana/scripts/parity.sh` | CP06 |
 | R9 | Oracle program tests | `cd solana && cargo test -p eros-oracle-tests` | CP07 |
 | R10 | Services unit/integration | the per-service commands listed in CP10 | CP10 |
 | R11 | Local end-to-end | `python3 solana/scripts/local_stack.py --scenario all` | CP13 |
-| R12 | **Browser check** | the protocol below | CP00 (EVM) / CP12 (Solana) |
+| R12 | **Browser check** | the protocol below, **only when a change can affect what the browser shows**: anything under `frontend/`, the SDKs or ABIs/IDLs it imports, the deployment manifest, or the contracts/programs/services/indexer it reads from a running deployment. Checkpoints that only add new code under `solana/` (CP02–CP04, for example) skip it; record the skip and the reason. | CP12 (and any earlier change that touches the frontend's inputs) |
 | R14 | Mapping and spec-delta guards | after `forge build` in `contracts/` and `oracle/`: `python3 solana/scripts/check_mapping.py && python3 -m unittest solana/scripts/test_check_mapping.py && python3 solana/scripts/check_deltas.py` (`--strict` from CP15) | CP01 |
 
 If a row's tool is missing, that row is `unverified`, not passed.
@@ -42,6 +43,8 @@ If a row's tool is missing, that row is `unverified`, not passed.
 
 The agent uses the **`browser-skill`** skill (the `bsk` CLI driving a Chromium browser) to click through the app like a user. Load the skill first and follow its instructions. Playwright specs (`frontend/e2e`, `npm run test:e2e:browser`) are an additional automated layer, not a substitute for this hands-on pass.
 
+**When.** Only when a change can affect what the browser shows (R12 row above). Re-clicking an unchanged app against unchanged data proves nothing.
+
 **Setup.** Start the frontend (`npm run dev --prefix frontend`) against the target the checkpoint names:
 - the EVM testnet deployment before CP12;
 - the local Solana stack from CP12;
@@ -49,7 +52,7 @@ The agent uses the **`browser-skill`** skill (the `bsk` CLI driving a Chromium b
 
 Save screenshots and a short log under `artifacts/port/<CP>/browser/` and list them in the turn log.
 
-### Journey A: read-only (every checkpoint)
+### Journey A: read-only (whenever R12 applies)
 
 1. Open `/` and `/markets`. The market list renders with prices and no error banners.
 2. Open a market (`/m/<engine or market id>`). The chart, order book depth, ticket, reserve panel and resolution panel all render, and the numbers are non-zero where the backend is running.

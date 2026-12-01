@@ -7,7 +7,7 @@ This folder is the plan for porting the whole Eros Markets (EventPerp) project f
 | File | Purpose |
 |---|---|
 | [`STATUS.md`](STATUS.md) | Checkpoint status table and the turn log. Update it at the end of every turn. |
-| [`TESTING.md`](TESTING.md) | The standing regression suite, run at the end of every checkpoint, and the browser-check protocol. |
+| [`TESTING.md`](TESTING.md) | The standing regression suite, run at the end of every checkpoint, and the browser-check protocol (used only when the frontend's inputs change). |
 | [`CP00-ground-rules-and-toolchain.md`](CP00-ground-rules-and-toolchain.md) | Branch, workspace layout, pinned toolchain, new `CLAUDE.md` |
 | [`CP01-inventory-and-mapping.md`](CP01-inventory-and-mapping.md) | Map every EVM contract and function to its Solana equivalent; spec-delta log |
 | [`CP02-math-kernel.md`](CP02-math-kernel.md) | `eros-math`: the pure math kernel in Rust |
@@ -74,5 +74,5 @@ CP09 → CP10, CP11, CP12 → CP13 → CP14 → CP15
 1. `git fetch`. Check that the tree is clean, then fast-forward `port/solana`. Read `STATUS.md`, especially the last turn-log entry.
 2. Read the checkpoint file, then the spec sections and repo paths it lists under **Inputs**.
 3. Write the checkpoint's workflow tests first. Make them fail for the right reason, then implement.
-4. Run that checkpoint's **Exit criteria**, then the standing suite from `TESTING.md`, including the browser check.
+4. Run that checkpoint's **Exit criteria**, then the standing suite from `TESTING.md`. Run the browser check only when the change can affect what the browser shows (R12); any "R12 Journey A" in a checkpoint's exit criteria applies only then.
 5. Update `STATUS.md` (status plus a turn-log entry). Update `MAPPING.md` and `SPEC_DELTAS.md` if anything changed. Stop and report to the human. Commit and push only when the human asks, using the identity and dates they give for that commit.

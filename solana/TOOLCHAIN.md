@@ -11,10 +11,13 @@ Exact versions only. Each was checked on 2026-11-29 against the source listed. C
 | Solana platform-tools | **v1.57** | Anchor 1.2.2 release notes | Comes with Agave 4.1.2 (`cargo build-sbf`). SBPF architecture **v3**. |
 | Host Rust | **1.96.0** | Installed toolchain (rustc 1.96.0, 2026-05-25) | Used for the pure crates, tests and clippy (`rust-toolchain.toml`). On-chain builds use the platform-tools Rust, **1.95.0** (`1.95.0-sbpf-solana-v1.57`), so the workspace `rust-version` (minimum supported Rust) is 1.95.0. Code must compile on both. |
 | `cargo-build-sbf` | 4.1.0 | Ships with Agave 4.1.2 | First use downloads platform-tools (~431 MB) into `~/.cache/solana/v1.57`. If that download or unpack is interrupted, the AVM `anchor` wrapper fails with "Failed to link Rust toolchain"; repair with `cargo-build-sbf --install-only --tools-version v1.57 --force-tools-install`. |
-| LiteSVM | 0.18.2 *(tentative)* | GitHub release `LiteSVM/litesvm` v0.18.2 (2026-11-04) | Compatibility with Agave 4.1.2 / Anchor 1.2.2 crates is checked in CP05 before it is added to the workspace. |
+| LiteSVM | **0.15.2**, with its Agave crates pinned `=4.1.2` (`tests/math-bench/Cargo.toml`) | crates.io; 0.15.2 is the release built on Agave `^4.1.1` | Chosen in CP02 so CU is measured on the **pinned** runtime. 0.16–0.18 build on Agave 4.2–4.3, and 0.18.2 also needs host rustc 1.97.1. Re-evaluate together with an Agave pin change. |
+| `ethnum` | **1.5.3** (`default-features = false`) | crates.io (2026-04-20) | CP02: 256-bit `I256`/`U256` for every kernel value. `no_std`, no dependencies. |
+| `ruint` | **1.21.1** (`default-features = false`) | crates.io (2026-10-23) | CP02: 512-bit fallback for full-precision `mul_div`, `mul_div_up` and `mul_mod` only when `x·y` overflows 256 bits. Builds for SBF. |
 | `bytemuck` | 1.25.2 *(added in CP03)* | crates.io (2026-07-19) | |
-| `proptest` | 1.12.0 *(added in CP02)* | crates.io (2026-10-10) | |
-| 256-bit integer crate | *chosen in CP02* | | `ruint` or `ethnum`; see CP02 task 1. |
+| `proptest` | **1.12.0** (dev only) | crates.io (2026-10-10) | CP02 property tests, fixed seed `0x4552_4f53`. |
+| `wasm-bindgen` crate + `wasm-bindgen-cli` | **0.2.130** (both; they must be equal) | crates.io (2026-10-30) | CP02 preview package (`crates/eros-math-wasm`, `clients/preview-math`). Local: `cargo install wasm-bindgen-cli --version =0.2.130 --locked`; CI uses the prebuilt binary. Target `wasm32-unknown-unknown` on the host toolchain. |
+| `serde_json` | **1.0.154** (dev only) | crates.io (2026-10-11) | CP02 vector loading in tests. |
 
 ## JavaScript / TypeScript
 
