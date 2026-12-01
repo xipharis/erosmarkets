@@ -25,6 +25,8 @@ pub struct GlobalArgs {
     pub backstop_allocator: Pubkey,
     /// `PricingProfile as u8` (SD-19; devnet uses FastTestnet = 1).
     pub pricing_profile: u8,
+    /// SD-08 cluster tag (from the deployment manifest; nonzero).
+    pub cluster_tag: [u8; 32],
 }
 
 /// `IMarketConfig.Listing`, field for field. Wide integers are 32-byte little-endian.
@@ -146,6 +148,7 @@ pub fn run_initialize_global(ctx: Context<InitializeGlobal>, args: GlobalArgs) -
         || args.registry == none
         || args.resolution_authority == none
         || args.pricing_profile > PricingProfile::FastTestnet as u8
+        || args.cluster_tag == [0; 32]
     {
         return err!(EngineError::InvalidDependency);
     }
@@ -164,6 +167,7 @@ pub fn run_initialize_global(ctx: Context<InitializeGlobal>, args: GlobalArgs) -
     g.resolution_authority = args.resolution_authority;
     g.backstop_allocator = args.backstop_allocator;
     g.pricing_profile = args.pricing_profile;
+    g.cluster_tag = args.cluster_tag;
     g.version = 1;
     g.bump = ctx.bumps.global;
     g.vault_bump = ctx.bumps.collateral_vault;
@@ -232,6 +236,7 @@ pub fn run_create_market(
     mk.market_id = listing.market_id;
     mk.listing_hash = h;
     mk.book_capacity = book_capacity;
+    mk.creator = ctx.accounts.payer.key();
     mk.status = STATUS_CREATED;
     mk.bump = ctx.bumps.market;
     engine_of(&mut mk)?.cfg.listing = l;
@@ -243,6 +248,10 @@ pub fn run_create_market(
 #[event_cpi]
 #[derive(Accounts)]
 pub struct InitMarketAccounts<'info> {
+    /// The market's creator (`create_market` payer). `#[account(zero)]` does not make the large
+    /// accounts sign, so without this anyone could bind accounts the creator created earlier.
+    #[account(constraint = creator.key() == market.load()?.creator @ EngineError::Unauthorized)]
+    pub creator: Signer<'info>,
     #[account(seeds = [GLOBAL_SEED], bump = global.bump)]
     pub global: Account<'info, Global>,
     #[account(seeds = [VAULT_SEED], bump = global.vault_bump)]
@@ -302,6 +311,7 @@ pub fn run_init_market_accounts(ctx: Context<InitMarketAccounts>) -> Result<()> 
         max_halvings: MAX_HALVINGS,
         taker_fee_wad: U256::ZERO,
         market_key: market_key.to_bytes(),
+        observation_domain: crate::host::observation_domain(&g.cluster_tag),
     };
     let expected = mk.listing_hash;
     let m = engine_of(&mut mk)?;

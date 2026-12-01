@@ -68,6 +68,8 @@ pub struct EngineSettings {
     pub taker_fee_wad: U256,
     /// This market's address (the `Market` PDA on-chain).
     pub market_key: Addr,
+    /// SD-08 observation signing domain (`pricing::observation_domain`).
+    pub observation_domain: [u8; 32],
 }
 
 impl Default for EngineSettings {
@@ -77,6 +79,7 @@ impl Default for EngineSettings {
             max_halvings: 64,
             taker_fee_wad: U256::ZERO,
             market_key: [0; 32],
+            observation_domain: [0; 32],
         }
     }
 }
@@ -121,6 +124,7 @@ impl<H: Host> Engine<'_, H> {
         c.max_halvings = settings.max_halvings;
         c.taker_fee_wad.set(settings.taker_fee_wad);
         c.market_key = settings.market_key;
+        c.observation_domain = settings.observation_domain;
         // On the heap: `ParamsS` (~2.9 KB) does not fit an SBF stack frame beside the rest.
         let mut p: alloc::boxed::Box<ParamsS> = bytemuck::zeroed_box();
         p.template = l.template;

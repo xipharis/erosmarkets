@@ -94,8 +94,8 @@ MUTATING: dict[tuple[str, str], tuple[str, str, str]] = {
     ("BookRiskEngine", "settle"): ("`eros-engine::settle`", "eros-oracle `resolution_signer` PDA (CPI)", ""),
     ("BookRiskEngine", "settleInvalid"): ("`eros-engine::settle_invalid`", "eros-oracle `resolution_signer` PDA (CPI)", ""),
     # ---- engine: claims and withdrawals
-    ("BookRiskEngine", "claimTrader"): ("`eros-engine::claim_trader`", "permissionless (pays the owner)", ""),
-    ("BookRiskEngine", "redeemReserve"): ("`eros-engine::redeem_reserve`", "permissionless (pays the owner)", ""),
+    ("BookRiskEngine", "claimTrader"): ("`eros-engine::claim_trader`", "permissionless (pays the owner)", "`BadState` while claims are closed, as on EVM."),
+    ("BookRiskEngine", "redeemReserve"): ("`eros-engine::redeem_reserve`", "permissionless (pays the owner)", "The owner is an unsigned key matched against the `ReserveVault` holder rows; the escrow is always the owner's (owner decision D3)."),
     ("BookRiskEngine", "withdrawKeeper"): ("`eros-engine::withdraw_keeper`", "keeper", ""),
     ("BookRiskEngine", "withdrawTreasury"): ("`eros-engine::withdraw_treasury`", "permissionless (pays `Global.treasury`)", ""),
     # ---- engine: vault callbacks (inlined)
@@ -106,7 +106,7 @@ MUTATING: dict[tuple[str, str], tuple[str, str, str]] = {
     ("CollateralVault", "deposit"): ("`eros-engine::deposit`", "owner", "SPL `transfer_checked` user → collateral token account; creates `VaultAccount`."),
     ("CollateralVault", "withdraw"): ("`eros-engine::withdraw`", "owner", "SPL `transfer_checked` signed by the `CollateralVault` PDA."),
     ("CollateralVault", "allocate"): ("`eros-engine::allocate` (`reserve = false`) / `eros-engine::allocate_reserve` (`reserve = true`)", "owner", "Also runs the engine side (`onAllocate`/`onReserveAllocate`) in the same ix; `allocate` creates `TraderIndex` and grows the trader table (SD-09, SD-23)."),
-    ("CollateralVault", "claim"): ("`eros-engine::claim`", "permissionless (pays the owner)", "Runs `onCashClaim` inline (SD-09)."),
+    ("CollateralVault", "claim"): ("`eros-engine::claim`", "permissionless (pays the owner)", "Runs `onCashClaim` inline (SD-09); `Unauthorized` while claims are closed, as on EVM (owner decision D2)."),
     ("CollateralVault", "withdrawFees"): ("`eros-engine::withdraw_fees`", "fee owner", ""),
     ("CollateralVault", "registerEngine"): ("internal (part of `eros-engine::create_market`)", "n/a", "A market exists iff its `Market` PDA exists."),
     ("CollateralVault", "release"): ("internal (engine-only)", "n/a", "SD-09."),
@@ -124,7 +124,7 @@ MUTATING: dict[tuple[str, str], tuple[str, str, str]] = {
     ("BackstopPool", "fund"): ("`eros-engine::backstop_fund`", "`Global.backstop_allocator`", ""),
     ("BackstopPool", "draw"): ("internal (engine-only)", "n/a", "SD-09."),
     # ---- factory / rollover batcher
-    ("MarketFactory", "deployMarket"): ("`eros-engine::create_market`", "eros-oracle `registry_signer` PDA (CPI)", "Listing-hash check kept; `CREATE` → PDA + client-created zero-copy accounts (SD-04, SD-05)."),
+    ("MarketFactory", "deployMarket"): ("`eros-engine::create_market`", "eros-oracle `registry_signer` PDA (CPI)", "Listing-hash check kept; `CREATE` → PDA + client-created zero-copy accounts (SD-04, SD-05); the creator is recorded and only it may bind those accounts in `init_market_accounts` (SD-23)."),
     ("RolloverBatcher", "rollover"): ("`eros-engine::roll_pages`", "permissionless keeper", "Same expectation guards (epoch, work, cursor), `max_pages` bounded by CU."),
     # ---- native
     ("NativeOutcomeVault", "bindMarket"): ("`eros-native::bind_market`", "permissionless", "Reads the engine `Market` account (read-only)."),

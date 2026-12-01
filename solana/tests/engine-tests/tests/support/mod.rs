@@ -55,6 +55,9 @@ pub const USDC: u64 = 1_000_000;
 pub const Q: u128 = 1_000_000_000_000_000_000;
 /// Compute units granted to every test transaction (the per-transaction maximum).
 pub const CU_LIMIT: u32 = 1_400_000;
+/// Two test deployments' SD-08 cluster tags (test inputs; a deployment's comes from its manifest).
+pub const CLUSTER_A: [u8; 32] = [0xA1; 32];
+pub const CLUSTER_B: [u8; 32] = [0xB2; 32];
 
 pub fn id() -> Pk {
     eros_engine::ID
@@ -113,6 +116,8 @@ pub struct Env {
     pub mint: Pk,
     /// Highest CU seen per instruction name.
     pub cu: BTreeMap<String, u64>,
+    /// SD-08 cluster tag this deployment's `Global` is initialised with.
+    pub cluster_tag: [u8; 32],
     /// Account-substitution mode (see `substitution.rs`).
     pub attack: Option<Attack>,
 }
@@ -169,6 +174,7 @@ impl Env {
             mint_auth: kp(),
             mint: Pk::default(),
             cu: BTreeMap::new(),
+            cluster_tag: CLUSTER_A,
             attack: None,
         };
         env.set_upgrade_authority(&env.upgrade.pubkey());
@@ -245,11 +251,22 @@ impl Env {
     }
 
     fn raw_send(&mut self, ixs: &[Instruction], signers: &[&Keypair]) -> TxResult {
+        let payer = self.payer.insecure_clone();
+        self.send_from(&payer, ixs, signers)
+    }
+
+    /// A transaction paid (and signed) by `fee_payer` instead of the harness payer.
+    pub fn send_from(
+        &mut self,
+        fee_payer: &Keypair,
+        ixs: &[Instruction],
+        signers: &[&Keypair],
+    ) -> TxResult {
         let mut all = vec![compute_budget(CU_LIMIT)];
         all.extend_from_slice(ixs);
-        let msg = Message::new(&all, Some(&self.payer.pubkey()));
+        let msg = Message::new(&all, Some(&fee_payer.pubkey()));
         let need = &msg.account_keys[..usize::from(msg.header.num_required_signatures)];
-        let mut keys: Vec<&Keypair> = vec![&self.payer];
+        let mut keys: Vec<&Keypair> = vec![fee_payer];
         for s in signers {
             if need.contains(&s.pubkey()) && !keys.iter().any(|k| k.pubkey() == s.pubkey()) {
                 keys.push(s);
@@ -292,6 +309,33 @@ impl Env {
         atk.seen.insert(name.clone());
         let n = ixs[at].accounts.len();
         let payer = self.payer.pubkey();
+        // Account names in instruction order (composite groups flattened), from the IDL.
+        fn flatten(v: &serde_json::Value, out: &mut Vec<String>) {
+            for a in v.as_array().unwrap() {
+                match a.get("accounts") {
+                    Some(inner) => flatten(inner, out),
+                    None => out.push(a["name"].as_str().unwrap().to_string()),
+                }
+            }
+        }
+        let mut names = Vec::new();
+        flatten(&def["accounts"], &mut names);
+        let impostor = kp();
+        self.svm.airdrop(&impostor.pubkey(), 1_000_000_000).unwrap();
+        let mut extra: Vec<(String, Instruction)> = Vec::new();
+        for (pos, name) in names.iter().enumerate().take(n) {
+            let m = &ixs[at].accounts[pos];
+            if name == "owner" && !m.is_signer && m.pubkey != payer {
+                let mut i = ixs[at].clone();
+                i.accounts[pos].pubkey = payer;
+                extra.push((format!("{name}[{pos}] caller's own account as owner"), i));
+            }
+            if name == "creator" && m.is_signer {
+                let mut i = ixs[at].clone();
+                i.accounts[pos].pubkey = impostor.pubkey();
+                extra.push((format!("{name}[{pos}] another signer as creator"), i));
+            }
+        }
         // A flag another instruction (or the fee payer) sets on the same key cannot be removed.
         let elsewhere = |k: &Pk, f: fn(&AccountMeta) -> bool| {
             ixs.iter()
@@ -348,11 +392,14 @@ impl Env {
                 push("foreign-mint token account".into(), &move |a| a.pubkey = f);
             }
         }
+        let mut with_impostor: Vec<&Keypair> = signers.to_vec();
+        with_impostor.push(&impostor);
+        variants.extend(extra);
         for (what, v) in variants {
             let mut tx = ixs.to_vec();
             tx[at] = v;
             atk.tried += 1;
-            let got = match self.raw_send(&tx, signers) {
+            let got = match self.raw_send(&tx, &with_impostor) {
                 Ok(_) => "success".to_string(),
                 Err(e) => err_name(&e),
             };
@@ -552,6 +599,7 @@ impl Env {
             resolution_authority: self.resolution.pubkey(),
             backstop_allocator: self.governance.pubkey(),
             pricing_profile: 1,
+            cluster_tag: self.cluster_tag,
         }
     }
 
@@ -658,6 +706,7 @@ impl Env {
     pub fn ix_init_market_accounts(&self, k: &MarketKeys) -> Instruction {
         ix(
             eros_engine::accounts::InitMarketAccounts {
+                creator: self.payer.pubkey(),
                 global: global_pda(),
                 collateral_vault: vault_pda(),
                 market: k.market,
@@ -899,12 +948,59 @@ pub fn meta(key: Pk, writable: bool) -> AccountMeta {
     }
 }
 
+/// The listing's stored (`ListingS`, `#[repr(C)]`) bytes, built by hand from the field layout:
+/// eleven 32-byte keys and hashes, seven u64, five 32-byte little-endian wide values, a u32 and
+/// four u8 (the last one padding) = 576 bytes, every field at its natural alignment.
+pub fn listing_bytes(l: &ListingArgs) -> Vec<u8> {
+    let mut b = Vec::with_capacity(576);
+    for k in [
+        l.market_id,
+        l.token.to_bytes(),
+        l.registry.to_bytes(),
+        l.resolution_authority.to_bytes(),
+        l.monitor.to_bytes(),
+        l.governance.to_bytes(),
+        l.source_hash,
+        l.rules_hash,
+        l.index_source_id,
+        l.index_signer.to_bytes(),
+        l.index_rules_hash,
+    ] {
+        b.extend_from_slice(&k);
+    }
+    for v in [
+        l.scheduled_t,
+        l.listed_at,
+        l.capture_grace_secs,
+        l.void_secs,
+        l.min_order_lots,
+        l.max_order_lots,
+        l.max_liq_lots_per_slot,
+    ] {
+        b.extend_from_slice(&v.to_le_bytes());
+    }
+    for w in [
+        l.fallback_price_wad,
+        l.deployment_cap_x,
+        l.depth_n_lots,
+        l.max_spread_wad,
+        l.bootstrap_band_wad,
+    ] {
+        b.extend_from_slice(&w);
+    }
+    b.extend_from_slice(&l.max_traders.to_le_bytes());
+    b.extend_from_slice(&[l.fallback_listed, l.template, l.funding_enabled, 0]);
+    assert_eq!(b.len(), 576);
+    assert_eq!(b.len(), std::mem::size_of::<eros_risk::state::ListingS>());
+    b
+}
+
 /// The listing hash, computed independently of the program: sha256 over (len, part) pairs of
-/// the domain and the listing's Pod bytes (SD-21).
+/// the domain and the hand-built listing bytes (SD-21).
 pub fn listing_hash(l: &ListingArgs) -> [u8; 32] {
     use sha2::{Digest, Sha256};
-    let pod = l.to_pod();
-    let parts: [&[u8]; 2] = [b"eros.risk.listing.v1", bytemuck::bytes_of(&pod)];
+    let bytes = listing_bytes(l);
+    let parts: [&[u8]; 2] = [b"eros.risk.listing.v1", &bytes];
     let mut h = Sha256::new();
     for p in parts {
         h.update((p.len() as u64).to_le_bytes());
@@ -1083,7 +1179,7 @@ impl Env {
         o: eros_engine::ObservationArgs,
         signer: &Keypair,
     ) -> Vec<Instruction> {
-        let digest = observation_digest(&k.market, &o);
+        let digest = observation_digest(&self.cluster_tag, &o);
         let sig = signer.sign_message(&digest);
         let sig: [u8; 64] = sig.as_ref().try_into().unwrap();
         let ed = solana_ed25519_program::new_ed25519_instruction_with_signature(
@@ -1093,6 +1189,7 @@ impl Env {
         );
         let submit = ix(
             eros_engine::accounts::SubmitObservation {
+                global: global_pda(),
                 core: Self::core(k),
                 instructions: solana_sdk_ids::sysvar::instructions::ID,
                 event_authority: event_authority(),
@@ -1128,20 +1225,26 @@ pub fn le(v: u128) -> [u8; 32] {
     b
 }
 
-/// The observation digest, computed independently: sha256 over (len, part) of the domain, the
-/// market's PDA and the Borsh payload, which is the 280-byte encoding (SD-08).
-pub fn observation_digest(market: &Pk, o: &eros_engine::ObservationArgs) -> [u8; 32] {
+/// The observation digest, computed independently from SD-08:
+/// `sha256(domain || payload)`, `domain = sha256("eros:" || "observation" || program_id ||
+/// cluster_tag || version)` with version 1 as u32 little-endian, the payload the 280-byte Borsh
+/// encoding of the observation.
+pub fn observation_digest(cluster_tag: &[u8; 32], o: &eros_engine::ObservationArgs) -> [u8; 32] {
     use anchor_lang::AnchorSerialize;
     use sha2::{Digest, Sha256};
     let mut payload = Vec::new();
     o.serialize(&mut payload).unwrap();
     assert_eq!(payload.len(), 280);
-    let parts: [&[u8]; 3] = [b"eros:observation:v1", market.as_ref(), &payload];
+    let mut d = Sha256::new();
+    d.update(b"eros:");
+    d.update(b"observation");
+    d.update(id().as_ref());
+    d.update(cluster_tag);
+    d.update(1u32.to_le_bytes());
+    let domain: [u8; 32] = d.finalize().into();
     let mut h = Sha256::new();
-    for p in parts {
-        h.update((p.len() as u64).to_le_bytes());
-        h.update(p);
-    }
+    h.update(domain);
+    h.update(&payload);
     h.finalize().into()
 }
 
@@ -1206,6 +1309,19 @@ impl Env {
                 program: id(),
             },
             eros_engine::instruction::Claim {},
+        )
+    }
+
+    /// `redeem_reserve` for `owner`, sent by anyone.
+    pub fn ix_redeem(&self, owner: &Pk, k: &MarketKeys) -> Instruction {
+        ix(
+            eros_engine::accounts::RedeemReserve {
+                owner: *owner,
+                core: Self::core(k),
+                event_authority: event_authority(),
+                program: id(),
+            },
+            eros_engine::instruction::RedeemReserve {},
         )
     }
 

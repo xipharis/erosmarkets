@@ -38,6 +38,7 @@ PROGRAM_ERRORS = [
     ("EventBufferFull", "too many events in one instruction"),
     ("BadSignatureInstruction", "the ed25519 verification instruction is missing or malformed"),
     ("BadArgument", "an instruction argument is out of range"),
+    ("Unknown", "an engine error with no program error code (a generator bug)"),
 ]
 
 TYPE_MAP = {
@@ -57,7 +58,7 @@ def strip_comments(s):
 
 def parse_enum(src, name):
     body = strip_comments(src)
-    m = re.search(r"pub enum %s\s*\{" % name, body)
+    m = re.search(r"pub enum %s\s*\{" % re.escape(name), body)
     assert m, name
     i, depth = m.end(), 1
     j = i
@@ -114,7 +115,52 @@ def math_names():
     raise SystemExit("MathError not found")
 
 
+def missing_names(error_src, book_src, math_src):
+    """Variants of RiskError, BookError and MathError with no `=> "Name"` arm the generator
+    can read. Each one would fall through `by_name` to `Unknown`, so the generator refuses."""
+    missing = []
+
+    def arms(fn_src, prefix):
+        found = set()
+        for m in re.finditer(r"((?:%s::\w+(?:\([^)]*\))?\s*\|?\s*)+)=>\s*\"\w+\"" % prefix, fn_src):
+            found.update(re.findall(r"%s::(\w+)" % prefix, m.group(1)))
+        return found
+
+    def body(src, start, end):
+        i = src.index(start)
+        j = src.index(end, i) if end else len(src)
+        return src[i:j]
+
+    risk_fn = body(error_src, "pub fn name(&self)", "fn math_name")
+    book_fn = body(error_src, "pub fn book_name", "pub fn from_book")
+    math_fn = body(error_src, "fn math_name", "pub fn book_name")
+    got = arms(risk_fn, "RiskError")
+    for v, _ in parse_enum(error_src, "RiskError"):
+        if v not in ("Book", "Math") and v not in got:
+            missing.append("RiskError::" + v)
+    got = arms(book_fn, "B")
+    for v, _ in parse_enum(book_src, "BookError<E>"):
+        if v != "Risk" and v not in got:
+            missing.append("BookError::" + v)
+    got = arms(math_fn, "MathError")
+    for v, _ in parse_enum(math_src, "MathError"):
+        if v not in got:
+            missing.append("MathError::" + v)
+    return missing
+
+
+def math_source():
+    for p in (ROOT / "crates/eros-math/src").glob("**/*.rs"):
+        s = p.read_text()
+        if "pub enum MathError" in s:
+            return s
+    raise SystemExit("MathError not found")
+
+
 def generate():
+    miss = missing_names(ERROR_RS.read_text(), BOOK_RS.read_text(), math_source())
+    if miss:
+        raise SystemExit("engine error names the generator cannot map: " + ", ".join(miss))
     events = parse_enum(EVENT_RS.read_text(), "Event")
     book = parse_enum(BOOK_RS.read_text(), "BookEvent")
     flat = []
@@ -206,7 +252,7 @@ def generate():
     w("    match name {")
     for n in errs:
         w(f'        "{n}" => EngineError::{n},')
-    w("        _ => EngineError::BadAccount,")
+    w("        _ => EngineError::Unknown,")
     w("    }")
     w("}")
     return "\n".join(o) + "\n"

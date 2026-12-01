@@ -89,68 +89,69 @@ Account sizes as built (discriminator and 40-byte header included; rent at 6,960
 
 | Account | Bytes | Rent (SOL) |
 |---|---|---|
-| `Market` PDA (header + `eros_risk::Market` 9,216 B) | 9,424 | 0.066 |
+| `Market` PDA (header + `eros_risk::Market` 9,248 B) | 9,488 | 0.067 |
 | `Book`, 16,384 slots (SD-05 max) | 1,490,112 | 10.37 |
 | `Book`, 256 slots (48,320 + 88 per slot) | 70,848 | 0.494 |
 | `TraderTable`, 1,024 rows (928 B per row, grows per registration) | 950,320 | 6.62 |
 | `ObservationStore` | 344,352 | 2.40 |
 | `ReserveVault` (256 holders) | 45,152 | 0.315 |
 
-Program size: 1,458,080 bytes (`anchor build`). Compute units are per transaction (one program instruction plus a compute-budget instruction), from `solana/snapshots/engine-cu.json` (`cargo test -p eros-engine-tests --test cu`; keys are deterministic so the numbers repeat exactly). The limit is 1,400,000; CI fails on growth above 5%.
+Program size: 1,473,856 bytes (`anchor build`). Compute units are per transaction (one program instruction plus a compute-budget instruction), from `solana/snapshots/engine-cu.json` (`cargo test -p eros-engine-tests --test cu`; keys are deterministic so the numbers repeat exactly). The limit is 1,400,000; CI fails on growth above 5%.
 
 | Instruction (scenario) | CU |
 |---|---|
-| `place_order (worst: 8 fills)` | 1,229,518 |
-| `place_order (worst: 2 self + 3 expired + 3 fills)` | 633,216 |
-| `place_order` | 209,563 |
-| `floor_sweep` | 93,371 |
-| `place_order (rest)` | 76,542 |
-| `deposit+allocate` | 62,793 |
-| `batch` | 58,543 |
-| `cancel` | 58,232 |
-| `release` | 54,800 |
-| `initialize_global` | 52,193 |
-| `roll_page` | 40,505 |
-| `liquidate` | 39,899 |
-| `deposit+allocate_reserve` | 37,971 |
-| `cancel_all` | 37,829 |
-| `allocate` | 34,016 |
-| `finish_rollover` | 32,735 |
-| `sample_perp` | 26,242 |
-| `prepare_snapshot_chunk` | 26,226 |
-| `prepare_payout_chunk` | 24,044 |
-| `begin_rollover` | 23,070 |
-| `deposit` | 22,663 |
-| `init_market_accounts` | 21,187 |
-| `claim` | 20,511 |
-| `claim_trader` | 20,393 |
-| `materialize_scheduled_halt` | 18,068 |
-| `withdraw_keeper` | 17,141 |
-| `create_market` | 16,198 |
-| `activate_market` | 16,021 |
-| `withdraw` | 14,855 |
-| `submit_observation` | 14,350 |
-| `allocate_reserve` | 13,959 |
-| `halt` | 13,029 |
-| `finish_preparation` | 11,263 |
-| `settle` | 10,204 |
-| `settle_invalid` | 10,192 |
-| `raise_hazards` | 9,808 |
-| `stage_risk_params` | 9,733 |
-| `redeem_reserve` | 8,853 |
-| `write_params` | 8,625 |
-| `capture_invalid_price` | 8,394 |
-| `withdraw_fees` | 8,301 |
-| `clear_reduce_only` | 7,803 |
-| `request_reduce_only` | 7,803 |
-| `withdraw_treasury` | 6,293 |
-| `reserve_notice` | 5,922 |
-| `view_claim_atoms` | 5,752 |
-| `view_status` | 5,554 |
+| `place_order (worst: 8 fills)` | 1,231,572 |
+| `place_order (worst: 2 self + 3 expired + 3 fills)` | 634,369 |
+| `place_order` | 209,985 |
+| `floor_sweep` | 93,564 |
+| `place_order (rest)` | 76,741 |
+| `deposit+allocate` | 62,994 |
+| `batch` | 58,720 |
+| `cancel` | 58,375 |
+| `release` | 54,897 |
+| `initialize_global` | 52,471 |
+| `roll_page` | 40,580 |
+| `liquidate` | 39,999 |
+| `deposit+allocate_reserve` | 38,085 |
+| `cancel_all` | 37,932 |
+| `allocate` | 34,109 |
+| `finish_rollover` | 31,873 |
+| `sample_perp` | 26,333 |
+| `prepare_snapshot_chunk` | 26,268 |
+| `prepare_payout_chunk` | 24,115 |
+| `begin_rollover` | 23,107 |
+| `deposit` | 22,760 |
+| `init_market_accounts` | 20,918 |
+| `claim` | 20,619 |
+| `claim_trader` | 20,504 |
+| `withdraw_keeper` | 19,950 |
+| `materialize_scheduled_halt` | 18,140 |
+| `submit_observation` | 16,718 |
+| `create_market` | 16,276 |
+| `activate_market` | 16,041 |
+| `withdraw` | 14,923 |
+| `allocate_reserve` | 13,976 |
+| `halt` | 13,133 |
+| `finish_preparation` | 11,274 |
+| `settle` | 10,256 |
+| `settle_invalid` | 10,244 |
+| `raise_hazards` | 8,938 |
+| `stage_risk_params` | 8,858 |
+| `redeem_reserve` | 8,850 |
+| `write_params` | 8,646 |
+| `capture_invalid_price` | 8,427 |
+| `withdraw_fees` | 8,357 |
+| `clear_reduce_only` | 7,825 |
+| `request_reduce_only` | 7,825 |
+| `withdraw_treasury` | 6,300 |
+| `reserve_notice` | 5,940 |
+| `view_claim_atoms` | 5,760 |
+| `view_status` | 5,560 |
 
 Findings:
-- **Worst-case taker:** eight filled makers cost 1,229,518 CU, about 150k per fill, leaving ~12% under the 1.4M transaction limit. It fits (no `maxFills` delta proposed), but the per-fill cost should come down before mainnet is discussed. The mixed shape (2 self-trades and 3 expired makers ahead of 3 fills) costs 633,216.
+- **Worst-case taker:** eight filled makers cost 1,231,572 CU, about 150k per fill, leaving ~12% under the 1.4M transaction limit. It fits (no `maxFills` delta proposed), but the per-fill cost should come down before mainnet is discussed. The mixed shape (2 self-trades and 3 expired makers ahead of 3 fills) costs 633,216.
 - **Events:** that trade emits 150 engine events (as on EVM). They are batched into ~6 KB event CPIs flushed mid-instruction (SD-18), so the 32 KiB heap is never at risk whatever the event volume.
+- **Liquidation (open, SD-03):** a liquidation that closes into the book costs 1,188,375 CU at one examination and exceeds the 1.4M limit at two or more, on a clean book. Keepers can liquidate one examination per transaction (the call is resumable); the per-close cost, or `MAX_EXAMINED`, needs an owner decision.
 - **Registration:** the 1,024th trader's first allocation (deposit + allocate in one transaction, full owner scan) costs 82,620 CU.
 
 ## 3. Compute budget (SD-03): EVM gas as a guide (superseded for the kernel by §3a)

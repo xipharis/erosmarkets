@@ -96,7 +96,9 @@ impl<'a, 'info> ProgramHost<'a, 'info> {
 pub fn digest(parts: &[&[u8]]) -> [u8; 32] {
     // On the stack: hashing happens on hot paths and the bump heap never frees.
     const MAX_PARTS: usize = 16;
-    let n = parts.len().min(MAX_PARTS);
+    // A hard error, never a silently shorter digest (the engine passes at most 9 parts).
+    assert!(parts.len() <= MAX_PARTS, "digest: more than 16 parts");
+    let n = parts.len();
     let mut lens = [[0u8; 8]; MAX_PARTS];
     for (l, p) in lens.iter_mut().zip(&parts[..n]) {
         *l = u64::try_from(p.len()).unwrap_or(u64::MAX).to_le_bytes();
@@ -106,8 +108,17 @@ pub fn digest(parts: &[&[u8]]) -> [u8; 32] {
         pair[0] = l;
         pair[1] = p;
     }
-    debug_assert!(parts.len() <= MAX_PARTS);
     solana_sha256_hasher::hashv(&v[..n.saturating_mul(2)]).to_bytes()
+}
+
+/// Plain sha256 of the concatenated parts (the SD-08 signing digests).
+pub fn sha256(parts: &[&[u8]]) -> [u8; 32] {
+    solana_sha256_hasher::hashv(parts).to_bytes()
+}
+
+/// SD-08 observation domain of this program under `cluster_tag`.
+pub fn observation_domain(cluster_tag: &[u8; 32]) -> [u8; 32] {
+    eros_risk::pricing::observation_domain(&sha256, &crate::ID.to_bytes(), cluster_tag)
 }
 
 impl Host for ProgramHost<'_, '_> {
@@ -134,6 +145,10 @@ impl Host for ProgramHost<'_, '_> {
 
     fn hash(&self, parts: &[&[u8]]) -> [u8; 32] {
         digest(parts)
+    }
+
+    fn sha256(&self, parts: &[&[u8]]) -> [u8; 32] {
+        sha256(parts)
     }
 
     fn vault_credit_free(&mut self, owner: &Addr, atoms: U256) -> R<()> {

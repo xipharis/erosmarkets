@@ -372,6 +372,8 @@ pub struct ConfigState {
     pub premium_load_wad: U256s,
     /// This market's own address (the EVM `address(this)` in vault events).
     pub market_key: Addr,
+    /// SD-08 signing domain of this market's price observations (program, cluster, version).
+    pub observation_domain: [u8; 32],
     /// The fee hooks (`_feeCapQ`, `_tradeFeeQ`): taker fee per unit of notional, in wad. Zero in
     /// `BookRiskEngine` (DEC-11 initial profile); nonzero only in the EVM fee test harnesses.
     pub taker_fee_wad: U256s,

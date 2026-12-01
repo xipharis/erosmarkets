@@ -385,18 +385,30 @@ fn the_mark_is_clamped_to_the_shrinking_band_around_the_index() {
     );
 }
 
-/// The signed digest is the observation's own: the engine derives it (domain, this market's
-/// key, the fixed encoding of every field) and refuses any other with `BadSignature`, so a
-/// signature over one observation can never admit another. Checked against an independent
-/// sha256 of the documented encoding.
+/// SD-08: the source signs `sha256(domain || encoding)` with
+/// `domain = sha256("eros:" || "observation" || program_id || cluster_tag || version)` (version
+/// 1, u32 little-endian) and the observation's fixed 280-byte encoding. The engine derives the
+/// digest itself and refuses any other with `BadSignature`, so a signature over one
+/// observation, or under another program, cluster or version, can never admit this one. The
+/// expected bytes are built here from that specification with an independent sha256.
 #[test]
 fn a_signature_over_any_other_observation_or_market_is_refused() {
     use sha2::{Digest, Sha256};
     let mut s = market(PricingProfile::FastTestnet);
-    s.m.cfg.market_key = MARKET;
+    let (program, cluster) = ([0x50; 32], [0xA1; 32]);
+    let domain = |program: &[u8; 32], cluster: &[u8; 32], version: u32| -> [u8; 32] {
+        let mut h = Sha256::new();
+        h.update(b"eros:");
+        h.update(b"observation");
+        h.update(program);
+        h.update(cluster);
+        h.update(version.to_le_bytes());
+        h.finalize().into()
+    };
+    s.m.cfg.observation_domain = domain(&program, &cluster, 1);
     let t = s.host.now;
     let o = obs(1, t, Q / 2);
-    let spec = |market_key: &[u8; 32], o: &Observation| -> [u8; 32] {
+    let spec = |domain: &[u8; 32], o: &Observation| -> [u8; 32] {
         let mut enc = Vec::new();
         enc.extend_from_slice(&o.market_id);
         enc.extend_from_slice(&o.source_id);
@@ -415,22 +427,23 @@ fn a_signature_over_any_other_observation_or_market_is_refused() {
         enc.extend_from_slice(&o.source_rules_hash);
         assert_eq!(enc.len(), 280);
         let mut h = Sha256::new();
-        for p in [&b"eros:observation:v1"[..], &market_key[..], &enc] {
-            h.update((p.len() as u64).to_le_bytes());
-            h.update(p);
-        }
+        h.update(domain);
+        h.update(&enc);
         h.finalize().into()
     };
-    let right = spec(&MARKET, &o);
+    let here = domain(&program, &cluster, 1);
+    let right = spec(&here, &o);
     assert_eq!(s.run(|e| Ok(e.observation_digest(&o))).unwrap(), right);
     let mut next = o;
     next.sequence = 2;
     let mut cheaper = o;
     cheaper.price_wad = u(Q / 2 - CENT);
     for wrong in [
-        spec(&MARKET, &next),
-        spec(&MARKET, &cheaper),
-        spec(&[0xEF; 32], &o),
+        spec(&here, &next),
+        spec(&here, &cheaper),
+        spec(&domain(&program, &[0xB2; 32], 1), &o), // another cluster
+        spec(&domain(&[0x51; 32], &cluster, 1), &o), // another program
+        spec(&domain(&program, &cluster, 2), &o),    // another version
         [0; 32],
     ] {
         assert_eq!(
@@ -444,4 +457,16 @@ fn a_signature_over_any_other_observation_or_market_is_refused() {
     assert!(s.take_events().iter().any(
         |e| matches!(e, Event::ObservationAccepted { payload_digest, sequence: 1, .. } if *payload_digest == right)
     ));
+    // The domain function the program uses gives the same bytes.
+    let sha = |parts: &[&[u8]]| -> [u8; 32] {
+        let mut h = Sha256::new();
+        for p in parts {
+            h.update(p);
+        }
+        h.finalize().into()
+    };
+    assert_eq!(
+        eros_risk::pricing::observation_domain(&sha, &program, &cluster),
+        here
+    );
 }

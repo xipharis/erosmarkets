@@ -13,7 +13,7 @@ use eros_math::U256;
 use eros_risk::collateral;
 
 /// Open `vault_account` on first use: the program owns it, keyed by `owner`.
-fn open_vault_account<'a>(
+pub fn open_vault_account<'a>(
     acc: &'a AccountLoader<'_, VaultAccount>,
     owner: &Pubkey,
     bump: u8,

@@ -180,7 +180,7 @@ Source: `contracts/src/engine/BookRiskEngine.sol` → **eros-engine**
 | `fn BookRiskEngine.cancelAll` cancelAll() | `eros-engine::cancel_all` | trader | Epoch bump; dead orders stay until reached (same as EVM). |
 | `fn BookRiskEngine.captureInvalidPrice` captureInvalidPrice() | `eros-engine::capture_invalid_price` | permissionless | |
 | `fn BookRiskEngine.claimMode` claimMode() | account read: `Market`.claim_mode | read | |
-| `fn BookRiskEngine.claimTrader` claimTrader(address) | `eros-engine::claim_trader` | permissionless (pays the owner) | |
+| `fn BookRiskEngine.claimTrader` claimTrader(address) | `eros-engine::claim_trader` | permissionless (pays the owner) | `BadState` while claims are closed, as on EVM. |
 | `fn BookRiskEngine.claimableAtoms` claimableAtoms(address) | `view_claimable_atoms(owner)` | read | |
 | `fn BookRiskEngine.claimsEnabled` claimsEnabled() | account read: `Market`.claims_enabled | read | |
 | `fn BookRiskEngine.claimsStatus` claimsStatus() | `view_claims_status` | read | |
@@ -270,7 +270,7 @@ Source: `contracts/src/engine/BookRiskEngine.sol` → **eros-engine**
 | `fn BookRiskEngine.reclassifiedProtocolFeeQ` reclassifiedProtocolFeeQ() | account read: `Market`.reclassified_protocol_fee_q | read | |
 | `fn BookRiskEngine.recoveryEnabled` recoveryEnabled() | account read: `Market`.recovery_enabled | read | |
 | `fn BookRiskEngine.recoveryRequired` recoveryRequired() | account read: `Market`.recovery_required | read | |
-| `fn BookRiskEngine.redeemReserve` redeemReserve(address) | `eros-engine::redeem_reserve` | permissionless (pays the owner) | |
+| `fn BookRiskEngine.redeemReserve` redeemReserve(address) | `eros-engine::redeem_reserve` | permissionless (pays the owner) | The owner is an unsigned key matched against the `ReserveVault` holder rows; the escrow is always the owner's (owner decision D3). |
 | `fn BookRiskEngine.registered` registered(address) | account read: existence of `TraderIndex(market, owner)` | read | |
 | `fn BookRiskEngine.release` release(uint256) | `eros-engine::release` | trader | Market allocation → `VaultAccount.free_atoms` in the same ix (old `CollateralVault.release` callback inlined, SD-09). |
 | `fn BookRiskEngine.requestReduceOnly` requestReduceOnly(bytes32) | `eros-engine::request_reduce_only` | `listing.monitor` | |
@@ -444,7 +444,7 @@ Source: `contracts/src/vaults/CollateralVault.sol` → **eros-engine**
 | `fn CollateralVault.addBackingFromEngine` addBackingFromEngine(uint256) | internal (engine-only) | n/a | SD-09. |
 | `fn CollateralVault.allocate` allocate(address,uint256,bool) | `eros-engine::allocate` (`reserve = false`) / `eros-engine::allocate_reserve` (`reserve = true`) | owner | Also runs the engine side (`onAllocate`/`onReserveAllocate`) in the same ix; `allocate` creates `TraderIndex` and grows the trader table (SD-09, SD-23). |
 | `fn CollateralVault.assignKeeperFee` assignKeeperFee(address,uint256) | internal (engine-only) | n/a | SD-09. |
-| `fn CollateralVault.claim` claim(address,address) | `eros-engine::claim` | permissionless (pays the owner) | Runs `onCashClaim` inline (SD-09). |
+| `fn CollateralVault.claim` claim(address,address) | `eros-engine::claim` | permissionless (pays the owner) | Runs `onCashClaim` inline (SD-09); `Unauthorized` while claims are closed, as on EVM (owner decision D2). |
 | `fn CollateralVault.claimAtoms` claimAtoms(address,address) | account read: the owner's trader, reserve-holder or treasury entitlement in `Market(engine)` (SD-23) | read | |
 | `fn CollateralVault.deposit` deposit(uint256) | `eros-engine::deposit` | owner | SPL `transfer_checked` user → collateral token account; creates `VaultAccount`. |
 | `fn CollateralVault.engines` engines(address) | account read: `VaultAccount(owner)` | read | |
@@ -577,7 +577,7 @@ Source: `contracts/src/factory/MarketFactory.sol` → **eros-engine**
 | `fn MarketFactory.codeStoreTailHash` codeStoreTailHash() | account read: `Global`.code_store_tail_hash | read | |
 | `fn MarketFactory.collateralVault` collateralVault() | account read: `Global`.collateral_vault | read | |
 | `fn MarketFactory.creationCodeHash` creationCodeHash() | account read: `Global`.creation_code_hash | read | |
-| `fn MarketFactory.deployMarket` deployMarket(tuple,bytes) | `eros-engine::create_market` | eros-oracle `registry_signer` PDA (CPI) | Listing-hash check kept; `CREATE` → PDA + client-created zero-copy accounts (SD-04, SD-05). |
+| `fn MarketFactory.deployMarket` deployMarket(tuple,bytes) | `eros-engine::create_market` | eros-oracle `registry_signer` PDA (CPI) | Listing-hash check kept; `CREATE` → PDA + client-created zero-copy accounts (SD-04, SD-05); the creator is recorded and only it may bind those accounts in `init_market_accounts` (SD-23). |
 | `fn MarketFactory.engineOf` engineOf(bytes32) | account read: existence of `Market` PDA `["market", id]` | read | |
 | `fn MarketFactory.governance` governance() | account read: `Global`.governance | read | |
 | `fn MarketFactory.registry` registry() | account read: `Global`.registry | read | |
@@ -993,7 +993,7 @@ Source: `oracle/src/integration/RegistryBookRiskEngine.sol` → **eros-engine**
 | `fn RegistryBookRiskEngine.cancelAll` cancelAll() | `eros-engine::cancel_all` | trader | Epoch bump; dead orders stay until reached (same as EVM). |
 | `fn RegistryBookRiskEngine.captureInvalidPrice` captureInvalidPrice() | `eros-engine::capture_invalid_price` | permissionless | |
 | `fn RegistryBookRiskEngine.claimMode` claimMode() | account read: `Market`.claim_mode | read | |
-| `fn RegistryBookRiskEngine.claimTrader` claimTrader(address) | `eros-engine::claim_trader` | permissionless (pays the owner) | |
+| `fn RegistryBookRiskEngine.claimTrader` claimTrader(address) | `eros-engine::claim_trader` | permissionless (pays the owner) | `BadState` while claims are closed, as on EVM. |
 | `fn RegistryBookRiskEngine.claimableAtoms` claimableAtoms(address) | `view_claimable_atoms(owner)` | read | |
 | `fn RegistryBookRiskEngine.claimsEnabled` claimsEnabled() | account read: `Market`.claims_enabled | read | |
 | `fn RegistryBookRiskEngine.claimsStatus` claimsStatus() | `view_claims_status` | read | |
@@ -1084,7 +1084,7 @@ Source: `oracle/src/integration/RegistryBookRiskEngine.sol` → **eros-engine**
 | `fn RegistryBookRiskEngine.reclassifiedProtocolFeeQ` reclassifiedProtocolFeeQ() | account read: `Market`.reclassified_protocol_fee_q | read | |
 | `fn RegistryBookRiskEngine.recoveryEnabled` recoveryEnabled() | account read: `Market`.recovery_enabled | read | |
 | `fn RegistryBookRiskEngine.recoveryRequired` recoveryRequired() | account read: `Market`.recovery_required | read | |
-| `fn RegistryBookRiskEngine.redeemReserve` redeemReserve(address) | `eros-engine::redeem_reserve` | permissionless (pays the owner) | |
+| `fn RegistryBookRiskEngine.redeemReserve` redeemReserve(address) | `eros-engine::redeem_reserve` | permissionless (pays the owner) | The owner is an unsigned key matched against the `ReserveVault` holder rows; the escrow is always the owner's (owner decision D3). |
 | `fn RegistryBookRiskEngine.registered` registered(address) | account read: existence of `TraderIndex(market, owner)` | read | |
 | `fn RegistryBookRiskEngine.release` release(uint256) | `eros-engine::release` | trader | Market allocation → `VaultAccount.free_atoms` in the same ix (old `CollateralVault.release` callback inlined, SD-09). |
 | `fn RegistryBookRiskEngine.requestReduceOnly` requestReduceOnly(bytes32) | `eros-engine::request_reduce_only` | `listing.monitor` | |

@@ -46,6 +46,9 @@ pub struct Global {
     pub backstop_allocator: Pubkey,
     /// SD-19 pricing profile of every market created here (`PricingProfile as u8`).
     pub pricing_profile: u8,
+    /// SD-08 cluster tag of the signing domains (set at initialisation from the deployment
+    /// manifest; never a constant in code).
+    pub cluster_tag: [u8; 32],
     pub version: u32,
     pub bump: u8,
     pub vault_bump: u8,
@@ -113,6 +116,8 @@ pub struct MarketAccount {
     pub traders: Pubkey,
     pub observations: Pubkey,
     pub reserve: Pubkey,
+    /// Who paid for `create_market`: only they may bind the large accounts.
+    pub creator: Pubkey,
     pub book_capacity: u32,
     pub status: u8,
     pub bump: u8,
@@ -121,7 +126,7 @@ pub struct MarketAccount {
     pub engine: [u8; ENGINE_BYTES],
 }
 /// Offset of `engine` inside the account data (after the discriminator); 8-aligned.
-pub const ENGINE_OFFSET: usize = 8 + 32 * 6 + 8;
+pub const ENGINE_OFFSET: usize = 8 + 32 * 7 + 8;
 const _: () = assert!(ENGINE_OFFSET.is_multiple_of(8));
 const _: () = assert!(size_of::<MarketAccount>() == ENGINE_OFFSET - 8 + ENGINE_BYTES);
 /// A PDA is created by CPI, which can allocate at most 10 KiB.

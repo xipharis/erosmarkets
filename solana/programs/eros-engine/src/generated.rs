@@ -940,6 +940,8 @@ pub enum EngineError {
     BadSignatureInstruction,
     #[msg("an instruction argument is out of range")]
     BadArgument,
+    #[msg("an engine error with no program error code (a generator bug)")]
+    Unknown,
     #[msg("BadState")]
     BadState,
     #[msg("BadUnits")]
@@ -1109,6 +1111,7 @@ pub fn by_name(name: &str) -> EngineError {
         "EventBufferFull" => EngineError::EventBufferFull,
         "BadSignatureInstruction" => EngineError::BadSignatureInstruction,
         "BadArgument" => EngineError::BadArgument,
+        "Unknown" => EngineError::Unknown,
         "BadState" => EngineError::BadState,
         "BadUnits" => EngineError::BadUnits,
         "Coverage" => EngineError::Coverage,
@@ -1184,6 +1187,6 @@ pub fn by_name(name: &str) -> EngineError {
         "Risk" => EngineError::Risk,
         "Overflow" => EngineError::Overflow,
         "DivisionByZero" => EngineError::DivisionByZero,
-        _ => EngineError::BadAccount,
+        _ => EngineError::Unknown,
     }
 }

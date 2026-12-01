@@ -17,6 +17,8 @@ pub trait Host {
     /// A 32-byte digest of the concatenated parts (keccak256 on EVM; a syscall on-chain). Used
     /// only for identifiers that are compared for equality (profile, listing, book fingerprints).
     fn hash(&self, parts: &[&[u8]]) -> [u8; 32];
+    /// Plain sha256 of the concatenated parts (no length prefixes): the SD-08 signing digests.
+    fn sha256(&self, parts: &[&[u8]]) -> [u8; 32];
 
     // ---------------------------------------------------------------- CollateralVault (global half)
     // The per-market half (market atoms, debit, keeper pool, claims) is engine storage.

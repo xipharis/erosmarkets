@@ -117,7 +117,7 @@ jobs:
       # The CU benchmark needs the SBF build of the bench program; it runs in solana-sbf.
       - run: cargo test --workspace --exclude eros-math-bench --exclude eros-engine-tests
       - name: Engine program bindings are what the generator produces (CP05)
-        run: python3 scripts/gen_engine_bindings.py --check
+        run: python3 scripts/gen_engine_bindings.py --check && python3 -m unittest scripts/test_gen_engine_bindings.py
       - name: R6 vectors are what the Python reference exports
         working-directory: .
         run: python3 solana/scripts/export_math_vectors.py --check

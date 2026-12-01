@@ -1021,7 +1021,7 @@
     {
       "name": "claim_trader",
       "docs": [
-        "`claimTrader(owner)` (the same delivery as `claim`)."
+        "`claimTrader(owner)` (the same delivery; `BadState` while claims are closed)."
       ],
       "discriminator": [
         16,
@@ -1830,6 +1830,14 @@
         41
       ],
       "accounts": [
+        {
+          "name": "creator",
+          "docs": [
+            "The market's creator (`create_market` payer). `#[account(zero)]` does not make the large",
+            "accounts sign, so without this anyone could bind accounts the creator created earlier."
+          ],
+          "signer": true
+        },
         {
           "name": "global",
           "pda": {
@@ -2710,8 +2718,7 @@
       ],
       "accounts": [
         {
-          "name": "owner",
-          "signer": true
+          "name": "owner"
         },
         {
           "name": "core",
@@ -3518,6 +3525,24 @@
       ],
       "accounts": [
         {
+          "name": "global",
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  103,
+                  108,
+                  111,
+                  98,
+                  97,
+                  108
+                ]
+              }
+            ]
+          }
+        },
+        {
           "name": "core",
           "accounts": [
             {
@@ -4154,6 +4179,10 @@
         },
         {
           "name": "keeper_vault",
+          "docs": [
+            "The keeper's vault account, opened here if the keeper never deposited (a keeper needs",
+            "no collateral to earn fees)."
+          ],
           "writable": true,
           "pda": {
             "seeds": [
@@ -4209,6 +4238,10 @@
               }
             ]
           }
+        },
+        {
+          "name": "system_program",
+          "address": "11111111111111111111111111111111"
         },
         {
           "name": "event_authority"
@@ -4610,376 +4643,381 @@
     },
     {
       "code": 6014,
+      "name": "Unknown",
+      "msg": "an engine error with no program error code (a generator bug)"
+    },
+    {
+      "code": 6015,
       "name": "BadState",
       "msg": "BadState"
     },
     {
-      "code": 6015,
+      "code": 6016,
       "name": "BadUnits",
       "msg": "BadUnits"
     },
     {
-      "code": 6016,
+      "code": 6017,
       "name": "Coverage",
       "msg": "Coverage"
     },
     {
-      "code": 6017,
+      "code": 6018,
       "name": "Rejected",
       "msg": "Rejected"
     },
     {
-      "code": 6018,
+      "code": 6019,
       "name": "Stale",
       "msg": "Stale"
     },
     {
-      "code": 6019,
+      "code": 6020,
       "name": "Locked",
       "msg": "Locked"
     },
     {
-      "code": 6020,
+      "code": 6021,
       "name": "TransferFailed",
       "msg": "TransferFailed"
     },
     {
-      "code": 6021,
+      "code": 6022,
       "name": "WrongMarket",
       "msg": "WrongMarket"
     },
     {
-      "code": 6022,
+      "code": 6023,
       "name": "UnknownSource",
       "msg": "UnknownSource"
     },
     {
-      "code": 6023,
+      "code": 6024,
       "name": "SourceAlreadyConfigured",
       "msg": "SourceAlreadyConfigured"
     },
     {
-      "code": 6024,
+      "code": 6025,
       "name": "BadSignature",
       "msg": "BadSignature"
     },
     {
-      "code": 6025,
+      "code": 6026,
       "name": "DuplicateOrOldSequence",
       "msg": "DuplicateOrOldSequence"
     },
     {
-      "code": 6026,
+      "code": 6027,
       "name": "BackwardsObservation",
       "msg": "BackwardsObservation"
     },
     {
-      "code": 6027,
+      "code": 6028,
       "name": "FutureTimestamp",
       "msg": "FutureTimestamp"
     },
     {
-      "code": 6028,
+      "code": 6029,
       "name": "BadTimestampOrder",
       "msg": "BadTimestampOrder"
     },
     {
-      "code": 6029,
+      "code": 6030,
       "name": "BadPrice",
       "msg": "BadPrice"
     },
     {
-      "code": 6030,
+      "code": 6031,
       "name": "NonMonotoneSample",
       "msg": "NonMonotoneSample"
     },
     {
-      "code": 6031,
+      "code": 6032,
       "name": "OutsideBootstrapBand",
       "msg": "OutsideBootstrapBand"
     },
     {
-      "code": 6032,
+      "code": 6033,
       "name": "PricingActivationUnavailable",
       "msg": "PricingActivationUnavailable"
     },
     {
-      "code": 6033,
+      "code": 6034,
       "name": "AlreadyInitialized",
       "msg": "AlreadyInitialized"
     },
     {
-      "code": 6034,
+      "code": 6035,
       "name": "BadListing",
       "msg": "BadListing"
     },
     {
-      "code": 6035,
+      "code": 6036,
       "name": "RiskUnauthorized",
       "msg": "RiskUnauthorized"
     },
     {
-      "code": 6036,
+      "code": 6037,
       "name": "ProfileHashMismatch",
       "msg": "ProfileHashMismatch"
     },
     {
-      "code": 6037,
+      "code": 6038,
       "name": "ProfileListingMismatch",
       "msg": "ProfileListingMismatch"
     },
     {
-      "code": 6038,
+      "code": 6039,
       "name": "ProfileHazardBounds",
       "msg": "ProfileHazardBounds"
     },
     {
-      "code": 6039,
+      "code": 6040,
       "name": "HazardDecrease",
       "msg": "HazardDecrease"
     },
     {
-      "code": 6040,
+      "code": 6041,
       "name": "InvalidCalibratedProfile",
       "msg": "InvalidCalibratedProfile"
     },
     {
-      "code": 6041,
+      "code": 6042,
       "name": "UnknownTrader",
       "msg": "UnknownTrader"
     },
     {
-      "code": 6042,
+      "code": 6043,
       "name": "StaleEpochMutation",
       "msg": "StaleEpochMutation"
     },
     {
-      "code": 6043,
+      "code": 6044,
       "name": "ReserveSeedRequired",
       "msg": "ReserveSeedRequired"
     },
     {
-      "code": 6044,
+      "code": 6045,
       "name": "ForcedReductionNotUserSelectable",
       "msg": "ForcedReductionNotUserSelectable"
     },
     {
-      "code": 6045,
+      "code": 6046,
       "name": "TooManySteps",
       "msg": "TooManySteps"
     },
     {
-      "code": 6046,
+      "code": 6047,
       "name": "SnapshotMismatch",
       "msg": "SnapshotMismatch"
     },
     {
-      "code": 6047,
+      "code": 6048,
       "name": "RestRejected",
       "msg": "RestRejected"
     },
     {
-      "code": 6048,
+      "code": 6049,
       "name": "UnexpectedCoverageFailure",
       "msg": "UnexpectedCoverageFailure"
     },
     {
-      "code": 6049,
+      "code": 6050,
       "name": "BadProposal",
       "msg": "BadProposal"
     },
     {
-      "code": 6050,
+      "code": 6051,
       "name": "NotSizeDown",
       "msg": "NotSizeDown"
     },
     {
-      "code": 6051,
+      "code": 6052,
       "name": "FloorNotActive",
       "msg": "FloorNotActive"
     },
     {
-      "code": 6052,
+      "code": 6053,
       "name": "BadWorkBudget",
       "msg": "BadWorkBudget"
     },
     {
-      "code": 6053,
+      "code": 6054,
       "name": "ScheduledHaltNotYet",
       "msg": "ScheduledHaltNotYet"
     },
     {
-      "code": 6054,
+      "code": 6055,
       "name": "NotHalted",
       "msg": "NotHalted"
     },
     {
-      "code": 6055,
+      "code": 6056,
       "name": "OutcomeOrPricePending",
       "msg": "OutcomeOrPricePending"
     },
     {
-      "code": 6056,
+      "code": 6057,
       "name": "PreparationIncomplete",
       "msg": "PreparationIncomplete"
     },
     {
-      "code": 6057,
+      "code": 6058,
       "name": "BadChunk",
       "msg": "BadChunk"
     },
     {
-      "code": 6058,
+      "code": 6059,
       "name": "ConversionDisabled",
       "msg": "ConversionDisabled"
     },
     {
-      "code": 6059,
+      "code": 6060,
       "name": "ConversionNotEligible",
       "msg": "ConversionNotEligible"
     },
     {
-      "code": 6060,
+      "code": 6061,
       "name": "CashClaimsClosedByConversion",
       "msg": "CashClaimsClosedByConversion"
     },
     {
-      "code": 6061,
+      "code": 6062,
       "name": "UnsafeInitialConfiguration",
       "msg": "UnsafeInitialConfiguration"
     },
     {
-      "code": 6062,
+      "code": 6063,
       "name": "InvalidDeploymentDependency",
       "msg": "InvalidDeploymentDependency"
     },
     {
-      "code": 6063,
+      "code": 6064,
       "name": "SameBlockBookSample",
       "msg": "SameBlockBookSample"
     },
     {
-      "code": 6064,
+      "code": 6065,
       "name": "Arith",
       "msg": "Arith"
     },
     {
-      "code": 6065,
+      "code": 6066,
       "name": "Domain",
       "msg": "Domain"
     },
     {
-      "code": 6066,
+      "code": 6067,
       "name": "Bounds",
       "msg": "Bounds"
     },
     {
-      "code": 6067,
+      "code": 6068,
       "name": "PriceNotInterior",
       "msg": "PriceNotInterior"
     },
     {
-      "code": 6068,
+      "code": 6069,
       "name": "Unsorted",
       "msg": "Unsorted"
     },
     {
-      "code": 6069,
+      "code": 6070,
       "name": "ReservationUnderflow",
       "msg": "ReservationUnderflow"
     },
     {
-      "code": 6070,
+      "code": 6071,
       "name": "ZeroWorkBudget",
       "msg": "ZeroWorkBudget"
     },
     {
-      "code": 6071,
+      "code": 6072,
       "name": "BadOutcome",
       "msg": "BadOutcome"
     },
     {
-      "code": 6072,
+      "code": 6073,
       "name": "ConflictingFinalOutcome",
       "msg": "ConflictingFinalOutcome"
     },
     {
-      "code": 6073,
+      "code": 6074,
       "name": "InvalidBinaryOutcome",
       "msg": "InvalidBinaryOutcome"
     },
     {
-      "code": 6074,
+      "code": 6075,
       "name": "OutcomeNotFinal",
       "msg": "OutcomeNotFinal"
     },
     {
-      "code": 6075,
+      "code": 6076,
       "name": "NoMarket",
       "msg": "NoMarket"
     },
     {
-      "code": 6076,
+      "code": 6077,
       "name": "NotLive",
       "msg": "NotLive"
     },
     {
-      "code": 6077,
+      "code": 6078,
       "name": "NotOwner",
       "msg": "NotOwner"
     },
     {
-      "code": 6078,
+      "code": 6079,
       "name": "BookFull",
       "msg": "BookFull"
     },
     {
-      "code": 6079,
+      "code": 6080,
       "name": "BadTick",
       "msg": "BadTick"
     },
     {
-      "code": 6080,
+      "code": 6081,
       "name": "BadSize",
       "msg": "BadSize"
     },
     {
-      "code": 6081,
+      "code": 6082,
       "name": "BadMaxFills",
       "msg": "BadMaxFills"
     },
     {
-      "code": 6082,
+      "code": 6083,
       "name": "PostOnlyCrosses",
       "msg": "PostOnlyCrosses"
     },
     {
-      "code": 6083,
+      "code": 6084,
       "name": "BadExpiry",
       "msg": "BadExpiry"
     },
     {
-      "code": 6084,
+      "code": 6085,
       "name": "BatchActionLimit",
       "msg": "BatchActionLimit"
     },
     {
-      "code": 6085,
+      "code": 6086,
       "name": "BatchStepLimit",
       "msg": "BatchStepLimit"
     },
     {
-      "code": 6086,
+      "code": 6087,
       "name": "Risk",
       "msg": "Risk"
     },
     {
-      "code": 6087,
+      "code": 6088,
       "name": "Overflow",
       "msg": "Overflow"
     },
     {
-      "code": 6088,
+      "code": 6089,
       "name": "DivisionByZero",
       "msg": "DivisionByZero"
     }
@@ -6614,6 +6652,19 @@
             "type": "u8"
           },
           {
+            "name": "cluster_tag",
+            "docs": [
+              "SD-08 cluster tag of the signing domains (set at initialisation from the deployment",
+              "manifest; never a constant in code)."
+            ],
+            "type": {
+              "array": [
+                "u8",
+                32
+              ]
+            }
+          },
+          {
             "name": "version",
             "type": "u32"
           },
@@ -6666,6 +6717,18 @@
               "`PricingProfile as u8` (SD-19; devnet uses FastTestnet = 1)."
             ],
             "type": "u8"
+          },
+          {
+            "name": "cluster_tag",
+            "docs": [
+              "SD-08 cluster tag (from the deployment manifest; nonzero)."
+            ],
+            "type": {
+              "array": [
+                "u8",
+                32
+              ]
+            }
           }
         ]
       }
@@ -6935,6 +6998,13 @@
             "type": "pubkey"
           },
           {
+            "name": "creator",
+            "docs": [
+              "Who paid for `create_market`: only they may bind the large accounts."
+            ],
+            "type": "pubkey"
+          },
+          {
             "name": "book_capacity",
             "type": "u32"
           },
@@ -6963,7 +7033,7 @@
             "type": {
               "array": [
                 "u8",
-                9216
+                9248
               ]
             }
           }

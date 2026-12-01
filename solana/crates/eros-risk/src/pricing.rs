@@ -17,8 +17,34 @@ use eros_math::{I256, U256};
 /// `PricingMath.INVALID_WINDOW`.
 pub const INVALID_WINDOW: u64 = 86_400;
 
-/// Domain of the observation digest (SD-08).
-pub const OBSERVATION_DOMAIN: &[u8] = b"eros:observation:v1";
+/// SD-08 signing domain for price observations: purpose and version.
+pub const OBSERVATION_PURPOSE: &[u8] = b"observation";
+pub const OBSERVATION_VERSION: u32 = 1;
+
+/// SD-08: `domain = sha256("eros:" || purpose || program_id || cluster_tag || version)`, the
+/// version as u32 little-endian. `sha256` hashes the concatenation of its parts.
+pub fn observation_domain(
+    sha256: &dyn Fn(&[&[u8]]) -> [u8; 32],
+    program_id: &[u8; 32],
+    cluster_tag: &[u8; 32],
+) -> [u8; 32] {
+    sha256(&[
+        b"eros:",
+        OBSERVATION_PURPOSE,
+        program_id,
+        cluster_tag,
+        &OBSERVATION_VERSION.to_le_bytes(),
+    ])
+}
+
+/// SD-08: the signed message, `sha256(domain || encoding)`.
+pub fn observation_message(
+    sha256: &dyn Fn(&[&[u8]]) -> [u8; 32],
+    domain: &[u8; 32],
+    o: &Observation,
+) -> [u8; 32] {
+    sha256(&[domain, &observation_bytes(o)])
+}
 
 /// Bytes of an encoded observation.
 pub const OBSERVATION_BYTES: usize = 280;
@@ -143,13 +169,12 @@ impl<H: Host> Engine<'_, H> {
         Ok((mid.is_some(), mid.unwrap_or(U256::ZERO)))
     }
 
-    /// The 32-byte message an index source signs for `o` (SD-08): the domain, this market's key
-    /// (the program-derived `Market` address, so it binds the program and the market) and the
-    /// fixed 280-byte encoding of every field (little-endian integers, raw 32-byte values).
+    /// The 32-byte message an index source signs for `o` (SD-08): `sha256(domain || encoding)`
+    /// with this market's stored domain (program, cluster tag, version) and the fixed 280-byte
+    /// encoding of every field. The encoding carries the market id.
     pub fn observation_digest(&self, o: &Observation) -> [u8; 32] {
-        let enc = observation_bytes(o);
-        self.host
-            .hash(&[OBSERVATION_DOMAIN, &self.m.cfg.market_key, &enc])
+        let host = &*self.host;
+        observation_message(&|p| host.sha256(p), &self.m.cfg.observation_domain, o)
     }
 
     /// `submitObservation` / `_ingest`, after the program verified `signer`'s ed25519 signature

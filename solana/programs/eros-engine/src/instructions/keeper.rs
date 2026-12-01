@@ -219,15 +219,12 @@ impl ObservationArgs {
     }
 }
 
-/// The message the index source signs: the engine's digest of the observation for this market
-/// (`eros_risk::Engine::observation_digest`; the engine refuses any other).
-pub fn observation_digest(market: &Pubkey, o: &Observation) -> [u8; 32] {
-    let enc = eros_risk::pricing::observation_bytes(o);
-    crate::host::digest(&[
-        eros_risk::pricing::OBSERVATION_DOMAIN,
-        market.as_ref(),
-        &enc,
-    ])
+/// The message the index source signs (SD-08): `sha256(domain || encoding)` with
+/// `domain = sha256("eros:" || "observation" || program_id || cluster_tag || version)`, the
+/// cluster tag read from `Global`. The engine refuses any other digest.
+pub fn observation_digest(cluster_tag: &[u8; 32], o: &Observation) -> [u8; 32] {
+    let domain = crate::host::observation_domain(cluster_tag);
+    eros_risk::pricing::observation_message(&crate::host::sha256, &domain, o)
 }
 
 /// The ed25519 precompile instruction just before this one verified one signature over
@@ -269,6 +266,8 @@ pub fn verified_signer(ix_sysvar: &AccountInfo, digest: &[u8; 32]) -> Result<Pub
 #[event_cpi]
 #[derive(Accounts)]
 pub struct SubmitObservation<'info> {
+    #[account(seeds = [GLOBAL_SEED], bump = global.bump)]
+    pub global: Box<Account<'info, Global>>,
     pub core: MarketCore<'info>,
     /// CHECK: the instructions sysvar (address-checked).
     #[account(address = solana_sdk_ids::sysvar::instructions::ID @ EngineError::BadAccount)]
@@ -279,7 +278,7 @@ pub struct SubmitObservation<'info> {
 pub fn run_submit_observation(ctx: Context<SubmitObservation>, obs: ObservationArgs) -> Result<()> {
     let a = &ctx.accounts;
     let o = obs.to_observation();
-    let digest = observation_digest(&a.core.market.key(), &o);
+    let digest = observation_digest(&a.global.cluster_tag, &o);
     let signer = verified_signer(&a.instructions.to_account_info(), &digest)?;
     let ev_auth = a.event_authority.to_account_info();
     let mut host = ProgramHost::new()?.with_emitter(&ev_auth, a.core.market.key());
@@ -504,7 +503,9 @@ pub struct Claim<'info> {
     pub owner_token: Box<Account<'info, TokenAccount>>,
 }
 
-pub fn run_claim(ctx: Context<Claim>) -> Result<()> {
+/// `CollateralVault.claim(engine, owner)` (`trader = false`: `Unauthorized` while claims are
+/// closed) or `ClaimEscrow.claimTrader(owner)` (`trader = true`: `BadState`).
+pub fn run_claim(ctx: Context<Claim>, trader: bool) -> Result<()> {
     let a = &ctx.accounts;
     let owner = a.owner.key();
     let mut cv = a.custody.collateral_vault.load_mut()?;
@@ -513,7 +514,11 @@ pub fn run_claim(ctx: Context<Claim>) -> Result<()> {
         .with_emitter(&ev_auth, a.core.market.key())
         .with_vault(vault_of(&mut cv));
     let atoms = run(&a.core, None, &mut host, &[], |e, _| {
-        e.claim_trader(&owner.to_bytes())
+        if trader {
+            e.claim_trader(&owner.to_bytes())
+        } else {
+            e.custody_claim(&owner.to_bytes())
+        }
     })?;
     let (events, sends) = (
         core::mem::take(&mut host.events),
@@ -563,8 +568,18 @@ pub fn run_reserve_notice(ctx: Context<ReserveHolder>) -> Result<()> {
     )
 }
 
-/// `redeemReserve()`: escrows the holder's atoms for `claim`.
-pub fn run_redeem_reserve(ctx: Context<ReserveHolder>) -> Result<()> {
+/// `redeemReserve(owner)`: anyone may call it (EVM has no caller check); the escrow is always
+/// the owner's. `owner` is only a key: the engine finds its holder row in this market's
+/// address-checked `ReserveVault` and refuses an owner that holds no shares.
+#[event_cpi]
+#[derive(Accounts)]
+pub struct RedeemReserve<'info> {
+    /// CHECK: the holder whose escrow this is; matched against the `ReserveVault` holder rows.
+    pub owner: UncheckedAccount<'info>,
+    pub core: MarketCore<'info>,
+}
+
+pub fn run_redeem_reserve(ctx: Context<RedeemReserve>) -> Result<()> {
     let a = &ctx.accounts;
     let owner = a.owner.key().to_bytes();
     let ev_auth = a.event_authority.to_account_info();
@@ -594,10 +609,14 @@ pub struct WithdrawKeeper<'info> {
     pub global: Box<Account<'info, Global>>,
     #[account(mut, seeds = [VAULT_SEED], bump = global.vault_bump)]
     pub collateral_vault: AccountLoader<'info, CollateralVault>,
+    /// The keeper's vault account, opened here if the keeper never deposited (a keeper needs
+    /// no collateral to earn fees).
     #[account(
-        mut,
+        init_if_needed,
+        payer = keeper,
+        space = VAULT_ACCOUNT_SPACE,
         seeds = [VAULT_ACCOUNT_SEED, keeper.key().as_ref()],
-        bump = keeper_vault.load()?.bump,
+        bump,
     )]
     pub keeper_vault: AccountLoader<'info, VaultAccount>,
     #[account(
@@ -606,6 +625,7 @@ pub struct WithdrawKeeper<'info> {
         bump = keeper_ledger.load()?.bump,
     )]
     pub keeper_ledger: AccountLoader<'info, KeeperLedger>,
+    pub system_program: Program<'info, System>,
 }
 
 /// `withdrawKeeper()`: the keeper's whole atoms to their free balance.
@@ -614,7 +634,8 @@ pub fn run_withdraw_keeper(ctx: Context<WithdrawKeeper>) -> Result<()> {
     let keeper = a.keeper.key();
     let market = a.core.market.key();
     let mut ledger = open_keeper_ledger(&a.keeper_ledger, &market, &keeper, 0)?;
-    let mut kv = a.keeper_vault.load_mut()?;
+    let mut kv =
+        super::vault::open_vault_account(&a.keeper_vault, &keeper, ctx.bumps.keeper_vault)?;
     let mut cv = a.collateral_vault.load_mut()?;
     let q: &mut eros_risk::pod::U256s = bytemuck::cast_mut(&mut ledger.keeper_q);
     let ev_auth = a.event_authority.to_account_info();

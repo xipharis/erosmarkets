@@ -37,6 +37,10 @@ Status values: `not_started` · `in_progress` · `blocked` (say on what) · `unv
 | CP01 → CP15 | **SD-04**: production upgrade policy for the programs (not needed for devnet) | open: owner chose to decide later, at CP14/CP15 (2026-11-29) |
 | CP04 | **SD-24**: approve storing nine bounded counters (cursors, counts, the sampling slot) as `u64` instead of `uint256` (docs only; the code already does it) | done: approved (owner, 2026-11-29) |
 | CP05 | Worst-case 8-fill trade at 1,229,518 CU (~12% headroom): when to optimise the per-fill cost | done: after the remaining CP05 items, in CP06; no `maxFills` change (owner, 2026-11-29) |
+| CP05 (SD-03) | A liquidation that closes into the book costs 1,188,375 CU at one examination and exceeds 1.4M CU at two or more: reduce the per-close cost, or lower `MAX_EXAMINED` as a delta | open |
+| CP05 (SD-18) | D1: approve the batched event self-CPI as an exception to `emit_cpi!` | done: approved on conditions (a) Anchor event-CPI format and (b) every recorded event reaches a batch, in order (owner, 2026-11-29) |
+| CP05 | D2: `claim` before claims open | done: match EVM, `Unauthorized` (owner, 2026-11-29) |
+| CP05 | D3: who may call `redeem_reserve` | done: match EVM, anyone; the escrow goes to the owner (owner, 2026-11-29) |
 | CP02 → CP05 | **SD-03a**: the taker-cap halving search exceeds one transaction's compute (measured) | done: option (a), cap halvings on-chain (owner, 2026-11-29) |
 | CP02 | Where to build the preview-math package (CP02 task 5) | done: now, in CP02 (owner, 2026-11-29) |
 | CP00 (R3) | Optional: `numpy` in the local Python for `reference/tests/audit` (CI installs it) | open |
@@ -364,6 +368,33 @@ Status values: `not_started` · `in_progress` · `blocked` (say on what) · `unv
 - **Standing suite:** R1/R2 not rerun (EVM tree untouched); R3/R4 skipped (unchanged); R12 skipped (nothing the browser reads changed).
 - **Real vs mock:** as in the CP05 entry.
 - **Next turn:** CP05 open items (unchanged).
+
+### 2026-11-29 Claude — CP05 review fixes (items 1–9) and owner decisions D1–D3
+- **Owner decisions implemented:** D1 batched event self-CPI approved as an `emit_cpi!` exception on conditions (a) Anchor event-CPI format and (b) every recorded event reaches a flushed batch in order (SD-18 rewritten); D2 `claim` = `CollateralVault.claim` (`Unauthorized` while closed); D3 `redeem_reserve` permissionless, escrow to the owner.
+- **Did** (each test written first; red confirmed against `8bc8e85` in a separate worktree for the front-run and the claim error, and as compile failures against the old API for the others):
+  1. SD-08 observation domain exactly as specified: `sha256("eros:" || "observation" || program_id || cluster_tag || version)`, message `sha256(domain || payload)`. `Global.cluster_tag` (new, set by `initialize_global`, nonzero), the engine stores the domain at market creation (`Market` 9,488 B); program and engine share `eros_risk::pricing::{observation_domain, observation_message}`; `Host::sha256` added. Tests: `a_signature_over_any_other_observation_or_market_is_refused` (CP04, program/cluster/version), `observation_signed_for_other_market_or_cluster_is_rejected` (cluster A vs B on two deployments; the "market PDA binds the cluster" claim removed).
+  2. `withdraw_keeper` opens the keeper's vault account on demand. Test `a_keeper_with_no_deposit_liquidates_then_withdraws_its_fee`: calibrated 5x profile, leveraged long, price walk, liquidation by a keeper with no deposit, fee withdrawn and taken out as tokens, custody identities after each step. Setup lessons (engine-correct, the eros-risk feed hides them): captures seal in a later slot, a rollover invalidates quotes, `cancel_all` leaves stale orders, quotes can't be cancelled at the epoch end.
+  3. `claim` → `custody_claim`, `claim_trader` keeps `BadState`. Tests: `claims_before_they_open_fail_with_the_evm_errors`, `both_claim_paths_pay_once_claims_are_open`.
+  4. `RedeemReserve` with an unchecked owner (matched against the market's `ReserveVault` holder rows; there is no per-holder PDA, SD-23); notice still signed. Test `anyone_may_redeem_a_holders_reserve_and_it_goes_to_the_holder` (caller as owner → `Locked`, as EVM `consume`).
+  5. `#[account(zero)]` does not require a signature (anchor-syn 1.2.2 `generate_constraint_zeroed` checks only the discriminator), so `create_market` records the creator and `init_market_accounts` requires it. Test `a_front_runner_cannot_bind_a_markets_precreated_accounts` (failed on `8bc8e85`: the front-run succeeded).
+  6. `digest`: a hard `assert!` beyond 16 parts (no streaming sha256 on SBF).
+  7. `by_name` falls back to a new `Unknown` code; the generator refuses unnamed RiskError/BookError/MathError variants (`solana/scripts/test_gen_engine_bindings.py`, in CI).
+  8. D1 test `every_recorded_event_reaches_a_flushed_batch_in_order`: the 8-fill taker replayed natively from the on-chain bytes; 150+ events equal and in order across several batches; each batch checked for tag, discriminator and the `__event_authority` signer.
+  9. `listing_bytes` builds the expected `ListingS` by hand (576 B).
+  - Substitution table: account names from the IDL; new rows "caller's own account as owner" and "another signer as creator": 1,292 substitutions, all refused.
+- **Found:** a liquidation that closes into the book costs 1,188,375 CU at one examination and exceeds 1.4M CU at two or more (SD-03, open, owner decision).
+- **Commits:** none (not requested).
+- **Tests (command → exit code):**
+  - `anchor build -p eros_engine` → 0 (1,473,856 bytes; IDL changed, `solana/idl/eros_engine.json` regenerated)
+  - `cargo-build-sbf` engine, eros-math, eros-book, eros-risk → 0 each; 0 frame-overflow lines
+  - `EROS_CU_WRITE=1 cargo test -p eros-engine-tests --test cu` → 0 (snapshot rewritten; max 1,231,572 CU, every instruction under 1.4M)
+  - `cargo test -p eros-engine-tests` → 0 (18); `cargo test -p eros-risk` → 0 (94, Solidity replay identical); `cargo test --workspace` → 0 (144)
+  - `cargo fmt --all --check` → 0; `cargo clippy --workspace --all-targets -- -D warnings` → 0
+  - `gen_engine_bindings.py --check` → 0; `python3 -m unittest solana/scripts/test_gen_engine_bindings.py` → 0 (4); `check_mapping.py` → 0 (MAPPING regenerated); `check_deltas.py` → 0
+- **Standing suite:** R1/R2 not rerun (EVM tree untouched); R3/R4 skipped (unchanged); R12 skipped: no deployment exists and nothing the browser reads changed.
+- **Real vs mock:** program, book, engine, SPL Token and the ed25519 precompile real (LiteSVM, Agave 4.1.2); registry and resolution authorities are test keypairs for the eros-oracle PDAs; cluster tags A/B are test inputs.
+- **Spec deltas:** SD-03 (finding), SD-08, SD-18 (D1), SD-23 updated.
+- **Next turn:** the SD-03 liquidation CU decision; then the remaining CP05 items (`grow_book`, `roll_pages`, `backstop_fund`, the CP05-named delta tests).
 
 Add newest entries at the bottom. Copy this template:
 

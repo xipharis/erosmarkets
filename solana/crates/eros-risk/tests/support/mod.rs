@@ -106,6 +106,14 @@ impl Host for MockHost {
         }
         h.finalize().into()
     }
+    fn sha256(&self, parts: &[&[u8]]) -> [u8; 32] {
+        use sha2::{Digest, Sha256};
+        let mut h = Sha256::new();
+        for p in parts {
+            h.update(p);
+        }
+        h.finalize().into()
+    }
     fn vault_credit_free(&mut self, owner: &Addr, atoms: U256) -> R<()> {
         self.effects.push(Effect::CreditFree(*owner, atoms));
         self.with(|c, _| collateral::credit_free(c.user(owner), atoms))

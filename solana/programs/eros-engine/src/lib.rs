@@ -232,18 +232,18 @@ pub mod eros_engine {
     /// `CollateralVault.claim(engine, owner)`.
     pub fn claim(ctx: Context<Claim>) -> Result<()> {
         views::check_program(&ctx.accounts.program.to_account_info())?;
-        instructions::keeper::run_claim(ctx)
+        instructions::keeper::run_claim(ctx, false)
     }
-    /// `claimTrader(owner)` (the same delivery as `claim`).
+    /// `claimTrader(owner)` (the same delivery; `BadState` while claims are closed).
     pub fn claim_trader(ctx: Context<Claim>) -> Result<()> {
         views::check_program(&ctx.accounts.program.to_account_info())?;
-        instructions::keeper::run_claim(ctx)
+        instructions::keeper::run_claim(ctx, true)
     }
     pub fn reserve_notice(ctx: Context<ReserveHolder>) -> Result<()> {
         views::check_program(&ctx.accounts.program.to_account_info())?;
         instructions::keeper::run_reserve_notice(ctx)
     }
-    pub fn redeem_reserve(ctx: Context<ReserveHolder>) -> Result<()> {
+    pub fn redeem_reserve(ctx: Context<RedeemReserve>) -> Result<()> {
         views::check_program(&ctx.accounts.program.to_account_info())?;
         instructions::keeper::run_redeem_reserve(ctx)
     }

@@ -34,6 +34,7 @@ fn globals_bind_only_through_the_upgrade_authority() {
         GlobalArgsEdit::Registry,
         GlobalArgsEdit::Resolution,
         GlobalArgsEdit::Profile,
+        GlobalArgsEdit::ClusterTag,
     ] {
         let i = env.ix_initialize_global(&up, &mint, bad.apply(args.clone()));
         let a = env.upgrade.insecure_clone();
@@ -87,6 +88,7 @@ enum GlobalArgsEdit {
     Registry,
     Resolution,
     Profile,
+    ClusterTag,
 }
 
 impl GlobalArgsEdit {
@@ -97,6 +99,7 @@ impl GlobalArgsEdit {
             Self::Registry => a.registry = Default::default(),
             Self::Resolution => a.resolution_authority = Default::default(),
             Self::Profile => a.pricing_profile = 2,
+            Self::ClusterTag => a.cluster_tag = [0; 32],
         }
         a
     }
@@ -232,7 +235,7 @@ fn the_large_accounts_are_checked_then_the_engine_and_book_open() {
     // Swapped roles: the observation store passed as the reserve.
     let mut ixs = env.ix_create_market_accounts(&k, cap);
     let mut init = env.ix_init_market_accounts(&k);
-    init.accounts.swap(5, 6);
+    init.accounts.swap(6, 7);
     ixs.push(init);
     env.fails("init_market_accounts", &ixs, &refs(&signers), "BadAccount");
     // An account owned by another program.
@@ -257,7 +260,7 @@ fn the_large_accounts_are_checked_then_the_engine_and_book_open() {
     let mut ixs = env.ix_create_market_accounts(&k, cap);
     ixs.truncate(3);
     let mut init = env.ix_init_market_accounts(&k);
-    init.accounts[6].pubkey = k.observations.pubkey();
+    init.accounts[7].pubkey = k.observations.pubkey();
     ixs.push(init);
     env.fails(
         "init_market_accounts",

@@ -256,7 +256,7 @@ pub fn tour(env: &mut Env) {
     let i = env.ix_reserve(&lp.pubkey(), &k, ixn::ReserveNotice {});
     env.ok("reserve_notice", &[i], &[&lp]);
     env.set_time(env.now() + 7 * DAY);
-    let i = env.ix_reserve(&lp.pubkey(), &k, ixn::RedeemReserve {});
+    let i = env.ix_redeem(&lp.pubkey(), &k);
     env.ok("redeem_reserve", &[i], &[&lp]);
     let i = env.ix_keep(&k, ixn::WithdrawTreasury {});
     env.ok("withdraw_treasury", &[i], &[]);
@@ -268,6 +268,7 @@ pub fn tour(env: &mut Env) {
             collateral_vault: vault_pda(),
             keeper_vault: vault_account_pda(&lp.pubkey()),
             keeper_ledger: keeper_pda(&k.market, &lp.pubkey()),
+            system_program: solana_sdk_ids::system_program::id(),
             event_authority: event_authority(),
             program: id(),
         },

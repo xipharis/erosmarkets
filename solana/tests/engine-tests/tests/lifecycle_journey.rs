@@ -175,7 +175,7 @@ fn settle(mut r: Run, outcome: Option<u8>) -> (u64, u64) {
     let i = env.ix_reserve(&lp.pubkey(), k, eros_engine::instruction::ReserveNotice {});
     env.ok("reserve_notice", &[i], &[&lp]);
     env.set_time(env.now() + 7 * DAY);
-    let i = env.ix_reserve(&lp.pubkey(), k, eros_engine::instruction::RedeemReserve {});
+    let i = env.ix_redeem(&lp.pubkey(), k);
     env.ok("redeem_reserve", &[i], &[&lp]);
     let i = env.ix_claim(&lp.pubkey(), &r.lp.1, k);
     env.ok("claim", &[i], &[]);
