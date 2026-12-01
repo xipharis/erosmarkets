@@ -19,8 +19,7 @@ secrets.md
 # Runtime journal archives (multi-hundred-MB; never commit)
 *.tgz
 
-# Local checkouts and tool state, never tracked in this fork
-contracts/lib/
-oracle/lib/
+# Local tool state, never tracked in this fork
+# (contracts/lib/ and oracle/lib/ are git submodules; see .gitmodules)
 frontend/.vercel/
 frontend/.impeccable/questions/
