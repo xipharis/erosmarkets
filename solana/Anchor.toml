@@ -1,0 +1,19 @@
+[toolchain]
+anchor_version = "1.2.2"
+solana_version = "4.1.2"
+
+[features]
+resolution = true
+skip-lint = false
+
+# Program ids are generated with `anchor keys sync` when each program gets its first
+# instruction (eros-engine in CP05, eros-oracle/eros-venue in CP07, eros-native in CP08).
+# Never type an id in by hand.
+[programs.localnet]
+
+[provider]
+cluster = "localnet"
+wallet = "~/.config/solana/id.json"
+
+[scripts]
+test = "cargo test --workspace"

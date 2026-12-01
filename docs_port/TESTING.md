@@ -23,8 +23,8 @@ Run it from the repo root at the end of every checkpoint. Record each command an
 | # | Area | Command | Since |
 |---|---|---|---|
 | R1 | EVM engine (untouched) | `cd contracts && forge build --sizes && forge test` | CP00 |
-| R2 | EVM oracle (untouched) | `cd oracle && forge test` | CP00 |
-| R3 | Python reference | `python3 -m unittest discover -s reference/tests -t . -p 'test_*.py'` (CP00 confirms the exact invocation `scripts/check-task.sh` uses) | CP00 |
+| R2 | EVM oracle (untouched) | `cd oracle && forge build && forge test`. The full build is needed because the UMA sandbox artifacts (`Finder.json` etc.) are only produced by `forge build` and are loaded with `vm.getCode`. | CP00 |
+| R3 | Python reference | `for d in a b audit integration; do python3 -m unittest discover -s reference/tests/$d -p 'test_*.py' \|\| exit 1; done` (same discovery as `scripts/check-task.sh`) | CP00 |
 | R4 | Frontend unit (EVM path) | `npm test --prefix frontend` and `npm run typecheck --prefix frontend` | CP00 |
 | R5 | Rust workspace | `cd solana && cargo test --workspace` | CP02 |
 | R6 | Reference-vector parity | `cd solana && cargo test -p eros-math --test reference_vectors` | CP02 |

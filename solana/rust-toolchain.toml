@@ -1,0 +1,6 @@
+# Host toolchain for the pure crates, tests and clippy. On-chain builds use the Rust bundled with
+# the pinned Solana platform-tools (see TOOLCHAIN.md), selected by `cargo build-sbf` / `anchor build`.
+[toolchain]
+channel = "1.96.0"
+components = ["rustfmt", "clippy"]
+profile = "minimal"

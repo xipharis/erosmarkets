@@ -1,6 +1,7 @@
 .env
 .env.*
 !.env.example
+artifacts
 
 # Local integration runs and Python caches.
 /tmp/

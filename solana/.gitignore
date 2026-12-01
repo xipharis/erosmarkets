@@ -1,0 +1,7 @@
+/target/
+/test-ledger/
+/.anchor/
+node_modules/
+*.so.tmp
+# Program and wallet keypairs never enter the repository.
+*-keypair.json

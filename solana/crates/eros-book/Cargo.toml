@@ -1,0 +1,13 @@
+[package]
+name = "eros-book"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+eros-math = { path = "../eros-math" }
+
+[lints]
+workspace = true

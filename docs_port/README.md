@@ -75,4 +75,4 @@ CP09 → CP10, CP11, CP12 → CP13 → CP14 → CP15
 2. Read the checkpoint file, then the spec sections and repo paths it lists under **Inputs**.
 3. Write the checkpoint's workflow tests first. Make them fail for the right reason, then implement.
 4. Run that checkpoint's **Exit criteria**, then the standing suite from `TESTING.md`, including the browser check.
-5. Update `STATUS.md` (status plus a turn-log entry). Update `MAPPING.md` and `SPEC_DELTAS.md` if anything changed. Commit, push, stop, and report to the human.
+5. Update `STATUS.md` (status plus a turn-log entry). Update `MAPPING.md` and `SPEC_DELTAS.md` if anything changed. Stop and report to the human. Commit and push only when the human asks, using the identity and dates they give for that commit.
