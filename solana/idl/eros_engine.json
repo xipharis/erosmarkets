@@ -403,6 +403,169 @@
       ]
     },
     {
+      "name": "backstop_fund",
+      "docs": [
+        "`BackstopPool.fund(engine, atoms)` (backstop allocator only)."
+      ],
+      "discriminator": [
+        221,
+        70,
+        135,
+        253,
+        186,
+        89,
+        81,
+        207
+      ],
+      "accounts": [
+        {
+          "name": "allocator",
+          "writable": true,
+          "signer": true
+        },
+        {
+          "name": "global",
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  103,
+                  108,
+                  111,
+                  98,
+                  97,
+                  108
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "name": "market",
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  109,
+                  97,
+                  114,
+                  107,
+                  101,
+                  116
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "market"
+              }
+            ]
+          }
+        },
+        {
+          "name": "backstop_ledger",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  98,
+                  97,
+                  99,
+                  107,
+                  115,
+                  116,
+                  111,
+                  112
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "market"
+              }
+            ]
+          }
+        },
+        {
+          "name": "backstop",
+          "docs": [
+            "The pool's token authority (`address(this)` of `BackstopPool`); holds no data."
+          ],
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  98,
+                  97,
+                  99,
+                  107,
+                  115,
+                  116,
+                  111,
+                  112
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "name": "backstop_token",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  98,
+                  97,
+                  99,
+                  107,
+                  115,
+                  116,
+                  111,
+                  112
+                ]
+              },
+              {
+                "kind": "const",
+                "value": [
+                  116,
+                  111,
+                  107,
+                  101,
+                  110
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "name": "allocator_token",
+          "writable": true
+        },
+        {
+          "name": "mint"
+        },
+        {
+          "name": "token_program",
+          "address": "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA"
+        },
+        {
+          "name": "system_program",
+          "address": "11111111111111111111111111111111"
+        }
+      ],
+      "args": [
+        {
+          "name": "atoms",
+          "type": "u64"
+        }
+      ]
+    },
+    {
       "name": "batch",
       "docs": [
         "`batch(cancels, places)`; returns the place ids."
@@ -1724,6 +1887,66 @@
         {
           "name": "max_accounts",
           "type": "u64"
+        }
+      ]
+    },
+    {
+      "name": "grow_book",
+      "docs": [
+        "SD-05: grow a market's order slab by `slots` (permissionless; the payer pays the rent)."
+      ],
+      "discriminator": [
+        104,
+        61,
+        180,
+        17,
+        78,
+        217,
+        149,
+        158
+      ],
+      "accounts": [
+        {
+          "name": "payer",
+          "writable": true,
+          "signer": true
+        },
+        {
+          "name": "market",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  109,
+                  97,
+                  114,
+                  107,
+                  101,
+                  116
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "market"
+              }
+            ]
+          }
+        },
+        {
+          "name": "book",
+          "writable": true
+        },
+        {
+          "name": "system_program",
+          "address": "11111111111111111111111111111111"
+        }
+      ],
+      "args": [
+        {
+          "name": "slots",
+          "type": "u32"
         }
       ]
     },
@@ -3110,6 +3333,88 @@
       ]
     },
     {
+      "name": "roll_pages",
+      "docs": [
+        "`RolloverBatcher.rollover`; returns (pages, completed)."
+      ],
+      "discriminator": [
+        252,
+        108,
+        91,
+        182,
+        64,
+        199,
+        147,
+        253
+      ],
+      "accounts": [
+        {
+          "name": "core",
+          "accounts": [
+            {
+              "name": "market",
+              "writable": true,
+              "pda": {
+                "seeds": [
+                  {
+                    "kind": "const",
+                    "value": [
+                      109,
+                      97,
+                      114,
+                      107,
+                      101,
+                      116
+                    ]
+                  },
+                  {
+                    "kind": "account",
+                    "path": "market"
+                  }
+                ]
+              }
+            },
+            {
+              "name": "traders",
+              "writable": true
+            },
+            {
+              "name": "observations",
+              "writable": true
+            },
+            {
+              "name": "reserve",
+              "writable": true
+            }
+          ]
+        },
+        {
+          "name": "event_authority"
+        },
+        {
+          "name": "program"
+        }
+      ],
+      "args": [
+        {
+          "name": "expected_epoch",
+          "type": "u64"
+        },
+        {
+          "name": "expected_work",
+          "type": "u8"
+        },
+        {
+          "name": "expected_cursor",
+          "type": "u64"
+        },
+        {
+          "name": "max_pages",
+          "type": "u8"
+        }
+      ]
+    },
+    {
       "name": "sample_perp",
       "discriminator": [
         210,
@@ -4399,6 +4704,19 @@
   ],
   "accounts": [
     {
+      "name": "BackstopLedger",
+      "discriminator": [
+        66,
+        17,
+        100,
+        215,
+        63,
+        239,
+        231,
+        194
+      ]
+    },
+    {
       "name": "BookAccount",
       "discriminator": [
         10,
@@ -4568,6 +4886,19 @@
         173,
         59
       ]
+    },
+    {
+      "name": "RolloverAdvanced",
+      "discriminator": [
+        68,
+        221,
+        13,
+        233,
+        199,
+        250,
+        63,
+        82
+      ]
     }
   ],
   "errors": [
@@ -4643,386 +4974,453 @@
     },
     {
       "code": 6014,
+      "name": "InvalidBounds",
+      "msg": "the batch bounds are out of range"
+    },
+    {
+      "code": 6015,
+      "name": "StaleSnapshot",
+      "msg": "the expected epoch, work or cursor is not the market's"
+    },
+    {
+      "code": 6016,
+      "name": "InvalidProgress",
+      "msg": "a batched step did not advance as expected"
+    },
+    {
+      "code": 6017,
       "name": "Unknown",
       "msg": "an engine error with no program error code (a generator bug)"
     },
     {
-      "code": 6015,
+      "code": 6018,
       "name": "BadState",
       "msg": "BadState"
     },
     {
-      "code": 6016,
+      "code": 6019,
       "name": "BadUnits",
       "msg": "BadUnits"
     },
     {
-      "code": 6017,
+      "code": 6020,
       "name": "Coverage",
       "msg": "Coverage"
     },
     {
-      "code": 6018,
+      "code": 6021,
       "name": "Rejected",
       "msg": "Rejected"
     },
     {
-      "code": 6019,
+      "code": 6022,
       "name": "Stale",
       "msg": "Stale"
     },
     {
-      "code": 6020,
+      "code": 6023,
       "name": "Locked",
       "msg": "Locked"
     },
     {
-      "code": 6021,
+      "code": 6024,
       "name": "TransferFailed",
       "msg": "TransferFailed"
     },
     {
-      "code": 6022,
+      "code": 6025,
       "name": "WrongMarket",
       "msg": "WrongMarket"
     },
     {
-      "code": 6023,
+      "code": 6026,
       "name": "UnknownSource",
       "msg": "UnknownSource"
     },
     {
-      "code": 6024,
+      "code": 6027,
       "name": "SourceAlreadyConfigured",
       "msg": "SourceAlreadyConfigured"
     },
     {
-      "code": 6025,
+      "code": 6028,
       "name": "BadSignature",
       "msg": "BadSignature"
     },
     {
-      "code": 6026,
+      "code": 6029,
       "name": "DuplicateOrOldSequence",
       "msg": "DuplicateOrOldSequence"
     },
     {
-      "code": 6027,
+      "code": 6030,
       "name": "BackwardsObservation",
       "msg": "BackwardsObservation"
     },
     {
-      "code": 6028,
+      "code": 6031,
       "name": "FutureTimestamp",
       "msg": "FutureTimestamp"
     },
     {
-      "code": 6029,
+      "code": 6032,
       "name": "BadTimestampOrder",
       "msg": "BadTimestampOrder"
     },
     {
-      "code": 6030,
+      "code": 6033,
       "name": "BadPrice",
       "msg": "BadPrice"
     },
     {
-      "code": 6031,
+      "code": 6034,
       "name": "NonMonotoneSample",
       "msg": "NonMonotoneSample"
     },
     {
-      "code": 6032,
+      "code": 6035,
       "name": "OutsideBootstrapBand",
       "msg": "OutsideBootstrapBand"
     },
     {
-      "code": 6033,
+      "code": 6036,
       "name": "PricingActivationUnavailable",
       "msg": "PricingActivationUnavailable"
     },
     {
-      "code": 6034,
+      "code": 6037,
       "name": "AlreadyInitialized",
       "msg": "AlreadyInitialized"
     },
     {
-      "code": 6035,
+      "code": 6038,
       "name": "BadListing",
       "msg": "BadListing"
     },
     {
-      "code": 6036,
+      "code": 6039,
       "name": "RiskUnauthorized",
       "msg": "RiskUnauthorized"
     },
     {
-      "code": 6037,
+      "code": 6040,
       "name": "ProfileHashMismatch",
       "msg": "ProfileHashMismatch"
     },
     {
-      "code": 6038,
+      "code": 6041,
       "name": "ProfileListingMismatch",
       "msg": "ProfileListingMismatch"
     },
     {
-      "code": 6039,
+      "code": 6042,
       "name": "ProfileHazardBounds",
       "msg": "ProfileHazardBounds"
     },
     {
-      "code": 6040,
+      "code": 6043,
       "name": "HazardDecrease",
       "msg": "HazardDecrease"
     },
     {
-      "code": 6041,
+      "code": 6044,
       "name": "InvalidCalibratedProfile",
       "msg": "InvalidCalibratedProfile"
     },
     {
-      "code": 6042,
+      "code": 6045,
       "name": "UnknownTrader",
       "msg": "UnknownTrader"
     },
     {
-      "code": 6043,
+      "code": 6046,
       "name": "StaleEpochMutation",
       "msg": "StaleEpochMutation"
     },
     {
-      "code": 6044,
+      "code": 6047,
       "name": "ReserveSeedRequired",
       "msg": "ReserveSeedRequired"
     },
     {
-      "code": 6045,
+      "code": 6048,
       "name": "ForcedReductionNotUserSelectable",
       "msg": "ForcedReductionNotUserSelectable"
     },
     {
-      "code": 6046,
+      "code": 6049,
       "name": "TooManySteps",
       "msg": "TooManySteps"
     },
     {
-      "code": 6047,
+      "code": 6050,
       "name": "SnapshotMismatch",
       "msg": "SnapshotMismatch"
     },
     {
-      "code": 6048,
+      "code": 6051,
       "name": "RestRejected",
       "msg": "RestRejected"
     },
     {
-      "code": 6049,
+      "code": 6052,
       "name": "UnexpectedCoverageFailure",
       "msg": "UnexpectedCoverageFailure"
     },
     {
-      "code": 6050,
+      "code": 6053,
       "name": "BadProposal",
       "msg": "BadProposal"
     },
     {
-      "code": 6051,
+      "code": 6054,
       "name": "NotSizeDown",
       "msg": "NotSizeDown"
     },
     {
-      "code": 6052,
+      "code": 6055,
       "name": "FloorNotActive",
       "msg": "FloorNotActive"
     },
     {
-      "code": 6053,
+      "code": 6056,
       "name": "BadWorkBudget",
       "msg": "BadWorkBudget"
     },
     {
-      "code": 6054,
+      "code": 6057,
       "name": "ScheduledHaltNotYet",
       "msg": "ScheduledHaltNotYet"
     },
     {
-      "code": 6055,
+      "code": 6058,
       "name": "NotHalted",
       "msg": "NotHalted"
     },
     {
-      "code": 6056,
+      "code": 6059,
       "name": "OutcomeOrPricePending",
       "msg": "OutcomeOrPricePending"
     },
     {
-      "code": 6057,
+      "code": 6060,
       "name": "PreparationIncomplete",
       "msg": "PreparationIncomplete"
     },
     {
-      "code": 6058,
+      "code": 6061,
       "name": "BadChunk",
       "msg": "BadChunk"
     },
     {
-      "code": 6059,
+      "code": 6062,
       "name": "ConversionDisabled",
       "msg": "ConversionDisabled"
     },
     {
-      "code": 6060,
+      "code": 6063,
       "name": "ConversionNotEligible",
       "msg": "ConversionNotEligible"
     },
     {
-      "code": 6061,
+      "code": 6064,
       "name": "CashClaimsClosedByConversion",
       "msg": "CashClaimsClosedByConversion"
     },
     {
-      "code": 6062,
+      "code": 6065,
       "name": "UnsafeInitialConfiguration",
       "msg": "UnsafeInitialConfiguration"
     },
     {
-      "code": 6063,
+      "code": 6066,
       "name": "InvalidDeploymentDependency",
       "msg": "InvalidDeploymentDependency"
     },
     {
-      "code": 6064,
+      "code": 6067,
       "name": "SameBlockBookSample",
       "msg": "SameBlockBookSample"
     },
     {
-      "code": 6065,
+      "code": 6068,
       "name": "Arith",
       "msg": "Arith"
     },
     {
-      "code": 6066,
+      "code": 6069,
       "name": "Domain",
       "msg": "Domain"
     },
     {
-      "code": 6067,
+      "code": 6070,
       "name": "Bounds",
       "msg": "Bounds"
     },
     {
-      "code": 6068,
+      "code": 6071,
       "name": "PriceNotInterior",
       "msg": "PriceNotInterior"
     },
     {
-      "code": 6069,
+      "code": 6072,
       "name": "Unsorted",
       "msg": "Unsorted"
     },
     {
-      "code": 6070,
+      "code": 6073,
       "name": "ReservationUnderflow",
       "msg": "ReservationUnderflow"
     },
     {
-      "code": 6071,
+      "code": 6074,
       "name": "ZeroWorkBudget",
       "msg": "ZeroWorkBudget"
     },
     {
-      "code": 6072,
+      "code": 6075,
       "name": "BadOutcome",
       "msg": "BadOutcome"
     },
     {
-      "code": 6073,
+      "code": 6076,
       "name": "ConflictingFinalOutcome",
       "msg": "ConflictingFinalOutcome"
     },
     {
-      "code": 6074,
+      "code": 6077,
       "name": "InvalidBinaryOutcome",
       "msg": "InvalidBinaryOutcome"
     },
     {
-      "code": 6075,
+      "code": 6078,
       "name": "OutcomeNotFinal",
       "msg": "OutcomeNotFinal"
     },
     {
-      "code": 6076,
+      "code": 6079,
       "name": "NoMarket",
       "msg": "NoMarket"
     },
     {
-      "code": 6077,
+      "code": 6080,
       "name": "NotLive",
       "msg": "NotLive"
     },
     {
-      "code": 6078,
+      "code": 6081,
       "name": "NotOwner",
       "msg": "NotOwner"
     },
     {
-      "code": 6079,
+      "code": 6082,
       "name": "BookFull",
       "msg": "BookFull"
     },
     {
-      "code": 6080,
+      "code": 6083,
       "name": "BadTick",
       "msg": "BadTick"
     },
     {
-      "code": 6081,
+      "code": 6084,
       "name": "BadSize",
       "msg": "BadSize"
     },
     {
-      "code": 6082,
+      "code": 6085,
       "name": "BadMaxFills",
       "msg": "BadMaxFills"
     },
     {
-      "code": 6083,
+      "code": 6086,
       "name": "PostOnlyCrosses",
       "msg": "PostOnlyCrosses"
     },
     {
-      "code": 6084,
+      "code": 6087,
       "name": "BadExpiry",
       "msg": "BadExpiry"
     },
     {
-      "code": 6085,
+      "code": 6088,
       "name": "BatchActionLimit",
       "msg": "BatchActionLimit"
     },
     {
-      "code": 6086,
+      "code": 6089,
       "name": "BatchStepLimit",
       "msg": "BatchStepLimit"
     },
     {
-      "code": 6087,
+      "code": 6090,
       "name": "Risk",
       "msg": "Risk"
     },
     {
-      "code": 6088,
+      "code": 6091,
       "name": "Overflow",
       "msg": "Overflow"
     },
     {
-      "code": 6089,
+      "code": 6092,
       "name": "DivisionByZero",
       "msg": "DivisionByZero"
     }
   ],
   "types": [
+    {
+      "name": "BackstopLedger",
+      "docs": [
+        "`BackstopPool.earmarkedAtoms[engine]` and `spentAtoms[engine]` of one market, PDA",
+        "`[\"backstop\", market]`, created on the market's first `backstop_fund`. The funds sit in the",
+        "pool's token account (PDA `[\"backstop\", \"token\"]`, authority PDA `[\"backstop\"]`)."
+      ],
+      "serialization": "bytemuck",
+      "repr": {
+        "kind": "c"
+      },
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "market",
+            "type": "pubkey"
+          },
+          {
+            "name": "earmarked_atoms",
+            "type": {
+              "array": [
+                "u64",
+                4
+              ]
+            }
+          },
+          {
+            "name": "spent_atoms",
+            "type": {
+              "array": [
+                "u64",
+                4
+              ]
+            }
+          },
+          {
+            "name": "bump",
+            "type": "u8"
+          },
+          {
+            "name": "_pad",
+            "type": {
+              "array": [
+                "u8",
+                7
+              ]
+            }
+          }
+        ]
+      }
+    },
     {
       "name": "BookAccount",
       "docs": [
@@ -7296,6 +7694,41 @@
           {
             "name": "_pad",
             "type": "u64"
+          }
+        ]
+      }
+    },
+    {
+      "name": "RolloverAdvanced",
+      "docs": [
+        "`RolloverBatcher.RolloverAdvanced`."
+      ],
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "engine",
+            "type": "pubkey"
+          },
+          {
+            "name": "epoch",
+            "type": "u64"
+          },
+          {
+            "name": "cursor",
+            "type": "u64"
+          },
+          {
+            "name": "count",
+            "type": "u64"
+          },
+          {
+            "name": "pages",
+            "type": "u8"
+          },
+          {
+            "name": "completed",
+            "type": "bool"
           }
         ]
       }

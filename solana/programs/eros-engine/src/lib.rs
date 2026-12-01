@@ -41,6 +41,11 @@ pub mod eros_engine {
         instructions::factory::run_init_market_accounts(ctx)
     }
 
+    /// SD-05: grow a market's order slab by `slots` (permissionless; the payer pays the rent).
+    pub fn grow_book(ctx: Context<GrowBook>, slots: u32) -> Result<()> {
+        instructions::factory::run_grow_book(ctx, slots)
+    }
+
     // ---------------------------------------------------------------- CollateralVault
 
     /// `deposit(atoms)`.
@@ -76,6 +81,11 @@ pub mod eros_engine {
     pub fn release(ctx: Context<Release>, atoms: u64) -> Result<()> {
         views::check_program(&ctx.accounts.program.to_account_info())?;
         instructions::vault::run_release(ctx, atoms)
+    }
+
+    /// `BackstopPool.fund(engine, atoms)` (backstop allocator only).
+    pub fn backstop_fund(ctx: Context<BackstopFund>, atoms: u64) -> Result<()> {
+        instructions::vault::run_backstop_fund(ctx, atoms)
     }
 
     // ---------------------------------------------------------------- lifecycle
@@ -145,6 +155,23 @@ pub mod eros_engine {
     pub fn finish_rollover(ctx: Context<Keep>) -> Result<()> {
         views::check_program(&ctx.accounts.program.to_account_info())?;
         instructions::keeper::run_finish_rollover(ctx)
+    }
+    /// `RolloverBatcher.rollover`; returns (pages, completed).
+    pub fn roll_pages(
+        ctx: Context<Keep>,
+        expected_epoch: u64,
+        expected_work: u8,
+        expected_cursor: u64,
+        max_pages: u8,
+    ) -> Result<()> {
+        views::check_program(&ctx.accounts.program.to_account_info())?;
+        instructions::keeper::run_roll_pages(
+            ctx,
+            expected_epoch,
+            expected_work,
+            expected_cursor,
+            max_pages,
+        )
     }
     pub fn floor_sweep(ctx: Context<Keep>, max_accounts: u64) -> Result<()> {
         views::check_program(&ctx.accounts.program.to_account_info())?;

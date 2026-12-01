@@ -78,6 +78,98 @@ pub fn run_roll_page(ctx: Context<Keep>, maximum: u8) -> Result<()> {
 pub fn run_finish_rollover(ctx: Context<Keep>) -> Result<()> {
     keep(&ctx, |e| e.finish_rollover())
 }
+
+/// `RolloverBatcher.RolloverAdvanced`.
+#[event]
+pub struct RolloverAdvanced {
+    pub engine: Pubkey,
+    pub epoch: u64,
+    pub cursor: u64,
+    pub count: u64,
+    pub pages: u8,
+    pub completed: bool,
+}
+
+/// What `roll_pages` did, or the batcher error that stops it.
+enum Rolled {
+    Done(RolloverAdvanced),
+    Stale,
+    Progress,
+}
+
+/// `RolloverBatcher.rollover(engine, expectedEpoch, expectedWork, expectedCursor, maxPages)`:
+/// begin (when `expected_work` is 0), up to `max_pages` pages of 32 accounts, and finish when the
+/// sweep completes, with the batcher's snapshot and progress guards. Returns (pages, completed).
+pub fn run_roll_pages(
+    ctx: Context<Keep>,
+    expected_epoch: u64,
+    expected_work: u8,
+    expected_cursor: u64,
+    max_pages: u8,
+) -> Result<()> {
+    if max_pages == 0 || max_pages > MAX_ROLL_PAGES || expected_work > 1 {
+        return err!(EngineError::InvalidBounds);
+    }
+    let engine = ctx.accounts.core.market.key();
+    let rolled = keep(&ctx, |e| {
+        let s = &e.m.acct;
+        if s.epoch.id != expected_epoch || s.work != expected_work || s.cursor != expected_cursor {
+            return Ok(Rolled::Stale);
+        }
+        if expected_work == 0 {
+            e.begin_rollover()?;
+        }
+        let (mut next, count) = (e.m.acct.cursor, e.m.acct.sweep_count);
+        if e.m.acct.work != 1 || count > 1024 || next > count {
+            return Ok(Rolled::Progress);
+        }
+        let mut pages: u8 = 0;
+        while next < count && pages < max_pages {
+            let wanted = next.saturating_add(u64::from(ROLL_PAGE)).min(count);
+            let done = e.roll_page(ROLL_PAGE)?;
+            next = e.m.acct.cursor;
+            if next != wanted
+                || e.m.acct.sweep_count != count
+                || e.m.acct.work != 1
+                || done != (next == count)
+            {
+                return Ok(Rolled::Progress);
+            }
+            pages = pages.saturating_add(1);
+        }
+        let mut completed = false;
+        if next == count {
+            e.finish_rollover()?;
+            let s = &e.m.acct;
+            if Some(s.epoch.id) != expected_epoch.checked_add(1) || s.work != 0 || s.cursor != count
+            {
+                return Ok(Rolled::Progress);
+            }
+            completed = true;
+        }
+        Ok(Rolled::Done(RolloverAdvanced {
+            engine,
+            epoch: expected_epoch,
+            cursor: next,
+            count,
+            pages,
+            completed,
+        }))
+    })?;
+    let ev = match rolled {
+        Rolled::Done(ev) => ev,
+        Rolled::Stale => return err!(EngineError::StaleSnapshot),
+        Rolled::Progress => return err!(EngineError::InvalidProgress),
+    };
+    let (pages, completed) = (ev.pages, ev.completed);
+    emit_one(
+        &ctx.accounts.event_authority.to_account_info(),
+        &ctx.accounts.program.to_account_info(),
+        ev,
+    )?;
+    set_return_data(&[pages, u8::from(completed)]);
+    Ok(())
+}
 /// `floorSweep(maxAccounts)`; returns the sweep status.
 pub fn run_floor_sweep(ctx: Context<Keep>, max_accounts: u64) -> Result<()> {
     let s = keep(&ctx, |e| e.floor_sweep(max_accounts))?;

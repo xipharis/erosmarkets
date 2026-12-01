@@ -76,6 +76,21 @@ pub fn tour(env: &mut Env) {
         let i = env.ix_activate_market(&gov.pubkey(), m);
         env.ok("activate_market", &[i], &[&gov]);
     }
+    // SD-05 growth and the backstop earmark (governance is the test deployment's allocator).
+    let i = env.ix_grow_book(&b.pubkey(), &k, 8);
+    env.ok("grow_book", &[i], &[&b]);
+    let gov_t = env.token_account(&mint, &gov.pubkey(), 100 * USDC);
+    {
+        let mut none = Attack::default();
+        let atk = env.attack.as_mut().unwrap_or(&mut none);
+        pair(
+            atk,
+            super::ops::backstop_ledger_pda(&k.market),
+            super::ops::backstop_ledger_pda(&d.market),
+        );
+    }
+    let i = env.ix_backstop_fund(&gov.pubkey(), &gov_t, &k, 100 * USDC);
+    env.ok("backstop_fund", &[i], &[&gov]);
     env.feed(&k, t0, t0 + 60, Q / 2);
     let i = env.ix_withdraw(&a.pubkey(), &a_t, USDC);
     env.ok("withdraw", &[i], &[&a]);
@@ -222,6 +237,12 @@ pub fn tour(env: &mut Env) {
         let base = env.probe_or_ok(name, &[i], &[]);
         println!("{name}: {base}");
     }
+
+    // A whole rollover in one batched call (`RolloverBatcher.rollover`).
+    let end = env.engine(&k.market).acct.epoch.end as i64;
+    env.set_time(end);
+    let i = env.ix_roll_pages_now(&k, 32);
+    env.ok("roll_pages", &[i], &[]);
 
     // Wind-down, halt, resolution, payout and claims on `k`.
     env.advance(&k, t - 43_200);

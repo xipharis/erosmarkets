@@ -10,6 +10,7 @@
     clippy::needless_borrow
 )]
 
+pub mod ops;
 pub mod tour;
 
 use anchor_lang::{AnchorDeserialize, Discriminator, InstructionData, ToAccountMetas};

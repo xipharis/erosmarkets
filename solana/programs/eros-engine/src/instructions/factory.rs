@@ -359,3 +359,61 @@ pub fn run_init_market_accounts(ctx: Context<InitMarketAccounts>) -> Result<()> 
         },
     )
 }
+
+// ------------------------------------------------------------------------- grow_book
+
+/// SD-05: anyone may grow a live market's order slab, paying the rent of the new slots.
+#[derive(Accounts)]
+pub struct GrowBook<'info> {
+    #[account(mut)]
+    pub payer: Signer<'info>,
+    #[account(
+        mut,
+        seeds = [MARKET_SEED, market.load()?.market_id.as_ref()],
+        bump = market.load()?.bump,
+        constraint = market.load()?.status == STATUS_LIVE @ EngineError::DeploymentFailed,
+    )]
+    pub market: AccountLoader<'info, MarketAccount>,
+    #[account(
+        mut,
+        address = market.load()?.book @ EngineError::BadAccount,
+        constraint = book.load()?.market == market.key() @ EngineError::BadAccount,
+    )]
+    pub book: AccountLoader<'info, BookAccount>,
+    pub system_program: Program<'info, System>,
+}
+
+/// Add `slots` order slots (at most `MAX_GROW_SLOTS` per instruction, up to
+/// `MAX_BOOK_CAPACITY`). The new slots are zero (unused, past the book's `len`): live orders,
+/// their slots, generations and ids, the levels and the free list are untouched.
+pub fn run_grow_book(ctx: Context<GrowBook>, slots: u32) -> Result<()> {
+    let a = &ctx.accounts;
+    let cap = a.market.load()?.book_capacity;
+    let book = a.book.as_ref();
+    if book.data_len() != book_bytes(cap) || a.book.load()?.capacity != cap {
+        return err!(EngineError::BadAccount);
+    }
+    let new_cap = cap.checked_add(slots).ok_or(EngineError::BadCapacity)?;
+    if slots == 0 || slots > MAX_GROW_SLOTS || new_cap > MAX_BOOK_CAPACITY {
+        return err!(EngineError::BadCapacity);
+    }
+    let new_len = book_bytes(new_cap);
+    let rent = Rent::get()?.minimum_balance(new_len);
+    let short = rent.saturating_sub(book.lamports());
+    if short > 0 {
+        anchor_lang::system_program::transfer(
+            CpiContext::new(
+                a.system_program.key(),
+                anchor_lang::system_program::Transfer {
+                    from: a.payer.to_account_info(),
+                    to: book.clone(),
+                },
+            ),
+            short,
+        )?;
+    }
+    book.resize(new_len)?;
+    a.book.load_mut()?.capacity = new_cap;
+    a.market.load_mut()?.book_capacity = new_cap;
+    Ok(())
+}

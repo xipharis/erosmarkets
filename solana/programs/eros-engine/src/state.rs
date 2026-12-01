@@ -17,6 +17,7 @@ pub const VAULT_ACCOUNT_SEED: &[u8] = b"vault_account";
 pub const MARKET_SEED: &[u8] = b"market";
 pub const TRADER_SEED: &[u8] = b"trader";
 pub const KEEPER_SEED: &[u8] = b"keeper";
+pub const BACKSTOP_SEED: &[u8] = b"backstop";
 
 /// Bytes of the `eros-risk` market state stored in `MarketAccount`.
 pub const ENGINE_BYTES: usize = size_of::<Market>();
@@ -29,6 +30,16 @@ pub const MIN_BOOK_CAPACITY: u32 = 64;
 pub const DEFAULT_MAX_FILLS: u8 = 8;
 /// SD-03a: on-chain bound on the taker-cap halvings (EVM `MAX_HALVINGS`).
 pub const MAX_HALVINGS: u64 = 64;
+/// SD-05: `grow_book` adds at most this many bytes per instruction (the runtime's
+/// `MAX_PERMITTED_DATA_INCREASE` for one account in one instruction).
+pub const MAX_GROW_BYTES: usize = 10 * 1024;
+const _: () =
+    assert!(MAX_GROW_BYTES == anchor_lang::solana_program::entrypoint::MAX_PERMITTED_DATA_INCREASE);
+/// `RolloverBatcher`: at most 32 pages of 32 accounts per call (EVM bound, kept; the caller
+/// measures what fits its compute budget, as EVM callers measure gas).
+pub const MAX_ROLL_PAGES: u8 = 32;
+/// One `rollPage(32)` page.
+pub const ROLL_PAGE: u8 = 32;
 
 /// `MarketFactory` immutables and `CollateralVault.governor`.
 #[account]
@@ -85,6 +96,19 @@ pub struct KeeperLedger {
     pub market: Pubkey,
     pub keeper: Pubkey,
     pub keeper_q: [u64; 4],
+    pub bump: u8,
+    pub _pad: [u8; 7],
+}
+
+/// `BackstopPool.earmarkedAtoms[engine]` and `spentAtoms[engine]` of one market, PDA
+/// `["backstop", market]`, created on the market's first `backstop_fund`. The funds sit in the
+/// pool's token account (PDA `["backstop", "token"]`, authority PDA `["backstop"]`).
+#[account(zero_copy)]
+#[repr(C)]
+pub struct BackstopLedger {
+    pub market: Pubkey,
+    pub earmarked_atoms: [u64; 4],
+    pub spent_atoms: [u64; 4],
     pub bump: u8,
     pub _pad: [u8; 7],
 }
@@ -172,6 +196,7 @@ pub const HEADER_BYTES: usize = 8 + 40;
 pub const COLLATERAL_VAULT_SPACE: usize = 8 + size_of::<CollateralVault>();
 pub const VAULT_ACCOUNT_SPACE: usize = 8 + size_of::<VaultAccount>();
 pub const KEEPER_LEDGER_SPACE: usize = 8 + size_of::<KeeperLedger>();
+pub const BACKSTOP_LEDGER_SPACE: usize = 8 + size_of::<BackstopLedger>();
 pub const MARKET_SPACE: usize = 8 + size_of::<MarketAccount>();
 const _: () = assert!(
     size_of::<BookAccount>() == 40
@@ -191,6 +216,13 @@ const _: () = assert!(
     BOOK_FIXED_BYTES.is_multiple_of(8)
         && ROW_BYTES.is_multiple_of(8)
         && ORDER_BYTES.is_multiple_of(8)
+);
+
+/// Order slots one `grow_book` can add.
+pub const MAX_GROW_SLOTS: u32 = 116;
+const _: () = assert!(
+    MAX_GROW_SLOTS as usize * ORDER_BYTES <= MAX_GROW_BYTES
+        && (MAX_GROW_SLOTS as usize + 1) * ORDER_BYTES > MAX_GROW_BYTES
 );
 
 /// Data length of a book with `capacity` order slots.

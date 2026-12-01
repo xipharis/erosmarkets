@@ -38,6 +38,9 @@ PROGRAM_ERRORS = [
     ("EventBufferFull", "too many events in one instruction"),
     ("BadSignatureInstruction", "the ed25519 verification instruction is missing or malformed"),
     ("BadArgument", "an instruction argument is out of range"),
+    ("InvalidBounds", "the batch bounds are out of range"),
+    ("StaleSnapshot", "the expected epoch, work or cursor is not the market's"),
+    ("InvalidProgress", "a batched step did not advance as expected"),
     ("Unknown", "an engine error with no program error code (a generator bug)"),
 ]
 
