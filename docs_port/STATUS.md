@@ -8,7 +8,7 @@ Status values: `not_started` · `in_progress` · `blocked` (say on what) · `unv
 
 | ID | Title | Depends on | Status | Commit | Notes |
 |---|---|---|---|---|---|
-| CP00 | Ground rules & toolchain | — | in_progress | | Blocked on Solana CLI + Anchor install (needs owner); everything else done, see turn log 2026-11-29 |
+| CP00 | Ground rules & toolchain | — | done | see turn log | Every exit criterion passed locally. CI is unverified until `port/solana` is pushed. Pre-existing R3 environment failures recorded. |
 | CP01 | Inventory & EVM→Solana mapping | CP00 | not_started | | |
 | CP02 | Math kernel crate | CP01 | not_started | | |
 | CP03 | Order book crate | CP02 | not_started | | |
@@ -29,8 +29,9 @@ Status values: `not_started` · `in_progress` · `blocked` (say on what) · `unv
 
 | Needed for | Item | Status |
 |---|---|---|
-| CP00 | Install Agave 4.1.2 and Anchor 1.2.2 (AVM) on the dev machine; commands in `solana/TOOLCHAIN.md`. The agent's sandbox blocked the installer. | open |
-| CP00 (R1) | Install Foundry 1.8.3 locally (`foundryup -i 1.8.3`); local 1.5.1 causes 8 gas-test failures and the wrong size limit | open |
+| CP00 | Install Agave 4.1.2 and Anchor 1.2.2 (AVM) on the dev machine; commands in `solana/TOOLCHAIN.md` | done (2026-11-29, by owner) |
+| CP00 (R1) | Install Foundry 1.8.3 locally (`foundryup -i 1.8.3`) | done (2026-11-29, by owner) |
+| CP00 | Push `port/solana` so the CI workflow runs (CP00's "CI green" criterion) | open |
 | CP00 (R3) | Optional: `numpy` in the local Python for `reference/tests/audit` (CI installs it) | open |
 | CP12, CP13 | A browser wallet or Privy test login that the agent's browser profile can use on localnet and devnet | open |
 | CP07, CP10, CP14 | Chainlink CRE account and the Solana-write workflow owner key | open |
@@ -69,6 +70,40 @@ Status values: `not_started` · `in_progress` · `blocked` (say on what) · `unv
 - **Spec deltas:** none (CP01 creates `SPEC_DELTAS.md`).
 - **Open questions / blocked on:** the owner installs Agave 4.1.2 + Anchor 1.2.2 (and ideally Foundry 1.8.3), then CP00 finishes with `anchor build` and the reproducibility check.
 - **Next turn:** finish CP00 (anchor build, reproducibility, re-run R1 on Foundry 1.8.3), then CP01.
+
+### 2026-11-29 agent: CP00 (part 2, complete)
+- **Did:**
+  - With the owner-installed toolchain (Agave 4.1.2, `cargo-build-sbf` 4.1.0, Anchor CLI 1.2.2 via AVM, Foundry 1.8.3), made the four programs empty Anchor programs (`#[program]` modules with no instructions).
+  - Generated their ids with `anchor keys sync`, and copied them into `Anchor.toml` from `anchor keys list`:
+    - eros_engine `H2GrtAMYgZvZGFdK6N5j12f4eAGGegmzb6Z3cxF5fofZ`
+    - eros_oracle `8F6cBj6Zi3okNKK1bo2hn6AAsVyxegwdbdjj4RTojy6v`
+    - eros_venue `4Jeoq1iswqxDMBARhpb7EUSbrtATx7XATQ5NRYpLiecz`
+    - eros_native `9d4sfzyVrx6DkunS8K5uTFpzPiNdrR5r6xGuxvVGdZQ6`
+    These are localnet ids; the keypairs are in `solana/target/deploy/` and are not committed.
+  - Added the Anchor 1.2.2 template program features (`anchor-debug`, `custom-heap`, `custom-panic`) and the `target_os = "solana"` cfg lint.
+  - Lowered the workspace `rust-version` to 1.95.0, the platform-tools rustc. Otherwise `anchor build` refuses: "eros-native requires rustc 1.96.0".
+  - Repaired an interrupted platform-tools unpack (`cargo-build-sbf --install-only --tools-version v1.57 --force-tools-install`), which had made the AVM wrapper fail with "Failed to link Rust toolchain".
+  - Changed R1 to `FOUNDRY_PROFILE=ci forge test` in `TESTING.md` and CI.
+  - Added an SBF compile job to CI.
+- **Tests (command → exit code):**
+  - `cd solana && anchor build` → 0. Four programs, 49,856 bytes each, plus IDLs. Log: `artifacts/port/CP00/logs/anchor-build.log`.
+  - **Reproducibility workflow:** two copies of `solana/` (without `target/`) in separate scratch directories, each `anchor build` → 0. SHA-256 of every `.so` is identical across copy a, copy b and the repo build:
+    - engine `1c6d4c3c…3704`
+    - native `4ef91744…76a1`
+    - oracle `7a475ee3…c332`
+    - venue `456fba90…6399`
+  - `cargo fmt --all --check` → 0, `cargo test --workspace` → 0, `cargo clippy --workspace --all-targets -- -D warnings` → 0.
+  - R1 on Foundry 1.8.3:
+    - `forge build --sizes` → 0. BookRiskEngine runtime is 122,737 B against the 128 KiB limit.
+    - `FOUNDRY_PROFILE=ci forge test` → 0 (929/929, 142 suites).
+    - Plain `forge test` on 1.8.3 → 1 (701 passed, 33 failed, all "create initcode size limit" / `CreateContractSizeLimit` in harness setUp). That's why R1 uses the repo's `ci` profile.
+  - R2 on Foundry 1.8.3: `forge build` → 0, `forge test` → 0 (355/355).
+  - R3 and R4: unchanged from part 1 (R3 pre-existing environment failures; R4 pass).
+  - R12 Journey A: from part 1 (pass for rendering; console capture unverified).
+- **Not verified:** the CI workflow hasn't run, because `port/solana` isn't pushed.
+- **Real vs mock:** everything real and local; no mocks.
+- **Spec deltas:** none.
+- **Next:** CP01 (inventory and EVM→Solana mapping).
 
 Add newest entries at the bottom. Copy this template:
 

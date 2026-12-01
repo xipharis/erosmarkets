@@ -28,7 +28,7 @@ jobs:
           version: v1.8.3
       - name: R1 engine
         working-directory: contracts
-        run: forge build --sizes && forge test
+        run: forge build --sizes && FOUNDRY_PROFILE=ci forge test
       - name: R2 oracle
         working-directory: oracle
         run: forge build && forge test
@@ -77,3 +77,24 @@ jobs:
       - run: cargo fmt --all --check
       - run: cargo clippy --workspace --all-targets -- -D warnings
       - run: cargo test --workspace
+
+  solana-sbf:
+    name: Solana on-chain build (Agave 4.1.2, platform-tools v1.57)
+    runs-on: ubuntu-24.04
+    defaults:
+      run:
+        working-directory: solana
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Agave 4.1.2
+        run: |
+          sh -c "$(curl -sSfL https://release.anza.xyz/v4.1.2/install)" -- --no-modify-path v4.1.2
+          echo "$HOME/.local/share/solana/install/active_release/bin" >> "$GITHUB_PATH"
+      # Compile check only: plain cargo-build-sbf produces different bytes than `anchor build`.
+      # Reproducibility is measured with `anchor build` (CP00) and verifiable builds (CP14).
+      - name: Build every program for SBF
+        run: |
+          for p in programs/*/; do
+            cargo-build-sbf --tools-version v1.57 --manifest-path "$p/Cargo.toml" --sbf-out-dir target/deploy
+          done
+          sha256sum target/deploy/*.so

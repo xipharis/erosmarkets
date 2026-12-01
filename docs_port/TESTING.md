@@ -22,7 +22,7 @@ Run it from the repo root at the end of every checkpoint. Record each command an
 
 | # | Area | Command | Since |
 |---|---|---|---|
-| R1 | EVM engine (untouched) | `cd contracts && forge build --sizes && forge test` | CP00 |
+| R1 | EVM engine (untouched) | `cd contracts && forge build --sizes && FOUNDRY_PROFILE=ci forge test` on Foundry 1.8.3. The `ci` profile (what the repo's CI runs) lifts the code-size limit for test harnesses that embed several engines. Plain `forge test` on 1.8.3 fails those harness setups on the 128 KiB initcode limit, while `--sizes` still checks production bytecode against 128 KiB. | CP00 |
 | R2 | EVM oracle (untouched) | `cd oracle && forge build && forge test`. The full build is needed because the UMA sandbox artifacts (`Finder.json` etc.) are only produced by `forge build` and are loaded with `vm.getCode`. | CP00 |
 | R3 | Python reference | `for d in a b audit integration; do python3 -m unittest discover -s reference/tests/$d -p 'test_*.py' \|\| exit 1; done` (same discovery as `scripts/check-task.sh`) | CP00 |
 | R4 | Frontend unit (EVM path) | `npm test --prefix frontend` and `npm run typecheck --prefix frontend` | CP00 |
