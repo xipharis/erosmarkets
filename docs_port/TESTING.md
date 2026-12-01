@@ -34,6 +34,7 @@ Run it from the repo root at the end of every checkpoint. Record each command an
 | R10 | Services unit/integration | the per-service commands listed in CP10 | CP10 |
 | R11 | Local end-to-end | `python3 solana/scripts/local_stack.py --scenario all` | CP13 |
 | R12 | **Browser check** | the protocol below | CP00 (EVM) / CP12 (Solana) |
+| R14 | Mapping and spec-delta guards | after `forge build` in `contracts/` and `oracle/`: `python3 solana/scripts/check_mapping.py && python3 -m unittest solana/scripts/test_check_mapping.py && python3 solana/scripts/check_deltas.py` (`--strict` from CP15) | CP01 |
 
 If a row's tool is missing, that row is `unverified`, not passed.
 

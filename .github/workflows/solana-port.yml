@@ -32,6 +32,11 @@ jobs:
       - name: R2 oracle
         working-directory: oracle
         run: forge build && forge test
+      - name: R14 mapping and spec-delta guards (CP01; needs the ABIs built above)
+        run: |
+          python3 solana/scripts/check_mapping.py
+          python3 -m unittest solana/scripts/test_check_mapping.py
+          python3 solana/scripts/check_deltas.py
 
   reference:
     name: R3 Python reference

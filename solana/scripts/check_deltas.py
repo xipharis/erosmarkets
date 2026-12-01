@@ -1,0 +1,89 @@
+#!/usr/bin/env python3
+"""Spec-delta cross-reference check (CP01).
+
+- Every `### SD-xx` in docs_port/SPEC_DELTAS.md has Tests, Approval and Status lines, and names at
+  least one test with its owning checkpoint, as `test_name` (CPnn).
+- Every SD-xx cited in docs_port/MAPPING.md, CAPACITY.md or the checkpoint files exists.
+- Reports which named tests exist under solana/ yet (Rust `fn name(`, Python `def name(`, TS
+  `test("name"` / `it("name"`).
+
+    python3 solana/scripts/check_deltas.py            # report mode: exit 1 only on format/reference errors
+    python3 solana/scripts/check_deltas.py --strict   # CP15: also exit 1 if any named test is missing
+"""
+from __future__ import annotations
+
+import re
+import sys
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[2]
+DELTAS = ROOT / "docs_port" / "SPEC_DELTAS.md"
+CITING = [ROOT / "docs_port" / "MAPPING.md", ROOT / "docs_port" / "CAPACITY.md", *sorted((ROOT / "docs_port").glob("CP*.md"))]
+SEARCH_ROOT = ROOT / "solana"
+SOURCE_SUFFIXES = {".rs", ".py", ".ts", ".mjs", ".js"}
+
+HEADING = re.compile(r"^### (SD-\d{2}[a-z]?) · (.+)$")
+TEST_REF = re.compile(r"`([a-z][a-z0-9_]+)` \((CP\d{2})\)")
+CITE = re.compile(r"\bSD-\d{2}[a-z]?\b")
+
+
+def parse_deltas(text: str) -> dict[str, dict]:
+    deltas: dict[str, dict] = {}
+    current = None
+    for line in text.splitlines():
+        if m := HEADING.match(line):
+            current = m.group(1)
+            deltas[current] = {"title": m.group(2), "tests": [], "approval": None, "status": None}
+        elif current:
+            if line.startswith("- **Tests:**"):
+                deltas[current]["tests"] = TEST_REF.findall(line)
+            elif line.startswith("- **Approval:**"):
+                deltas[current]["approval"] = line
+                if s := re.search(r"\*\*Status:\*\* ([a-z-]+)", line):
+                    deltas[current]["status"] = s.group(1)
+    return deltas
+
+
+def existing_test_names() -> set[str]:
+    names: set[str] = set()
+    pattern = re.compile(r"(?:\bfn\s+|\bdef\s+|\b(?:test|it)\(\s*[\"'])([a-z][a-z0-9_]+)")
+    for path in SEARCH_ROOT.rglob("*"):
+        if path.suffix in SOURCE_SUFFIXES and "target" not in path.parts and "node_modules" not in path.parts:
+            names.update(pattern.findall(path.read_text(errors="ignore")))
+    return names
+
+
+def main(argv: list[str]) -> int:
+    strict = "--strict" in argv
+    deltas = parse_deltas(DELTAS.read_text())
+    errors: list[str] = []
+    for sd, d in deltas.items():
+        if not d["tests"]:
+            errors.append(f"{sd}: no tests named as `test_name` (CPnn)")
+        if d["approval"] is None or d["status"] not in {"proposed", "needs-approval", "approved", "rejected"}:
+            errors.append(f"{sd}: missing or invalid Approval/Status line")
+    for path in CITING:
+        if path.exists():
+            for sd in sorted(set(CITE.findall(path.read_text()))):
+                base = re.sub(r"[a-z]$", "", sd)
+                if sd not in deltas and base not in deltas:
+                    errors.append(f"{path.relative_to(ROOT)} cites {sd}, which is not defined in SPEC_DELTAS.md")
+
+    have = existing_test_names()
+    missing = [(sd, t, cp) for sd, d in deltas.items() for t, cp in d["tests"] if t not in have]
+    total = sum(len(d["tests"]) for d in deltas.values())
+    print(f"check_deltas: {len(deltas)} deltas, {total} named tests, {total - len(missing)} exist, {len(missing)} pending")
+    for sd, t, cp in missing:
+        print(f"  pending  {sd}  {t}  (owner {cp})")
+    approvals = [sd for sd, d in deltas.items() if d["status"] == "needs-approval"]
+    if approvals:
+        print(f"  awaiting owner approval: {', '.join(approvals)}")
+    for e in errors:
+        print(f"  ERROR {e}")
+    if errors or (strict and missing):
+        return 1
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main(sys.argv[1:]))

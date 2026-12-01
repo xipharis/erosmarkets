@@ -1,0 +1,85 @@
+# Capacity and budget estimates (CP01)
+
+These are **estimates** to plan account layouts and catch limits early. CP02 measures compute units, and CP03–CP05 set the final layouts. Everything here is recomputed when those numbers exist, and anything still unmeasured says so.
+
+Rent-exemption formula: `(bytes + 128) × 6,960 lamports`, i.e. 3,480 lamports/byte-year × 2 years, about **6.96 SOL per MB**. Rent is a refundable deposit, recovered when an account is closed. The figures below come from `python3` with `fractions.Fraction`; the commands are in the CP01 turn log.
+
+## 1. Per-market accounts (`eros-engine`)
+
+| Account | Layout (from the EVM structs) | Size | Rent |
+|---|---|---|---|
+| `Book` header + bitmaps + levels | header 64 B; bitmaps 2 sides × 4 × 32 B = 256 B; levels 1000 × 2 × 32 B = 64,000 B (`Level`: head u32, tail u32, size u128 for EVM u96, used; padded 25→32) | 64,320 B | fixed part of the book |
+| `Book` order slab | `Order` = 88 B (owner u32, size u64, next u32, prev u32, tick u16, flags u8, gen u8, reduceVersion u64, marketEpoch u64, accountEpoch u64, **expiry slot u64** (SD-01), feeCapQ u256) | 88 B / order | 0.000612 SOL / order |
+| ↳ book at 1,024 orders | | 154,432 B | 1.076 SOL |
+| ↳ book at 4,096 orders | | 424,768 B | 2.957 SOL |
+| ↳ book at 16,384 orders | | 1,506,112 B | 10.483 SOL |
+| ↳ book at 65,536 orders | | 5,831,488 B | 40.588 SOL |
+| `TraderTable` row | `RiskStorage.Account` 424 B (Value 48 + Orders 128 + six 256-bit fields 192 + seven u64 56) + 232 B (owner 32, frozen value 48, rawClaimQ 32, traderAtoms 32, keeperQ 32, claimAtoms 32, grace 2×u64 16, flags 8) | 656 B / trader | 0.004566 SOL / trader |
+| ↳ table at 64 traders | | 42,048 B | 0.294 SOL |
+| ↳ table at 1,024 traders (v1 maximum) | | 671,808 B | 4.677 SOL |
+| `ObservationStore` | 3 series × 1,024 `Cum` × 112 B (`t` u64, priceWad i256, valid, cumIntegral i256, cumCovered u256 = 105 → 112) + 256 B source states | 344,320 B | 2.397 SOL |
+| `Market` header (PDA) | listing, profile, epoch, funding/premium, reserve and fee ledgers, stage, halt/settlement/claims state | target ≤ 8 KiB, so it can be created by CPI (≤ 10 KiB); measured in CP05 | ≈ 0.058 SOL |
+
+**Totals**
+- A market started at 1,024 orders and 64 traders: **548,992 B ≈ 3.82 SOL** rent.
+- Fully grown (16,384 orders and 1,024 traders): **2,530,432 B ≈ 17.6 SOL**.
+
+**Proposed policy** (SD-05/SD-06; the slab maximum needs owner approval):
+- Create each market with a 1,024-order slab and a 64-row trader table.
+- Grow the table by one row on each trader's first `allocate`, paid by that trader (~0.0046 SOL).
+- Grow the slab in steps of up to 10 KiB (≈ 116 orders) with a permissionless `grow_book`, paid by the caller.
+- Stop at a **maximum of 16,384 live orders per market**. The owner approves or changes this number.
+
+## 2. Global accounts
+
+| Account | Size | Notes |
+|---|---|---|
+| `Global`, `CollateralVault`, `BackstopPool` | < 1 KiB each | PDAs |
+| `VaultAccount` per user | < 200 B | rent ≈ 0.002 SOL, paid by the user on first deposit |
+| `TraderIndex` per (market, user) | < 100 B | rent ≈ 0.0016 SOL, paid on first `allocate` |
+| `MarketText` per market (oracle) | up to ≈ 40 KB | claim templates may be up to `MAX_CLAIM_BYTES = 32,768`; current packs are 3.6–4.4 KB. Staged in chunks (SD-15). |
+| Program data | **unmeasured.** The EVM engine runtime is 122,737 B; SBF binaries are usually several times larger | a deploy also needs a temporary buffer account of the same size, so budget about 2× program size × 6.96 SOL/MB during deploys (CP14) |
+
+## 3. Compute budget (SD-03): EVM gas as a guide, Solana CU unmeasured
+
+Solana caps a transaction at **1,400,000 CU**. Gas and CU don't convert, so the table ranks risk using the EVM measurements; CP02 (micro-benchmarks) and CP05 (per instruction) replace the "risk" column with measured CU.
+
+| Instruction | EVM measurement | Work scales with | Risk of exceeding 1.4M CU |
+|---|---|---|---|
+| `place_order`, taker, one fill | 70,992 gas (`BookGas.json`) | 1 maker × margin kernel (256-bit) | low |
+| `place_order`, 4 fills over 2 levels | 132,861 gas | 4 makers | low–medium |
+| `place_order` at default `maxFills = 8` | not snapshotted | 8 makers, each running the full admission math | **medium**: measure first in CP05 |
+| `place_order`, 64 failing makers | 1,273,137 gas | 64 examinations (the max the EVM test uses) | **high**: the on-chain maximum will likely be lower than 64 (SD-03a if so) |
+| resting placement (fresh / recycled slot) | 89,398 / 74,765 gas | constant | low |
+| `cancel` | 59,792 gas | constant | low |
+| `batch` cancel+replace | 136,263 gas | `maxBatchActions` | low–medium |
+| `liquidate` | not snapshotted | `maxExaminations` + pair matching | **medium**: CP05 |
+| `roll_page`, `floor_sweep`, `prepare_*_chunk` | not snapshotted | `maxAccounts` per call | chunk size set from measurement (CP05) |
+| `submit_observation` | not snapshotted | one ed25519 check by introspection + ring update | low |
+| oracle `on_report` | 113,254 gas (`oracle/deployments/gas.json`) | constant + registry reads | low |
+| oracle `finalize_market` | per `gas.json` | CPI into the engine `settle` | low–medium |
+| `finalize_many` (keeper batch of 4, `FINALIZE_BATCH_MAX`) | per `gas.json` | 4 × finalize + CPIs | **medium**: CP07 |
+
+Other runtime limits to design for: 32 KiB default heap (up to 256 KiB on request), 4 KiB stack frames (avoid large values on the stack; zero-copy and `Box`), and a CPI depth of 4 (engine ← oracle ← CRE forwarder is depth 2–3).
+
+## 4. Transaction size (SD-14): 1,232 bytes
+
+Rough byte budgets, assuming one signature (64 B), a 32-byte blockhash and 32 B per account key without lookup tables:
+
+| Transaction | Estimate | Verdict |
+|---|---|---|
+| `place_order` (~10 accounts, ~32 B args, compute-budget ixs) | ≈ 500 B | fits |
+| `batch` at `maxBatchActions` | ≈ 500 B + ~24 B per action | fits for the current maximum; enforce on-chain |
+| `create_market` with the listing inline | 3.6–4.4 KB listing pack (up to ~32 KB claim template) | **does not fit** → staged text (SD-15) |
+| `submit_reviewed_proposal`, threshold 2 (devnet params) | payload ~200 B + URI ≤ 256 B (`MAX_EVIDENCE_URI_BYTES`) + 2 × ~144 B Ed25519 entries + ~10 accounts | **tight (≈ 1.1 KB)**: needs an address lookup table; the Ed25519 entries should point at the digest in the main instruction instead of copying it |
+| `finalize_many` × 4 (`FINALIZE_BATCH_MAX = 4`) | ~6 accounts per market | fits only with a lookup table; CP07 measures |
+| `on_report` (CPI from the forwarder; report 256 B v1 + metadata) | built by CRE | CRE decides; the receiver's accounts must be minimal |
+
+## 5. Funding devnet
+
+A devnet deploy needs, before any user activity:
+- program rent and the temporary deploy buffer for 4 programs (unmeasured; see §2);
+- **≈ 3.8 SOL per market** at the starting size;
+- the services' fee runway: priority fees plus base fees per keeper and publisher transaction, measured in CP10.
+
+Devnet airdrops are rate-limited, so the owner should arrange a funded deployer key before CP14.

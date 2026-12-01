@@ -9,7 +9,7 @@ Status values: `not_started` · `in_progress` · `blocked` (say on what) · `unv
 | ID | Title | Depends on | Status | Commit | Notes |
 |---|---|---|---|---|---|
 | CP00 | Ground rules & toolchain | — | done | see turn log | Every exit criterion passed locally. CI is unverified until `port/solana` is pushed. Pre-existing R3 environment failures recorded. |
-| CP01 | Inventory & EVM→Solana mapping | CP00 | not_started | | |
+| CP01 | Inventory & EVM→Solana mapping | CP00 | done | see turn log | 1,145 EVM items mapped; 18 spec deltas (SD-04, SD-05, SD-11 await owner approval); capacity estimates |
 | CP02 | Math kernel crate | CP01 | not_started | | |
 | CP03 | Order book crate | CP02 | not_started | | |
 | CP04 | Risk & clearing crate | CP03 | not_started | | |
@@ -32,6 +32,9 @@ Status values: `not_started` · `in_progress` · `blocked` (say on what) · `unv
 | CP00 | Install Agave 4.1.2 and Anchor 1.2.2 (AVM) on the dev machine; commands in `solana/TOOLCHAIN.md` | done (2026-11-29, by owner) |
 | CP00 (R1) | Install Foundry 1.8.3 locally (`foundryup -i 1.8.3`) | done (2026-11-29, by owner) |
 | CP00 | Push `port/solana` so the CI workflow runs (CP00's "CI green" criterion) | open |
+| CP01 → CP07 | **SD-11**: approve or reject the `eros-venue` trust model (Eros arbiter multisig decides disputed assertions instead of UMA's token-holder vote) | done: option (A) only, for now (owner, 2026-11-29) |
+| CP01 → CP03/CP05 | **SD-05**: approve the maximum live orders per market (proposed 16,384; `CAPACITY.md` §1) | done: approved 16,384 (owner, 2026-11-29) |
+| CP01 → CP15 | **SD-04**: production upgrade policy for the programs (not needed for devnet) | open |
 | CP00 (R3) | Optional: `numpy` in the local Python for `reference/tests/audit` (CI installs it) | open |
 | CP12, CP13 | A browser wallet or Privy test login that the agent's browser profile can use on localnet and devnet | open |
 | CP07, CP10, CP14 | Chainlink CRE account and the Solana-write workflow owner key | open |
@@ -64,7 +67,7 @@ Status values: `not_started` · `in_progress` · `blocked` (say on what) · `unv
     - Home, Markets (2 markets, live block 83,613,419), a market page (chart, ticket, book, trades, account; clicked Short YES, entered a size, toggled book view), Docs, Resolution and Portfolio all render. The dev server logged no errors.
     - Market data shows "No live price / Market waking up" because the market services (publisher, makers, keeper) aren't running. This is expected.
     - Console-error capture: **unverified** (`bsk debug console` needs a capture started before the page loads; use `bsk debug start` next time).
-    - The browser tool rejected some clicks after the page raised "Connection interrupted"; re-opening each page in a fresh session worked.
+    - The browser tool rejected some clicks after the page raised "Connection interrupted"; re-opening each page in a fresh session worked. *Correction (CP01): the rejected clicks came from the agent's own zsh loop. `set -- $pair` doesn't word-split in zsh, so `bsk click` received an invalid ref. Not a browser or app fault.*
   - Journeys B and C: unverified (no wallet; not required until CP12).
 - **Real vs mock:** EVM tests real (local); frontend real, reading the live Monad testnet; no Solana components yet.
 - **Spec deltas:** none (CP01 creates `SPEC_DELTAS.md`).
@@ -104,6 +107,42 @@ Status values: `not_started` · `in_progress` · `blocked` (say on what) · `unv
 - **Real vs mock:** everything real and local; no mocks.
 - **Spec deltas:** none.
 - **Next:** CP01 (inventory and EVM→Solana mapping).
+
+### 2026-11-29 agent: CP01 (complete)
+- **Did:**
+  - Inventoried every deployable EVM contract from the forge artifacts: 38 contracts with ABI items, **1,145 items** (functions, events, errors, constructors). Abstract bases are covered through their deployable child (e.g. every `risk/*` external function through `BookRiskEngine`).
+  - Wrote `docs_port/mapping/overview.md`: programs; account model and PDA seeds; keypair zero-copy accounts for `Book`/`TraderTable`/`ObservationStore`; roles → signers; six cross-program flows; conventions.
+  - Wrote `solana/scripts/gen_mapping.py`, which generates `docs_port/MAPPING.md`. Every state-changing function (140+), constructor, computed view and keyed read has an explicit curated rule; anything unclassified makes the generator fail.
+  - Wrote `docs_port/SPEC_DELTAS.md` (SD-01…SD-18, each with reason, alternatives, chosen option, spec section, named tests with owning checkpoint, approval and status) and `docs_port/CAPACITY.md` (account sizes and rent, CU risk table from EVM gas data, transaction-size budgets, devnet funding).
+  - Added guards: `solana/scripts/check_mapping.py` (coverage, unmapped rules, stale doc) with workflow tests `solana/scripts/test_check_mapping.py`, and `solana/scripts/check_deltas.py` (format, citation integrity, pending tests; `--strict` at CP15). Wired them into CI as R14 (`TESTING.md`).
+- **Findings that shape later checkpoints:**
+  - (a) Listing packs (3.6–4.4 KB; claim templates up to 32 KB) don't fit a 1,232-byte transaction, so they must be staged into `MarketText` (SD-15).
+  - (b) The CRE Solana guide (updated 2026-10-19) documents the forwarder-authority PDA check but **not** how to verify the workflow id/owner (SD-10, CP07 must close this before production).
+  - (c) `submit_reviewed_proposal` with threshold 2 is ≈ 1.1 KB, so it needs a lookup table (CAPACITY §4).
+  - (d) A full-size market's rent is ≈ 17.6 SOL, so the proposal is to start at 3.8 SOL and grow on demand (SD-05/SD-06).
+  - (e) The 64-failing-maker taker case (1.27M gas on EVM) is the main CU risk for `maxFills` (SD-03).
+- **Sources:**
+  - CRE Solana facts come from `docs.chain.link/cre/guides/workflow/using-solana-client/onchain-write-ts.md` (updated 2026-10-19). The `/cre/capabilities/solana-write` page returned 404.
+  - Forwarder program ids from that page are recorded only as reference in SD-08/SD-10; they are not used anywhere yet and are verified in CP07.
+- **Tests (command → exit code):**
+  - `python3 solana/scripts/gen_mapping.py` → 0 (wrote MAPPING.md, 1,145 items)
+  - `python3 solana/scripts/check_mapping.py` → 0
+  - `python3 -m unittest solana/scripts/test_check_mapping.py` → 0. 6 workflow tests: fresh generation passes; dropping a documented instruction, removing a state-changing rule, an argument-taking view without a rule, an overview edited without regenerating, and a row for a removed EVM function are each caught.
+  - `python3 solana/scripts/check_deltas.py` → 0 (18 deltas; 39 named tests, all pending for their checkpoints; awaiting approval: SD-04, SD-05, SD-11)
+- **Standing suite:** logs in `artifacts/port/CP01/logs/`
+  - R1 `forge build --sizes` → 0; `FOUNDRY_PROFILE=ci forge test` → 0 (929/929)
+  - R2 `forge test` → 0 (355/355)
+  - R3 → `a` 1 and `audit` 1: the same two pre-existing environment failures as CP00 (`test_a002` macOS `/private/var` path; `test_spec_vectors` missing numpy). `b` 0 (171) and `integration` 0 (7).
+  - R4 `npm test` → 0, `npm run typecheck` → 0
+  - Solana host (`cargo fmt --check`, `cargo test`, `cargo clippy -D warnings`) → 0
+  - R14 → 0 (above)
+- **R12 Journey A** (`browser-skill`, live Monad testnet read): **pass**.
+  - Clicked Home → Markets (2 markets) → politics perp market (Long YES, size 1.5 entered; ticket shows "COLLATERAL NEEDED") → Docs → Resolution → Portfolio. Each nav click landed on the right page.
+  - Screenshots are in `artifacts/port/CP01/browser/`.
+  - Console captured from page load (`bsk debug start`): 19 entries, all `503` from `/api/price-history/<engine>`. The route serves stored chart history from `frontend/var/price-history/`, which is gitignored and filled by a collector in deployed environments; it doesn't exist in a fresh checkout. **Environment condition, not a regression**: the chart shows "No observations yet". No other console errors. Logs: `R12-console.json`, `R12-requests.json`.
+- **Real vs mock:** everything real and local; no Solana runtime involved in CP01.
+- **Spec deltas:** SD-01…SD-18 added. Owner decisions needed: SD-11 (trust model), SD-05 (maximum live orders), SD-04 (production upgrade policy).
+- **Next:** CP02 (math kernel crate). CP07 work that depends on SD-11 waits for the owner's decision.
 
 Add newest entries at the bottom. Copy this template:
 

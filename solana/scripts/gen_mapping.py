@@ -1,0 +1,493 @@
+#!/usr/bin/env python3
+"""Generate docs_port/MAPPING.md from the compiled EVM ABIs and the curated rules below (CP01).
+
+Usage (from the repo root, after `forge build` in contracts/ and oracle/):
+    python3 solana/scripts/gen_mapping.py            # rewrite docs_port/MAPPING.md
+    python3 solana/scripts/gen_mapping.py --stdout   # print instead
+
+Every state-changing function and every constructor MUST have an explicit rule in MUTATING or
+CTORS; a missing rule is an error, so new EVM behaviour can't slip through unmapped. Views,
+events and errors fall back to the documented convention (overview §5) unless a rule says otherwise.
+"""
+from __future__ import annotations
+
+import glob
+import json
+import re
+import sys
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[2]
+OVERVIEW = ROOT / "docs_port" / "mapping" / "overview.md"
+TARGET = ROOT / "docs_port" / "MAPPING.md"
+PROJECTS = ("contracts", "oracle")
+
+
+# --------------------------------------------------------------------------- contract → program
+
+# contract: (program, default account for no-argument reads, default for owner/address-keyed reads)
+CONTRACTS = {
+    "BookRiskEngine": ("eros-engine", "`Market`", "`TraderTable` row via `TraderIndex(market, owner)`"),
+    "RegistryBookRiskEngine": ("eros-engine", "`Market`", "`TraderTable` row via `TraderIndex(market, owner)`"),
+    "CollateralVault": ("eros-engine", "`CollateralVault`", "`VaultAccount(owner)`"),
+    "ReserveVault": ("eros-engine", "`Market` (reserve totals)", "`ReserveShare(market, owner)`"),
+    "BackstopPool": ("eros-engine", "`Global` / `BackstopPool`", "`Market` (per-market earmark)"),
+    "MarketFactory": ("eros-engine", "`Global`", "`Market` PDA `[\"market\", id]`"),
+    "EngineCodeStore": ("eros-engine", "n/a", "n/a"),
+    "MarginLens": ("SDK", "n/a", "n/a"),
+    "NativeOutcomeVault": ("eros-native", "`OutcomeVault`", "SPL token balances"),
+    "OutcomeToken": ("SPL Token", "SPL mint", "SPL token account"),
+    "ResolutionOracle": ("eros-oracle", "`OracleConfig`", "`Resolution(market_id)`"),
+    "MarketRegistry": ("eros-oracle", "`Registry`", "`MarketCore(market_id)`"),
+    "BondTreasury": ("eros-oracle", "`Treasury`", "`Treasury` ledgers / `Owed(proposer)`"),
+    "KeeperRouter": ("eros-oracle", "n/a", "n/a"),
+    "RolloverBatcher": ("eros-engine", "n/a", "n/a"),
+    "UmaAdapter": ("eros-venue", "`VenueConfig`", "`Assertion`"),
+    "ErosSandboxOracle": ("eros-venue", "`VenueConfig`", "`Assertion`"),
+    "SpotMarketFactory": ("eros-native", "`OutcomeVault`", "`SpotAnchor(market_id)`"),
+    "SpotResolutionAnchor": ("eros-native", "`SpotAnchor`", "`SpotAnchor`"),
+    "ResolutionEngineStub": ("test stub", "stub state", "stub state"),
+    "StubMarketFactory": ("test stub", "stub state", "stub state"),
+    "TestUSDC": ("SPL Token + eros-oracle `faucet`", "SPL mint", "SPL token account"),
+}
+# Libraries contribute only errors; their errors go to the program that uses them.
+LIBRARY_PROGRAM = {
+    "contracts": "eros-engine (via eros-math / eros-book / eros-risk)",
+    "oracle": "eros-oracle",
+}
+ENGINE_ALIAS = {"RegistryBookRiskEngine": "BookRiskEngine"}
+
+# --------------------------------------------------------------------------- explicit rules
+
+# (contract, function) -> (Solana target, signer / authority, notes)
+MUTATING: dict[tuple[str, str], tuple[str, str, str]] = {
+    # ---- engine: trading
+    ("BookRiskEngine", "placeOrder"): ("`eros-engine::place_order`", "trader", "Matching bounded by `maxFills`; CU worst case measured in CP05 (SD-03)."),
+    ("BookRiskEngine", "batch"): ("`eros-engine::batch`", "trader", "Cancels + places in one ix; size bounded by `maxBatchActions` and the 1232-byte tx (SD-14)."),
+    ("BookRiskEngine", "cancel"): ("`eros-engine::cancel`", "order owner", ""),
+    ("BookRiskEngine", "cancelAll"): ("`eros-engine::cancel_all`", "trader", "Epoch bump; dead orders stay until reached (same as EVM)."),
+    ("BookRiskEngine", "release"): ("`eros-engine::release`", "trader", "Market allocation → `VaultAccount.free_atoms` in the same ix (old `CollateralVault.release` callback inlined, SD-09)."),
+    # ---- engine: governance / monitor
+    ("BookRiskEngine", "activateMarket"): ("`eros-engine::activate_market`", "`Global.governance`", "Requires a reserve seed when cap > 1x (unchanged)."),
+    ("BookRiskEngine", "stageRiskParams"): ("`eros-engine::stage_risk_params`", "`Global.governance`", ""),
+    ("BookRiskEngine", "requestReduceOnly"): ("`eros-engine::request_reduce_only`", "`listing.monitor`", ""),
+    ("BookRiskEngine", "clearReduceOnly"): ("`eros-engine::clear_reduce_only`", "`listing.monitor`", ""),
+    ("BookRiskEngine", "raiseHazards"): ("`eros-engine::raise_hazards`", "`listing.monitor`", ""),
+    # ---- engine: pricing
+    ("BookRiskEngine", "submitObservation"): ("`eros-engine::submit_observation`", "any relayer; source key signs via Ed25519 precompile", "EIP-712 + ECDSA → ed25519 domain digest (SD-08)."),
+    ("BookRiskEngine", "activatePricing"): ("`eros-engine::activate_pricing`", "permissionless", "Same-block guard → same-slot guard (SD-01)."),
+    ("BookRiskEngine", "samplePerp"): ("`eros-engine::sample_perp`", "permissionless keeper", "Same-block guard → same-slot guard (SD-01)."),
+    # ---- engine: keeper work (chunked, cursors)
+    ("BookRiskEngine", "liquidate"): ("`eros-engine::liquidate`", "permissionless keeper", "`maxExaminations` bounded by CU; lots per block → per slot (SD-01, SD-03)."),
+    ("BookRiskEngine", "beginRollover"): ("`eros-engine::begin_rollover`", "permissionless keeper", ""),
+    ("BookRiskEngine", "rollPage"): ("`eros-engine::roll_page`", "permissionless keeper", "`maxAccounts` chunk sized to CU (SD-03)."),
+    ("BookRiskEngine", "finishRollover"): ("`eros-engine::finish_rollover`", "permissionless keeper", ""),
+    ("BookRiskEngine", "floorSweep"): ("`eros-engine::floor_sweep`", "permissionless keeper", "Chunked by `maxAccounts` (SD-03)."),
+    ("BookRiskEngine", "captureInvalidPrice"): ("`eros-engine::capture_invalid_price`", "permissionless", ""),
+    ("BookRiskEngine", "prepareSnapshotChunk"): ("`eros-engine::prepare_snapshot_chunk`", "permissionless keeper", "Chunked (SD-03)."),
+    ("BookRiskEngine", "preparePayoutChunk"): ("`eros-engine::prepare_payout_chunk`", "permissionless keeper", "Chunked (SD-03)."),
+    ("BookRiskEngine", "finishPreparation"): ("`eros-engine::finish_preparation`", "permissionless keeper", ""),
+    ("BookRiskEngine", "selectConversionMode"): ("`eros-engine::select_conversion_mode`", "permissionless (state-gated)", ""),
+    # ---- engine: resolution authority
+    ("BookRiskEngine", "halt"): ("`eros-engine::halt`", "eros-oracle `resolution_signer` PDA (CPI)", ""),
+    ("BookRiskEngine", "materializeScheduledHalt"): ("`eros-engine::materialize_scheduled_halt`", "eros-oracle `resolution_signer` PDA (CPI)", ""),
+    ("BookRiskEngine", "settle"): ("`eros-engine::settle`", "eros-oracle `resolution_signer` PDA (CPI)", ""),
+    ("BookRiskEngine", "settleInvalid"): ("`eros-engine::settle_invalid`", "eros-oracle `resolution_signer` PDA (CPI)", ""),
+    # ---- engine: claims and withdrawals
+    ("BookRiskEngine", "claimTrader"): ("`eros-engine::claim_trader`", "permissionless (pays the owner)", ""),
+    ("BookRiskEngine", "redeemReserve"): ("`eros-engine::redeem_reserve`", "permissionless (pays the owner)", ""),
+    ("BookRiskEngine", "withdrawKeeper"): ("`eros-engine::withdraw_keeper`", "keeper", ""),
+    ("BookRiskEngine", "withdrawTreasury"): ("`eros-engine::withdraw_treasury`", "permissionless (pays `Global.treasury`)", ""),
+    # ---- engine: vault callbacks (inlined)
+    ("BookRiskEngine", "onAllocate"): ("internal (part of `eros-engine::allocate`)", "n/a", "Vault→engine callback disappears; one program owns both ledgers (SD-09)."),
+    ("BookRiskEngine", "onReserveAllocate"): ("internal (part of `eros-engine::allocate` with `reserve = true`)", "n/a", "SD-09."),
+    ("BookRiskEngine", "onCashClaim"): ("internal (part of `eros-engine::claim`)", "n/a", "SD-09."),
+    # ---- collateral vault
+    ("CollateralVault", "deposit"): ("`eros-engine::deposit`", "owner", "SPL `transfer_checked` user → collateral token account; creates `VaultAccount`."),
+    ("CollateralVault", "withdraw"): ("`eros-engine::withdraw`", "owner", "SPL `transfer_checked` signed by the `CollateralVault` PDA."),
+    ("CollateralVault", "allocate"): ("`eros-engine::allocate`", "owner", "Also runs the engine side (`onAllocate`/`onReserveAllocate`) in the same ix; creates `TraderIndex` (SD-09)."),
+    ("CollateralVault", "claim"): ("`eros-engine::claim`", "permissionless (pays the owner)", "Runs `onCashClaim` inline (SD-09)."),
+    ("CollateralVault", "withdrawFees"): ("`eros-engine::withdraw_fees`", "fee owner", ""),
+    ("CollateralVault", "registerEngine"): ("internal (part of `eros-engine::create_market`)", "n/a", "A market exists iff its `Market` PDA exists."),
+    ("CollateralVault", "release"): ("internal (engine-only)", "n/a", "SD-09."),
+    ("CollateralVault", "escrow"): ("internal (engine-only)", "n/a", "SD-09."),
+    ("CollateralVault", "addBackingFromEngine"): ("internal (engine-only)", "n/a", "SD-09."),
+    ("CollateralVault", "assignKeeperFee"): ("internal (engine-only)", "n/a", "SD-09."),
+    ("CollateralVault", "reclassifyFees"): ("internal (engine-only)", "n/a", "SD-09."),
+    # ---- reserve vault / backstop
+    ("ReserveVault", "notice"): ("`eros-engine::reserve_notice`", "reserve holder", ""),
+    ("ReserveVault", "mintSeed"): ("internal (engine-only)", "n/a", "SD-09."),
+    ("ReserveVault", "activate"): ("internal (engine-only)", "n/a", "SD-09."),
+    ("ReserveVault", "prepare"): ("internal (engine-only)", "n/a", "SD-09."),
+    ("ReserveVault", "finish"): ("internal (engine-only)", "n/a", "SD-09."),
+    ("ReserveVault", "consume"): ("internal (engine-only)", "n/a", "SD-09."),
+    ("BackstopPool", "fund"): ("`eros-engine::backstop_fund`", "`Global.backstop_allocator`", ""),
+    ("BackstopPool", "draw"): ("internal (engine-only)", "n/a", "SD-09."),
+    # ---- factory / rollover batcher
+    ("MarketFactory", "deployMarket"): ("`eros-engine::create_market`", "eros-oracle `registry_signer` PDA (CPI)", "Listing-hash check kept; `CREATE` → PDA + client-created zero-copy accounts (SD-04, SD-05)."),
+    ("RolloverBatcher", "rollover"): ("`eros-engine::roll_pages`", "permissionless keeper", "Same expectation guards (epoch, work, cursor), `max_pages` bounded by CU."),
+    # ---- native
+    ("NativeOutcomeVault", "bindMarket"): ("`eros-native::bind_market`", "permissionless", "Reads the engine `Market` account (read-only)."),
+    ("NativeOutcomeVault", "split"): ("`eros-native::split`", "owner", "Collateral in; YES+NO SPL minted by the vault PDA."),
+    ("NativeOutcomeVault", "merge"): ("`eros-native::merge`", "owner", "YES+NO burned; collateral out."),
+    ("NativeOutcomeVault", "redeem"): ("`eros-native::redeem`", "owner", ""),
+    ("NativeOutcomeVault", "syncResolution"): ("`eros-native::sync_resolution`", "permissionless", "Reads the engine `Market.final_outcome` (read-only)."),
+    ("OutcomeToken", "mint"): ("SPL `mint_to` signed by the `OutcomeVault` PDA (inside `split`)", "n/a", ""),
+    ("OutcomeToken", "burn"): ("SPL `burn` (inside `merge` / `redeem`)", "token owner", ""),
+    ("OutcomeToken", "transfer"): ("SPL Token `transfer_checked`", "token owner", "No custom code."),
+    ("OutcomeToken", "transferFrom"): ("SPL Token `transfer_checked` by a delegate", "delegate", "No custom code."),
+    ("OutcomeToken", "approve"): ("SPL Token `approve`", "token owner", "No custom code."),
+    ("OutcomeToken", "permit"): ("dropped", "n/a", "EIP-2612 has no Solana equivalent; the owner signs directly (SD-13)."),
+    ("SpotMarketFactory", "deployMarket"): ("`eros-native::create_spot_market`", "eros-oracle `registry_signer` PDA (CPI)", "DEX market creation decided in CP08 (SD-12)."),
+    ("SpotResolutionAnchor", "initialize"): ("internal (part of `create_spot_market`)", "n/a", ""),
+    ("SpotResolutionAnchor", "halt"): ("`eros-native::halt`", "eros-oracle `resolution_signer` PDA (CPI)", ""),
+    ("SpotResolutionAnchor", "materializeScheduledHalt"): ("`eros-native::materialize_scheduled_halt`", "eros-oracle `resolution_signer` PDA (CPI)", ""),
+    ("SpotResolutionAnchor", "settle"): ("`eros-native::settle`", "eros-oracle `resolution_signer` PDA (CPI)", ""),
+    ("SpotResolutionAnchor", "settleInvalid"): ("`eros-native::settle_invalid`", "eros-oracle `resolution_signer` PDA (CPI)", ""),
+    # ---- oracle: registry
+    ("MarketRegistry", "createMarket"): ("`eros-oracle::create_market` (after `stage_listing_chunk` uploads)", "`Registry.lister`", "Listing text exceeds one tx; staged into `MarketText` (SD-15). CPIs `eros-engine::create_market`."),
+    ("MarketRegistry", "setAuthRef"): ("`eros-oracle::set_auth_ref`", "governance", ""),
+    ("MarketRegistry", "setCategory"): ("`eros-oracle::set_category`", "governance", ""),
+    ("MarketRegistry", "setFactory"): ("`eros-oracle::set_factory`", "governance", "Factory = an allowed engine program id."),
+    ("MarketRegistry", "setGlobals"): ("`eros-oracle::set_globals`", "governance", "Every version kept as its own `Globals` PDA."),
+    ("MarketRegistry", "setLister"): ("`eros-oracle::set_lister`", "governance", ""),
+    ("MarketRegistry", "setProvider"): ("`eros-oracle::set_provider`", "governance", "Host string → PDA seeded by its SHA-256."),
+    # ---- oracle: resolution
+    ("ResolutionOracle", "initResolution"): ("internal (part of `eros-oracle::create_market`)", "n/a", "Registry and oracle share a program."),
+    ("ResolutionOracle", "requestEarlyCheck"): ("`eros-oracle::request_early_check`", "`MarketCore.monitor`", ""),
+    ("ResolutionOracle", "expireEarly"): ("`eros-oracle::expire_early`", "permissionless", ""),
+    ("ResolutionOracle", "haltScheduled"): ("`eros-oracle::halt_scheduled`", "permissionless", "CPIs the engine halt as `resolution_signer`."),
+    ("ResolutionOracle", "requestResolution"): ("`eros-oracle::request_resolution`", "permissionless", "Emits `ResolutionRequested` for the CRE listener."),
+    ("ResolutionOracle", "escalateToL2"): ("`eros-oracle::escalate_to_l2`", "permissionless", ""),
+    ("ResolutionOracle", "openAfterDeadline"): ("`eros-oracle::open_after_deadline`", "permissionless", ""),
+    ("ResolutionOracle", "onReport"): ("`eros-oracle::on_report`", "Keystone Forwarder `forwarder_authority` PDA (CPI)", "Workflow-identity check on Solana is open (SD-10)."),
+    ("ResolutionOracle", "submitPanelResult"): ("`eros-oracle::submit_panel_result`", "any relayer; attestor signs via Ed25519 precompile", "SD-08."),
+    ("ResolutionOracle", "submitPanelProposal"): ("`eros-oracle::submit_panel_proposal`", "any relayer; attestor signs via Ed25519 precompile", "SD-08."),
+    ("ResolutionOracle", "submitReviewedProposal"): ("`eros-oracle::submit_reviewed_proposal`", "any relayer; committee threshold signs via Ed25519 precompile", "SD-08; threshold × (64+32) bytes must fit the tx (SD-14)."),
+    ("ResolutionOracle", "proposePermissionless"): ("`eros-oracle::propose_permissionless`", "proposer (posts bond)", ""),
+    ("ResolutionOracle", "assertProposal"): ("`eros-oracle::assert_proposal`", "permissionless", "CPIs `eros-venue::assert_outcome`; bond funded from the treasury ledger."),
+    ("ResolutionOracle", "syncAssertion"): ("`eros-oracle::sync_assertion`", "permissionless", "Pulls the venue `Assertion` account (SD-11)."),
+    ("ResolutionOracle", "finalizeMarket"): ("`eros-oracle::finalize_market`", "permissionless", "CPIs `settle` / `settle_invalid` as `resolution_signer`."),
+    ("ResolutionOracle", "voidMarket"): ("`eros-oracle::void_market`", "permissionless", ""),
+    ("ResolutionOracle", "watchdogHeartbeat"): ("`eros-oracle::watchdog_heartbeat`", "watchdog key", ""),
+    ("ResolutionOracle", "createTrustSet"): ("`eros-oracle::create_trust_set`", "governance", "Keys are ed25519 pubkeys (SD-08)."),
+    ("ResolutionOracle", "activateTrustSet"): ("`eros-oracle::activate_trust_set`", "governance", ""),
+    ("ResolutionOracle", "setSimForwarder"): ("`eros-oracle::set_sim_forwarder`", "governance", "Mock forwarder program + state (CRE simulation)."),
+    ("ResolutionOracle", "setSimRelayer"): ("`eros-oracle::set_sim_relayer`", "governance", "`tx.origin` check → relayer must be a tx signer."),
+    ("ResolutionOracle", "lockProduction"): ("`eros-oracle::lock_production`", "governance", "One-way, as on EVM."),
+    ("ResolutionOracle", "revokeWorkflowId"): ("`eros-oracle::revoke_workflow_id`", "guardian", ""),
+    ("ResolutionOracle", "revokeAttestor"): ("`eros-oracle::revoke_attestor`", "guardian", ""),
+    ("ResolutionOracle", "revokeCommitteeMember"): ("`eros-oracle::revoke_committee_member`", "guardian", ""),
+    ("ResolutionOracle", "revokeWatchdog"): ("`eros-oracle::revoke_watchdog`", "guardian", ""),
+    # ---- oracle: treasury
+    ("BondTreasury", "deposit"): ("`eros-oracle::treasury_deposit`", "anyone", ""),
+    ("BondTreasury", "withdraw"): ("`eros-oracle::treasury_withdraw`", "governance (timelocked)", "Timelock modelled as a governance multisig + delay account (CP07)."),
+    ("BondTreasury", "setLimits"): ("`eros-oracle::treasury_set_limits`", "governance (timelocked)", ""),
+    ("BondTreasury", "skim"): ("`eros-oracle::treasury_skim`", "permissionless", ""),
+    ("BondTreasury", "claimOwed"): ("`eros-oracle::claim_owed`", "proposer", ""),
+    ("BondTreasury", "closeDispute"): ("`eros-oracle::close_dispute`", "permissionless", ""),
+    ("BondTreasury", "disputeViaVenue"): ("`eros-oracle::dispute_via_venue`", "the market's watchdog", "CPIs `eros-venue::dispute` as the treasury PDA."),
+    ("BondTreasury", "commitListing"): ("internal (part of `eros-oracle::create_market`)", "n/a", "Same program."),
+    ("BondTreasury", "fundAssertion"): ("internal (part of `assert_proposal`)", "n/a", ""),
+    ("BondTreasury", "onBondReturned"): ("internal (part of `sync_assertion`)", "n/a", ""),
+    ("BondTreasury", "onBondLost"): ("internal (part of `sync_assertion`)", "n/a", ""),
+    ("BondTreasury", "markStuck"): ("internal (oracle-only)", "n/a", ""),
+    ("BondTreasury", "payProposerReward"): ("internal (part of `finalize_market`)", "n/a", ""),
+    ("BondTreasury", "releaseListing"): ("internal (part of `finalize_market` / `void_market`)", "n/a", ""),
+    # ---- oracle: keeper router
+    ("KeeperRouter", "assertMany"): ("`eros-oracle::assert_many`", "permissionless keeper", "Markets passed as remaining accounts; batch size fixed in CP07 (SD-14)."),
+    ("KeeperRouter", "finalizeMany"): ("`eros-oracle::finalize_many`", "permissionless keeper", "Per-id result; one bad id doesn't fail the batch (SD-14)."),
+    ("KeeperRouter", "haltAndRequest"): ("`eros-oracle::halt_and_request`", "permissionless keeper", ""),
+    # ---- venue
+    ("UmaAdapter", "assertOutcome"): ("`eros-venue::assert_outcome`", "eros-oracle PDA (CPI)", "Replaces UMA OOv3 `assertTruth` (SD-11)."),
+    ("UmaAdapter", "disputeFor"): ("`eros-venue::dispute`", "eros-oracle treasury PDA (CPI)", "SD-11."),
+    ("UmaAdapter", "trySettle"): ("`eros-venue::settle_assertion`", "eros-oracle treasury PDA (CPI)", "SD-11."),
+    ("UmaAdapter", "assertionResolvedCallback"): ("dropped (pull model)", "n/a", "`sync_assertion` reads the `Assertion` account (SD-11)."),
+    ("UmaAdapter", "assertionDisputedCallback"): ("dropped (pull model)", "n/a", "SD-11."),
+    ("ErosSandboxOracle", "pushPriceByRequestId"): ("`eros-venue::arbiter_resolve`", "`VenueConfig.arbiter`", "The arbiter decides a disputed assertion (SD-11)."),
+    ("ErosSandboxOracle", "requestPrice"): ("internal (part of `eros-venue::dispute`)", "n/a", "SD-11."),
+    ("ErosSandboxOracle", "setRequester"): ("dropped", "n/a", "No separate requester contract on Solana."),
+    ("ErosSandboxOracle", "transferOwnership"): ("`eros-venue::propose_arbiter` + `accept_arbiter`", "current arbiter / new arbiter", "Two-step handover kept."),
+    ("ErosSandboxOracle", "requestOwnershipHandover"): ("`eros-venue::propose_arbiter`", "current arbiter", ""),
+    ("ErosSandboxOracle", "completeOwnershipHandover"): ("`eros-venue::accept_arbiter`", "new arbiter", ""),
+    ("ErosSandboxOracle", "cancelOwnershipHandover"): ("`eros-venue::cancel_arbiter_handover`", "current arbiter", ""),
+    ("ErosSandboxOracle", "renounceOwnership"): ("dropped", "n/a", "An arbiter-less venue would leave disputes unresolvable."),
+    # ---- testnet
+    ("TestUSDC", "mint"): ("`eros-oracle::faucet` (`testnet` feature)", "anyone, capped by `FAUCET_CAP`", "Mints the test-USDC SPL mint (6 decimals) via a faucet PDA."),
+    ("TestUSDC", "transfer"): ("SPL Token `transfer_checked`", "owner", ""),
+    ("TestUSDC", "transferFrom"): ("SPL Token `transfer_checked` by a delegate", "delegate", ""),
+    ("TestUSDC", "approve"): ("SPL Token `approve`", "owner", ""),
+    ("TestUSDC", "permit"): ("dropped", "n/a", "SD-13."),
+    ("ResolutionEngineStub", "initialize"): ("test stub", "n/a", "Test-only (CP07)."),
+    ("ResolutionEngineStub", "halt"): ("test stub", "n/a", ""),
+    ("ResolutionEngineStub", "materializeScheduledHalt"): ("test stub", "n/a", ""),
+    ("ResolutionEngineStub", "settle"): ("test stub", "n/a", ""),
+    ("ResolutionEngineStub", "settleInvalid"): ("test stub", "n/a", ""),
+    ("ResolutionEngineStub", "setMonitorRestricted"): ("test stub", "n/a", ""),
+    ("StubMarketFactory", "deployMarket"): ("test stub", "n/a", ""),
+}
+
+CTORS: dict[str, tuple[str, str]] = {
+    "BookRiskEngine": ("`eros-engine::create_market` + `init_market_accounts`", "Constructor checks (cap ≤ 5, `maxTraders` = 1024, dependencies) run in `create_market`."),
+    "RegistryBookRiskEngine": ("`eros-engine::create_market`", "Registry binding = the `registry_signer` PDA."),
+    "CollateralVault": ("`eros-engine::initialize_global`", "Creates `Global`, `CollateralVault` and its token account."),
+    "ReserveVault": ("part of `eros-engine::create_market`", "Reserve totals live in `Market`."),
+    "BackstopPool": ("part of `eros-engine::initialize_global`", ""),
+    "MarketFactory": ("`eros-engine::initialize_global`", "Code-store hashes → verifiable-build hash in the manifest (SD-04)."),
+    "EngineCodeStore": ("dropped", "128 KiB code-size workaround not needed (SD-04)."),
+    "NativeOutcomeVault": ("`eros-native::create_outcome_vault`", "Creates the YES/NO mints."),
+    "OutcomeToken": ("SPL `initialize_mint` (inside `create_outcome_vault`)", ""),
+    "ResolutionOracle": ("`eros-oracle::initialize`", "`monadChainSelector` → Solana cluster tag (SD-08)."),
+    "MarketRegistry": ("`eros-oracle::initialize`", ""),
+    "BondTreasury": ("`eros-oracle::initialize`", ""),
+    "KeeperRouter": ("none (stateless)", ""),
+    "UmaAdapter": ("`eros-venue::initialize`", ""),
+    "ErosSandboxOracle": ("`eros-venue::initialize`", "Owner → arbiter."),
+    "SpotMarketFactory": ("`eros-native::initialize`", ""),
+    "SpotResolutionAnchor": ("part of `eros-native::create_spot_market`", ""),
+    "ResolutionEngineStub": ("test stub", ""),
+    "StubMarketFactory": ("test stub", ""),
+    "TestUSDC": ("devnet script: create SPL mint + faucet PDA as mint authority", "CP14."),
+}
+
+# Views that compute rather than read a stored field: `view_*` instructions via simulateTransaction,
+# plus a TS port where the UI needs them offline (CP02/CP09). Keyed by (contract, function).
+COMPUTED_VIEWS: dict[tuple[str, str], str] = {
+    ("BookRiskEngine", k): v for k, v in {
+        "accountRiskView": "`view_account_risk(trader)`",
+        "marketRiskView": "`view_market_risk`",
+        "previewAccount": "`view_preview_account(trader)` + TS port",
+        "previewOrder": "`view_preview_order(...)` + TS port",
+        "previewRelease": "`view_preview_release(trader, atoms)` + TS port",
+        "leverageCaps": "`view_leverage_caps`",
+        "coverageSlacks": "`view_coverage_slacks`",
+        "currentStage": "`view_current_stage` (time-derived)",
+        "riskContext": "`view_risk_context`",
+        "activeProfile": "`view_active_profile` (time-derived)",
+        "graceState": "`view_grace_state(trader)`",
+        "claimableAtoms": "`view_claimable_atoms(owner)`",
+        "claimsStatus": "`view_claims_status`",
+        "conversionEligibility": "`view_conversion_eligibility`",
+        "getHaltSnapshot": "`view_halt_snapshot`",
+        "getSettlementStatus": "`view_settlement_status`",
+        "invalidWindow": "`view_invalid_window` (time-derived)",
+        "liquidationBlockBudget": "`view_liquidation_slot_budget` (SD-01)",
+        "warmupIndex": "`view_warmup_index`",
+        "freshness": "`view_freshness` (time-derived)",
+        "priceReady": "`view_price_ready`",
+        "accountingReady": "`view_accounting_ready`",
+        "bookDepth": "`view_book_depth` + client scan of the `Book` account",
+        "bestBidAsk": "client bitmap scan of the `Book` account (TS)",
+        "touch": "client scan of the `Book` account (TS)",
+        "indexTwap300": "`view_index_twap(end)` + TS port over `ObservationStore`",
+        "perpTwap60": "`view_perp_twap(end)` + TS port over `ObservationStore`",
+        "basisTwap900": "`view_basis_twap(end)` + TS port over `ObservationStore`",
+        "allTraderClaimsPaid": "`view_all_trader_claims_paid`",
+        "floorProgress": "`view_floor_progress`",
+        "work": "`Market.work` (account read)",
+    }.items()
+}
+COMPUTED_VIEWS.update({
+    ("ReserveVault", "maxRedeem"): "`view_max_redeem(owner)`",
+    ("NativeOutcomeVault", "redeemValue"): "SDK + `view_redeem_value`",
+    ("NativeOutcomeVault", "issuanceOpen"): "`view_issuance_open` (time-derived)",
+    ("MarketRegistry", "minVoidSecs"): "SDK (pure arithmetic over `Globals`)",
+    ("ResolutionOracle", "renderClaim"): "SDK claim renderer (vectors from `oracle/vectors/claim.json`)",
+    ("ResolutionOracle", "hashPanelResult"): "SDK ed25519 digest helper (SD-08)",
+    ("ResolutionOracle", "hashReviewedProposal"): "SDK ed25519 digest helper (SD-08)",
+    ("ResolutionOracle", "domainSeparator"): "SDK domain constant (program id + cluster tag, SD-08)",
+    ("ResolutionOracle", "eip712Domain"): "dropped (EIP-712, SD-08)",
+    ("ResolutionOracle", "supportsInterface"): "dropped (ERC-165 is EVM-only; forwarder CPIs `on_report`)",
+    ("ResolutionOracle", "getL1Job"): "`Resolution` + `MarketCore` account reads",
+    ("ResolutionOracle", "bondFor"): "SDK (pure over `Globals`)",
+    ("ResolutionOracle", "livenessFor"): "SDK (pure over `Globals`)",
+    ("ResolutionOracle", "watchdogOf"): "`TrustSet` account read",
+    ("UmaAdapter", "statusOf"): "`Assertion` account read",
+    ("ErosSandboxOracle", "requestId"): "SDK (pure)",
+    ("ErosSandboxOracle", "getPrice"): "`Assertion` account read",
+    ("ErosSandboxOracle", "hasPrice"): "`Assertion` account read",
+    ("OutcomeToken", "DOMAIN_SEPARATOR"): "dropped (EIP-2612, SD-13)",
+    ("OutcomeToken", "nonces"): "dropped (EIP-2612, SD-13)",
+    ("TestUSDC", "DOMAIN_SEPARATOR"): "dropped (EIP-2612, SD-13)",
+    ("TestUSDC", "nonces"): "dropped (EIP-2612, SD-13)",
+})
+
+# Account-keyed reads with arguments (everything else with arguments must be listed here).
+KEYED_READS: dict[tuple[str, str], str] = {
+    ("BookRiskEngine", "account"): "`TraderTable` row via `TraderIndex(market, owner)`",
+    ("BookRiskEngine", "frozen"): "`TraderTable` row (frozen value)",
+    ("BookRiskEngine", "keeperQ"): "`TraderTable` row / `VaultAccount(keeper)`",
+    ("BookRiskEngine", "rawClaimQ"): "`TraderTable` row",
+    ("BookRiskEngine", "traderAtoms"): "`TraderTable` row",
+    ("BookRiskEngine", "traderClaimed"): "`TraderTable` row",
+    ("BookRiskEngine", "registered"): "existence of `TraderIndex(market, owner)`",
+    ("BookRiskEngine", "participantId"): "`TraderIndex(market, owner).id`",
+    ("BookRiskEngine", "traderIdOf"): "`TraderIndex(market, owner).id`",
+    ("BookRiskEngine", "participants"): "`TraderTable.rows[i].owner`",
+    ("BookRiskEngine", "traderIdAt"): "`TraderTable.rows[i]`",
+    ("BookRiskEngine", "reservation"): "`TraderTable` row (reservation)",
+    ("BookRiskEngine", "getLevel"): "`Book.levels[tick][side]`",
+    ("BookRiskEngine", "getOrder"): "`Book.orders[slot]` (generation checked)",
+    ("BookRiskEngine", "ringCount"): "`ObservationStore` ring header",
+    ("BookRiskEngine", "sourceState"): "`ObservationStore` source state",
+    ("BookRiskEngine", "epoch"): "`Market.epoch`",
+    ("BookRiskEngine", "observationDigest"): "SDK ed25519 observation digest (SD-08); no on-chain view",
+    ("MarketFactory", "engineOf"): "existence of `Market` PDA `[\"market\", id]`",
+    ("ReserveVault", "holders"): "enumerate `ReserveShare(market, *)` accounts (getProgramAccounts / indexer)",
+    ("BondTreasury", "balanceOf"): "`Treasury` ledger balance (assertion / reward pool)",
+    ("MarketRegistry", "globalsAt"): "`Globals(version)` PDA",
+    ("MarketRegistry", "providerAllowed"): "existence of `Provider(sha256(host))` PDA",
+    ("ResolutionOracle", "trustSet"): "`TrustSet(id)` PDA",
+    ("ResolutionOracle", "isMemberRevoked"): "`TrustSet(id)` revocation bitmap",
+    ("StubMarketFactory", "engineOf"): "test stub",
+}
+
+
+# --------------------------------------------------------------------------- ABI loading
+
+def load_abis():
+    """Return {contract: {"project", "path", "items": [...]}} for deployable src/ contracts."""
+    contracts: dict[str, dict] = {}
+    missing = [p for p in PROJECTS if not glob.glob(str(ROOT / p / "out" / "*" / "*.json"))]
+    if missing:
+        raise SystemExit(f"no forge artifacts in {missing}; run `forge build` there first")
+    for project in PROJECTS:
+        for f in sorted(glob.glob(str(ROOT / project / "out" / "*" / "*.json"))):
+            data = json.loads(Path(f).read_text())
+            target = (data.get("metadata") or {}).get("settings", {}).get("compilationTarget", {})
+            if not target:
+                continue
+            path, name = next(iter(target.items()))
+            if not path.startswith("src/"):
+                continue
+            if len((data.get("bytecode") or {}).get("object", "0x")) <= 2:
+                continue  # abstract contracts and interfaces: covered through their deployable child
+            abi = data.get("abi") or []
+            if not abi:
+                continue
+            contracts[name] = {"project": project, "path": f"{project}/{path}", "abi": abi}
+    return contracts
+
+
+def _sig(item):
+    return ",".join(i["type"] for i in item.get("inputs", []))
+
+
+def items_of(contract: dict):
+    """Unique (kind, name, item) triples; functions/events/errors deduplicated by name."""
+    seen = set()
+    out = []
+    for item in contract["abi"]:
+        kind = {"function": "fn", "event": "event", "error": "error", "constructor": "ctor"}.get(item["type"])
+        if kind is None:
+            continue
+        name = item.get("name", "constructor")
+        if (kind, name) in seen:
+            continue
+        seen.add((kind, name))
+        out.append((kind, name, item))
+    return out
+
+
+# --------------------------------------------------------------------------- classification
+
+def snake(name: str) -> str:
+    s = re.sub(r"(?<=[a-z0-9])([A-Z])", r"_\1", name)
+    return s.lower()
+
+
+def classify(contract: str, project: str, kind: str, name: str, item: dict) -> tuple[str, str, str]:
+    """Return (target, signer, notes). Raises for an unmapped state-changing function."""
+    key_contract = ENGINE_ALIAS.get(contract, contract)
+    program, read_default, keyed_default = CONTRACTS.get(contract, (LIBRARY_PROGRAM[project], "n/a", "n/a"))
+
+    if kind == "ctor":
+        if contract not in CTORS:
+            raise KeyError(f"constructor of {contract} has no CTORS rule")
+        target, notes = CTORS[contract]
+        return target, "deployer / governance", notes
+
+    if kind == "fn":
+        mut = item["stateMutability"]
+        if mut in ("nonpayable", "payable"):
+            rule = MUTATING.get((key_contract, name)) or MUTATING.get((contract, name))
+            if rule is None:
+                raise KeyError(f"state-changing {contract}.{name} has no MUTATING rule")
+            return rule
+        if (key_contract, name) in COMPUTED_VIEWS or (contract, name) in COMPUTED_VIEWS:
+            return COMPUTED_VIEWS.get((key_contract, name)) or COMPUTED_VIEWS[(contract, name)], "read", ""
+        if name.isupper() or re.fullmatch(r"[A-Z][A-Z0-9_]*", name):
+            return f"IDL constant `{name}`", "read", ""
+        if mut == "pure":
+            return "SDK function (shared vectors); internal where used on-chain", "read", ""
+        if (key_contract, name) in KEYED_READS:
+            return f"account read: {KEYED_READS[(key_contract, name)]}", "read", ""
+        if item.get("inputs"):
+            first = item["inputs"][0]["type"]
+            if first == "address":
+                return f"account read: {keyed_default}", "read", ""
+            if first == "bytes32" and program in ("eros-oracle", "eros-venue", "eros-native"):
+                return f"account read: {keyed_default}", "read", ""
+            if program.startswith("SPL") or program == "SDK":
+                return f"{program}", "read", ""
+            raise KeyError(f"view {contract}.{name}({_sig(item)}) has arguments but no KEYED_READS/COMPUTED_VIEWS rule")
+        if program.startswith("SPL"):
+            return f"{program} (standard read)", "read", ""
+        return f"account read: {read_default}.{snake(name)}", "read", ""
+
+    if kind == "event":
+        if program.startswith("SPL"):
+            return "SPL Token program logs (no custom event)", "", ""
+        if program == "test stub":
+            return "test stub", "", ""
+        return f"`{program}` event `{name}` (`emit_cpi!`)", "", ""
+
+    # errors
+    if program.startswith("SPL"):
+        return "SPL Token program error", "", ""
+    if program == "test stub":
+        return "test stub", "", ""
+    if program == "SDK":
+        return "SDK error", "", ""
+    return f"`{program.split(' ')[0]}` error `{name}`", "", ""
+
+
+# --------------------------------------------------------------------------- rendering
+
+def render() -> str:
+    contracts = load_abis()
+    lines = [OVERVIEW.read_text().rstrip(), "", "## Part 2: per-contract tables (generated)", "",
+             "Generated by `solana/scripts/gen_mapping.py` from the forge artifacts. Item ids are "
+             "`<kind> <Contract>.<name>`; `check_mapping.py` matches on them.", ""]
+    total = 0
+    for name in sorted(contracts, key=lambda n: (contracts[n]["project"], n)):
+        c = contracts[name]
+        rows = items_of(c)
+        if not rows:
+            continue
+        program = CONTRACTS.get(name, (LIBRARY_PROGRAM[c["project"]],))[0]
+        lines += [f"### {name}", "", f"Source: `{c['path']}` → **{program}**", "",
+                  "| EVM item | Solana target | Signer / authority | Notes |", "|---|---|---|---|"]
+        for kind, item_name, item in rows:
+            target, signer, notes = classify(name, c["project"], kind, item_name, item)
+            label = f"{item_name}({_sig(item)})" if kind in ("fn", "ctor", "event") else item_name
+            lines.append(f"| `{kind} {name}.{item_name}` {label if kind != 'error' else ''} | {target} | {signer} | {notes} |"
+                         .replace("  |", " |"))
+            total += 1
+        lines.append("")
+    lines.append(f"_{total} EVM items mapped._")
+    return "\n".join(lines) + "\n"
+
+
+def main(argv: list[str]) -> int:
+    text = render()
+    if "--stdout" in argv:
+        sys.stdout.write(text)
+    else:
+        TARGET.write_text(text)
+        print(f"wrote {TARGET.relative_to(ROOT)}")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main(sys.argv[1:]))
