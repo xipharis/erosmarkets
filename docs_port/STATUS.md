@@ -11,7 +11,7 @@ Status values: `not_started` · `in_progress` · `blocked` (say on what) · `unv
 | CP00 | Ground rules & toolchain | — | done | see turn log | Every exit criterion passed locally. CI is unverified until `port/solana` is pushed. Pre-existing R3 environment failures recorded. |
 | CP01 | Inventory & EVM→Solana mapping | CP00 | done | see turn log | 1,145 EVM items mapped; 18 spec deltas (SD-04, SD-05, SD-11 await owner approval); capacity estimates |
 | CP02 | Math kernel crate | CP01 | done | see turn log | Kernel bit-exact vs Python reference and Solidity; SBF build; CU measured; WASM preview package passes the same vectors |
-| CP03 | Order book crate | CP02 | not_started | | |
+| CP03 | Order book crate | CP02 | done | see turn log | Rust book replays a 900-action Solidity session identically (1,607 lines); invariants and workflows pass; SBF build clean |
 | CP04 | Risk & clearing crate | CP03 | not_started | | |
 | CP05 | Engine program | CP04 | not_started | | |
 | CP06 | Engine tests & parity | CP05 | not_started | | |
@@ -210,6 +210,37 @@ Status values: `not_started` · `in_progress` · `blocked` (say on what) · `unv
   - `python3 solana/scripts/check_deltas.py` → 0 (21 deltas; awaiting approval: SD-04 only)
 - **Standing suite:** EVM, reference and frontend unchanged since part 1 (no file under `contracts/src`, `oracle/`, `reference/` or `frontend/` touched), so those results stand. R12 skipped (frontend and its inputs unchanged).
 - **Next:** CP03 (order book crate).
+
+### 2026-11-29 agent: CP03 (complete)
+- **Did:**
+  - Ported `contracts/src/Book.sol` to `solana/crates/eros-book` (`no_std`):
+    - `#[repr(C)]` `Pod` layout ready for zero-copy accounts: `BookHeader` with two 16 × u64 bitmaps, `[[Level; 2]; 1000]`, and a fixed-capacity `Order` slab with free list and generations (id = gen << 24 | slot);
+    - LIMIT / IOC / POST_ONLY, reduce-only, the five cancel reasons, `max_fills`-bounded matching, batch, cancel-all epochs, forced (liquidation) IOC;
+    - expiry by slot (SD-01); `BookFull` for a full slab (SD-05); MIP-8 sentinel bits and `Level.used` dropped.
+  - The risk seam is the `BookRiskHooks` trait with the same call order as `IBookRiskHooks`; `permit` is mutated in place, as Solidity's memory struct is.
+  - Wrote `solana/scripts/sample_solidity_book.py`. It generates a test-only harness `contracts/test/port/BookSample.t.sol` that replays a 900-action scripted session on the unchanged `BookHarness`, decodes every event from `vm.getRecordedLogs`, and records returns, reverts and the final book state.
+  - The scripted risk double in `tests/support` is a line-for-line port of `BookHarness`'s hooks.
+  - CI checks the book sample stays current (R6b).
+- **Tests (command → exit code):**
+  - `cargo test -p eros-book` → 0, 8 tests:
+    - **differential replay: identical to Solidity on all 1,607 lines** (254 placements, 200 fills, 103 cancels across self-trade, failed-check, expired and user reasons, 54 rejections, 174 reverts of 4 kinds, final levels, slots, free list and positions), with structural invariants checked after every successful action;
+    - price-then-time sweep;
+    - adversarial touch bounded by `max_fills` and never resting crossed;
+    - retired generation never reissued (SD-05);
+    - `BookFull` typed and state kept (SD-05);
+    - expiry inclusive of the expiry slot (SD-01);
+    - reduce-only maker clipped (CLIPPED, the reason the session didn't produce);
+    - proptest, 256 cases, seed `0x4552_4f53`: invariants and no crossed book after every random step.
+  - `cargo-build-sbf` for `eros-book` → 0, with 0 frame-overflow lines
+  - `cargo fmt --check` → 0; `cargo clippy --workspace --all-targets -D warnings` → 0
+  - `python3 solana/scripts/sample_solidity_book.py --check` → 0; `sample_solidity_kernel.py --check` → 0
+  - `check_mapping` → 0; `check_deltas` → 0 (6 of 43 named tests now exist)
+- **Standing suite:**
+  - R1 fast fuzz → 0 (931/931; the +1 is the new book harness test).
+  - Skipped because their inputs are unchanged: R2 (`oracle/`), R3 (`reference/`), R4 and R12 (`frontend/`).
+- **Real vs mock:** the book is real. Risk is the scripted double, identical to the Solidity harness's scripted hooks; real risk joins in CP04.
+- **Capacity:** measured layout sizes are recorded in `CAPACITY.md` §1: the book's fixed part is 48,272 B; 16,384 orders ≈ 10.37 SOL rent.
+- **Next:** CP04 (risk and clearing crate).
 
 Add newest entries at the bottom. Copy this template:
 

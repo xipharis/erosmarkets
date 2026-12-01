@@ -6,6 +6,12 @@ Rent-exemption formula: `(bytes + 128) × 6,960 lamports`, i.e. 3,480 lamports/b
 
 ## 1. Per-market accounts (`eros-engine`)
 
+**Measured in CP03** (compile-time asserts in `eros-book/src/types.rs`): `Order` 88 B, `Level` 24 B (the u96 size is stored as two u64 words, and there's no `used` flag), `BookHeader` incl. both 16-word bitmaps 272 B, levels 48,000 B. So the book's fixed part is **48,272 B**, not the 64,320 B estimated below.
+- Book at 1,024 orders: **138,384 B ≈ 0.964 SOL** rent.
+- Book at 16,384 orders (the approved maximum): **1,490,064 B ≈ 10.37 SOL**.
+
+The rows below are the CP01 estimates, kept for reference.
+
 | Account | Layout (from the EVM structs) | Size | Rent |
 |---|---|---|---|
 | `Book` header + bitmaps + levels | header 64 B; bitmaps 2 sides × 4 × 32 B = 256 B; levels 1000 × 2 × 32 B = 64,000 B (`Level`: head u32, tail u32, size u128 for EVM u96, used; padded 25→32) | 64,320 B | fixed part of the book |

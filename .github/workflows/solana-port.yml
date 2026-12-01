@@ -54,8 +54,10 @@ jobs:
           python3 solana/scripts/check_mapping.py
           python3 -m unittest solana/scripts/test_check_mapping.py
           python3 solana/scripts/check_deltas.py
-      - name: R6b Solidity kernel sample still matches the committed comparison data (CP02)
-        run: python3 solana/scripts/sample_solidity_kernel.py --check
+      - name: R6b Solidity samples still match the committed comparison data (kernel CP02, book CP03)
+        run: |
+          python3 solana/scripts/sample_solidity_kernel.py --check
+          python3 solana/scripts/sample_solidity_book.py --check
 
   reference:
     name: R3 Python reference (math suites)
