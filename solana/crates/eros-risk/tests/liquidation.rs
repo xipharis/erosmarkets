@@ -125,7 +125,7 @@ fn a_below_maintenance_long_is_closed_into_the_book_and_pays_the_keeper() {
         .any(|x| matches!(x, Event::AccountTakenOver { .. })));
     let (s0, s1) = s.run(|e| e.coverage_slacks()).unwrap();
     assert!(s0 >= i(0) && s1 >= i(0));
-    s.custody().check();
+    s.custody_check();
 }
 
 #[test]
@@ -208,7 +208,7 @@ fn nonpositive_fresh_equity_is_taken_over_by_the_reserve() {
     // A healthy account is not eligible: no cancel, no reward.
     let r = s.liquidate(&addr(KEEPER), 3, 10, 8, 0).unwrap();
     assert_eq!((r.mode, r.result), (Mode::None, LiqResult::NotEligible));
-    s.custody().check();
+    s.custody_check();
 }
 
 #[test]
@@ -259,5 +259,33 @@ fn the_floor_sweep_reconciles_once_and_a_halt_abandons_it() {
     assert_eq!(
         s2.run(|e| e.floor_sweep(1)).unwrap(),
         FLOOR_ABANDONED_BY_HALT
+    );
+}
+
+/// `accountRiskView(trader)` for an id that was never registered is the zero view, as on EVM
+/// (`_acctAccount` and `_grace[trader]` read as zero), not an error.
+#[test]
+fn the_risk_view_of_an_unknown_trader_is_the_zero_view() {
+    let mut s = boot(
+        1_000_000,
+        eros_math::pricing::PricingProfile::FastTestnet,
+        1,
+        10_000,
+        &[100],
+    );
+    s.feed(1_000_000, 1_000_060, Q / 2, Q / 2);
+    for id in [0u32, 2, 999] {
+        let v = s.run(|e| e.account_risk_view(id)).unwrap();
+        assert_eq!(v.trader, id);
+        assert_eq!((v.cash_q, v.position_lots), (i(0), i(0)));
+        assert_eq!((v.e0_q, v.e1_q), (i(0), i(0)));
+        assert!(!v.grace_active);
+        assert_eq!(v.grace_ends_at, 0);
+        assert_eq!(v.orders, Default::default());
+    }
+    // The registered trader's view is unaffected.
+    assert_eq!(
+        s.run(|e| e.account_risk_view(1)).unwrap().cash_q,
+        i(100 * 1_000_000 * Q as i128)
     );
 }

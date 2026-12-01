@@ -219,10 +219,10 @@ fn expired_calibration_forces_one_x_and_the_release_decision_follows_the_context
     s.run(|e| e.stage_risk_params(&addr(GOV), &p)).unwrap();
     s.run(|e| e.risk_epoch_opened()).unwrap();
     assert!(s
-        .run(|e| Ok(e.effective_params(T0 + 99).p.calibrated == 1))
+        .run(|e| Ok(e.effective_params(T0 + 99).calibrated()))
         .unwrap());
     assert!(s
-        .run(|e| Ok(e.effective_params(T0 + 100).p.calibrated == 0))
+        .run(|e| Ok(!e.effective_params(T0 + 100).calibrated()))
         .unwrap());
 
     let none = OrderSums::default();
@@ -252,4 +252,33 @@ fn expired_calibration_forces_one_x_and_the_release_decision_follows_the_context
     // At T the market is halted.
     s.host.now = s.m.acct.scheduled_t;
     assert_eq!(decide(&mut s, short), (false, RejectCode::Halted));
+}
+
+/// A profile's hash covers what the profile says, not storage left past its bins: two
+/// profiles that differ only in unused envelope bins are the same profile and hash alike; a
+/// change inside a live bin changes the hash.
+#[test]
+fn the_profile_hash_ignores_bins_past_each_envelope() {
+    let s = market();
+    let p = profile(5, true);
+    let mut junk = p;
+    junk.realized.h_secs[31] = 7;
+    junk.realized.sigma_wad[20] = U256s::of(u(1));
+    junk.template_env.h_secs[30] = 9;
+    junk.template_env.sigma_wad[31] = U256s::of(u(3));
+    assert!(p.realized.h_len < 20 && p.template_env.h_len < 30);
+    let mut live = p;
+    live.realized.sigma_wad[0] = U256s::of(p.realized.sigma_wad[0].get() + u(1));
+    let mut s = s;
+    let (hp, hj, hl) = s
+        .run(|e| {
+            Ok((
+                e.profile_hash_of(&p),
+                e.profile_hash_of(&junk),
+                e.profile_hash_of(&live),
+            ))
+        })
+        .unwrap();
+    assert_eq!(hp, hj, "unused bins are not part of the profile");
+    assert_ne!(hp, hl, "a live bin is");
 }

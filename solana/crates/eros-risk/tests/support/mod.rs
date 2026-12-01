@@ -10,7 +10,7 @@
 
 use eros_math::pricing::PricingProfile;
 use eros_math::{I256, U256};
-use eros_risk::collateral::{self, MarketCustodyS, UserFundsS, VaultS};
+use eros_risk::collateral::{self, UserFundsS, VaultS};
 use eros_risk::host::Host;
 use eros_risk::pod::{Addr, U256s};
 use eros_risk::pricing::Observation;
@@ -39,21 +39,24 @@ pub fn addr(n: u64) -> Addr {
 /// Custody effects the engine asked the vault for, in order.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Effect {
-    Release(Addr, U256),
-    Escrow(Addr, U256),
-    Reclassify(Addr, U256, U256),
-    AssignKeeper(Addr, U256),
-    Claim(Addr, U256),
+    CreditFree(Addr, U256),
+    DebitFree(Addr, U256),
+    FeeEscrow(Addr, U256),
+    TotalFeeEscrow(U256),
+    PayFees(Addr, U256),
+    Send(Addr, U256),
 }
 
+/// The global half of the CollateralVault: recognized atoms, users' free balances and fee
+/// escrows, and the tokens it holds. Created on first use; until then the host only records.
 #[derive(Clone, Default)]
 pub struct Custody {
     pub vault: VaultS,
-    pub market: MarketCustodyS,
     pub users: BTreeMap<Addr, UserFundsS>,
-    pub claims: BTreeMap<Addr, U256s>,
     /// Tokens held by the vault (the SPL token account on-chain).
     pub token_balance: U256,
+    /// Tokens sent out by claims, per owner.
+    pub sent: BTreeMap<Addr, U256>,
 }
 
 impl Custody {
@@ -62,31 +65,6 @@ impl Custody {
             owner: *a,
             ..UserFundsS::default()
         })
-    }
-
-    /// The vault's custody identity in Q, and token balance >= recognized atoms.
-    pub fn check(&self) {
-        let q = u(Q);
-        let free: U256 = self.users.values().map(|x| x.free_atoms.get()).sum();
-        let esc: U256 = self.users.values().map(|x| x.fee_escrow_q.get()).sum();
-        let claims: U256 = self.claims.values().map(|x| x.get()).sum();
-        let m = &self.market;
-        assert_eq!(
-            esc + m.keeper_pool_q.get(),
-            self.vault.total_fee_escrow_q.get(),
-            "fee escrow total"
-        );
-        assert_eq!(
-            self.vault.recognized_atoms.get() * q,
-            free * q + m.market_atoms.get() * q - m.market_debit_q.get()
-                + self.vault.total_fee_escrow_q.get()
-                + claims * q,
-            "custody identity"
-        );
-        assert!(
-            self.token_balance >= self.vault.recognized_atoms.get(),
-            "INV-03 custody"
-        );
     }
 }
 
@@ -97,15 +75,15 @@ pub struct MockHost {
     pub events: Vec<Event>,
     pub effects: Vec<Effect>,
     pub keeper_q: BTreeMap<Addr, U256>,
-    /// Vault-side keeper fee escrows when custody is off (whole atoms are paid out).
-    pub keeper_escrow_q: BTreeMap<Addr, U256>,
     pub custody: Option<Custody>,
 }
 
 impl MockHost {
-    fn vault_events(&mut self) -> (Option<&mut Custody>, impl FnMut(Event) + '_) {
-        let events = &mut self.events;
-        (self.custody.as_mut(), move |e| events.push(e))
+    fn with<T: Default>(&mut self, f: impl FnOnce(&mut Custody, &mut Vec<Event>) -> R<T>) -> R<T> {
+        match self.custody.as_mut() {
+            Some(c) => f(c, &mut self.events),
+            None => Ok(T::default()),
+        }
     }
 }
 
@@ -128,81 +106,47 @@ impl Host for MockHost {
         }
         h.finalize().into()
     }
-    fn vault_release(&mut self, owner: &Addr, atoms: U256) -> R<()> {
-        self.effects.push(Effect::Release(*owner, atoms));
-        let (c, mut ev) = self.vault_events();
-        if let Some(c) = c {
+    fn vault_credit_free(&mut self, owner: &Addr, atoms: U256) -> R<()> {
+        self.effects.push(Effect::CreditFree(*owner, atoms));
+        self.with(|c, _| collateral::credit_free(c.user(owner), atoms))
+    }
+    fn vault_debit_free(&mut self, owner: &Addr, atoms: U256) -> R<()> {
+        self.effects.push(Effect::DebitFree(*owner, atoms));
+        self.with(|c, _| collateral::debit_free(c.user(owner), atoms))
+    }
+    fn vault_fee_escrow_add(&mut self, owner: &Addr, q: U256) -> R<()> {
+        self.effects.push(Effect::FeeEscrow(*owner, q));
+        self.with(|c, _| collateral::fee_escrow_add(c.user(owner), q))
+    }
+    fn vault_total_fee_escrow_add(&mut self, q: U256) -> R<()> {
+        self.effects.push(Effect::TotalFeeEscrow(q));
+        self.with(|c, _| collateral::total_fee_escrow_add(&mut c.vault, q))
+    }
+    fn vault_pay_fees(&mut self, owner: &Addr) -> R<U256> {
+        let atoms = self.with(|c, ev| {
+            let mut v = c.vault;
             let mut usr = *c.user(owner);
-            collateral::release(&MARKET, &mut c.market, &mut usr, atoms, &mut ev)?;
+            let atoms = collateral::pay_fees(&mut v, &mut usr, &mut |e| ev.push(e))?;
+            c.vault = v;
             c.users.insert(*owner, usr);
-        }
-        Ok(())
-    }
-    fn vault_escrow(&mut self, owner: &Addr, atoms: U256) -> R<()> {
-        self.effects.push(Effect::Escrow(*owner, atoms));
-        let (c, mut ev) = self.vault_events();
-        if let Some(c) = c {
-            let mut cl = c.claims.get(owner).copied().unwrap_or_default();
-            collateral::escrow(&MARKET, &mut c.market, owner, &mut cl, atoms, &mut ev)?;
-            c.claims.insert(*owner, cl);
-        }
-        Ok(())
-    }
-    fn vault_take_claim(&mut self, owner: &Addr) -> R<U256> {
-        let c = self.custody.as_mut().ok_or(RiskError::BadUnits)?;
-        let mut cl = c.claims.get(owner).copied().unwrap_or_default();
-        let atoms = collateral::take_claim(&mut c.vault, &mut cl)?;
-        c.claims.insert(*owner, cl);
-        self.effects.push(Effect::Claim(*owner, atoms));
+            Ok(atoms)
+        })?;
+        self.effects.push(Effect::PayFees(*owner, atoms));
         Ok(atoms)
     }
-    fn vault_pay_claim(&mut self, owner: &Addr, atoms: U256) -> R<()> {
-        if let Some(c) = self.custody.as_mut() {
-            c.token_balance -= atoms;
-        }
-        collateral::paid(&MARKET, owner, atoms, &mut |e| self.events.push(e));
-        Ok(())
+    fn vault_unrecognize(&mut self, atoms: U256) -> R<()> {
+        self.with(|c, _| collateral::unrecognize(&mut c.vault, atoms))
     }
-    fn vault_reclassify_fees(&mut self, treasury: &Addr, p: U256, k: U256) -> R<()> {
-        self.effects.push(Effect::Reclassify(*treasury, p, k));
-        let (c, mut ev) = self.vault_events();
-        if let Some(c) = c {
-            let mut b = *c.user(treasury);
-            collateral::reclassify_fees(
-                &mut c.vault,
-                &MARKET,
-                &mut c.market,
-                &mut b,
-                p,
-                k,
-                &mut ev,
-            )?;
-            c.users.insert(*treasury, b);
-        }
-        Ok(())
-    }
-    fn vault_assign_keeper_fee(&mut self, keeper: &Addr, q: U256) -> R<U256> {
-        self.effects.push(Effect::AssignKeeper(*keeper, q));
-        if self.custody.is_some() {
-            let (c, mut ev) = self.vault_events();
-            let c = c.expect("custody");
-            let mut k = *c.user(keeper);
-            let atoms = collateral::assign_keeper_fee(
-                &mut c.vault,
-                &MARKET,
-                &mut c.market,
-                &mut k,
-                q,
-                &mut ev,
-            )?;
-            c.users.insert(*keeper, k);
-            return Ok(atoms);
-        }
-        let e = self.keeper_escrow_q.entry(*keeper).or_default();
-        *e += q;
-        let atoms = *e / u(Q);
-        *e -= atoms * u(Q);
-        Ok(atoms)
+    fn vault_send(&mut self, owner: &Addr, atoms: U256) -> R<()> {
+        self.effects.push(Effect::Send(*owner, atoms));
+        self.with(|c, _| {
+            c.token_balance = c
+                .token_balance
+                .checked_sub(atoms)
+                .ok_or(RiskError::TransferFailed)?;
+            *c.sent.entry(*owner).or_default() += atoms;
+            Ok(())
+        })
     }
     fn keeper_q(&self, keeper: &Addr) -> U256 {
         self.keeper_q.get(keeper).copied().unwrap_or_default()
@@ -335,17 +279,63 @@ impl Sim {
         self.host.custody.get_or_insert_with(Custody::default)
     }
 
-    /// Mint tokens to `owner`, deposit them and move them into this market's allocation (the
-    /// vault half of `allocate`; the engine half is the caller's).
-    pub fn deposit_and_allocate(&mut self, owner: &Addr, atoms: u128) {
+    /// Mint tokens to `owner` and deposit them into the vault (no events).
+    pub fn deposit(&mut self, owner: &Addr, atoms: u128) {
         let c = self.custody();
         c.token_balance += u(atoms);
         let mut usr = *c.user(owner);
         let mut v = c.vault;
         collateral::deposit(&mut v, &mut usr, u(atoms), &mut |_| {}).unwrap();
-        collateral::allocate(&mut usr, &mut c.market, u(atoms)).unwrap();
         c.vault = v;
         c.users.insert(*owner, usr);
+    }
+
+    /// Deposit, then move the atoms into this market's allocation without the engine callback
+    /// (for tests that drive the callback themselves).
+    pub fn deposit_and_allocate(&mut self, owner: &Addr, atoms: u128) {
+        self.deposit(owner, atoms);
+        let c = self.host.custody.as_mut().unwrap();
+        collateral::debit_free(c.user(owner), u(atoms)).unwrap();
+        let m = &mut self.m.custody.market_atoms;
+        m.set(m.get() + u(atoms));
+    }
+
+    /// The vault's custody identity in Q, across the global ledger, this market's allocation
+    /// and its claim entitlements; and token balance >= recognized atoms (INV-03).
+    pub fn custody_check(&mut self) {
+        let q = u(Q);
+        let n = self.m.acct.participant_count as usize;
+        let mut claims: U256 = self.rows[..n]
+            .iter()
+            .map(|r| r.settle.claim_atoms.get())
+            .sum();
+        claims += self
+            .rv
+            .holders
+            .iter()
+            .map(|h| h.claim_atoms.get())
+            .sum::<U256>();
+        claims += self.m.settle.treasury_claim_atoms.get();
+        let m = self.m.custody;
+        let c = self.custody();
+        let free: U256 = c.users.values().map(|x| x.free_atoms.get()).sum();
+        let esc: U256 = c.users.values().map(|x| x.fee_escrow_q.get()).sum();
+        assert_eq!(
+            esc + m.keeper_pool_q.get(),
+            c.vault.total_fee_escrow_q.get(),
+            "fee escrow total"
+        );
+        assert_eq!(
+            c.vault.recognized_atoms.get() * q,
+            free * q + m.market_atoms.get() * q - m.market_debit_q.get()
+                + c.vault.total_fee_escrow_q.get()
+                + claims * q,
+            "custody identity"
+        );
+        assert!(
+            c.token_balance >= c.vault.recognized_atoms.get(),
+            "INV-03 custody"
+        );
     }
 }
 
@@ -457,6 +447,7 @@ pub fn boot_t(
         e.init_storage(&addr(TREASURY), l.scheduled_t, false, false)?;
         e.m.cfg.premium_load_wad.set(u(Q));
         e.m.cfg.max_halvings = 64;
+        e.m.cfg.market_key = MARKET;
         e.init_market(&l, &profile(1, false))
     })
     .unwrap();
@@ -520,7 +511,7 @@ impl Sim {
             self.host.slot += 1;
             let seq = self.m.price.source_last_sequence + 1;
             let o = index_obs(seq, t, index);
-            self.run(|e| e.submit_observation(&o, &addr(SIGNER), [0; 32]))
+            self.run(|e| e.submit_observation(&o, &addr(SIGNER), e.observation_digest(&o)))
                 .unwrap();
             self.run(|e| e.record_perp(t, u(perp - CENT), u(perp + CENT), u(500), u(500)))
                 .unwrap();

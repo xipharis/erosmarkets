@@ -26,10 +26,13 @@ const NEW_LISTING_GRACE: u64 = 3600;
 const MAX_TRADERS_V1: u32 = 1024;
 const MAX_ORDER_LOTS: u64 = (1 << 48) - 1;
 
-/// A `RiskParams` value with its envelopes' sigma arrays unpacked (the kernel takes `&[U256]`).
+/// A stored `RiskParams` with its envelopes' sigma arrays unpacked (the kernel takes `&[U256]`)
+/// and its effective `calibrated` flag. It borrows the stored value: `ParamsS` is ~2.9 KB and a
+/// copy would not fit an SBF stack frame.
 #[derive(Clone, Copy)]
-pub struct ParamsView {
-    pub p: ParamsS,
+pub struct ParamsView<'a> {
+    pub p: &'a ParamsS,
+    calibrated: bool,
     realized_sigma: [U256; MAX_ENVELOPE_BINS],
     template_sigma: [U256; MAX_ENVELOPE_BINS],
 }
@@ -66,18 +69,24 @@ fn envelope<'a>(e: &'a EnvelopeS, sigma: &'a [U256; MAX_ENVELOPE_BINS]) -> Envel
     }
 }
 
-impl ParamsView {
-    pub fn of(p: &ParamsS) -> Self {
+impl<'a> ParamsView<'a> {
+    pub fn of(p: &'a ParamsS) -> Self {
         Self {
-            p: *p,
+            p,
+            calibrated: on(p.calibrated),
             realized_sigma: unpack(&p.realized),
             template_sigma: unpack(&p.template_env),
         }
     }
 
+    /// The effective `calibrated` flag (forced off when an envelope is not live).
+    pub fn calibrated(&self) -> bool {
+        self.calibrated
+    }
+
     /// The kernel's `RiskParams`.
     pub fn get(&self) -> RiskParams<'_> {
-        let p = &self.p;
+        let p = self.p;
         RiskParams {
             h0_secs: p.h0_secs.get(),
             absorption_claims_per_min: p.absorption_claims_per_min.get(),
@@ -89,7 +98,7 @@ impl ParamsView {
             s_wad: p.s_wad.get(),
             lambda_wad_per_claim: p.lambda_wad_per_claim.get(),
             template: template_of(p.template),
-            calibrated: on(p.calibrated),
+            calibrated: self.calibrated,
             deployment_cap_x: p.deployment_cap_x.get(),
             realized: envelope(&p.realized, &self.realized_sigma),
             template_env: envelope(&p.template_env, &self.template_sigma),
@@ -103,6 +112,29 @@ impl ParamsView {
     fn template_env(&self) -> Envelope<'_> {
         envelope(&self.p.template_env, &self.template_sigma)
     }
+}
+
+#[inline(never)]
+fn side_margin_out_of_line(
+    abs_lots: U256,
+    is_long: bool,
+    q_wad: U256,
+    secs_to_t: U256,
+    now_ts: U256,
+    p: &RiskParams<'_>,
+) -> R<margin::Margin> {
+    Ok(margin::side_margin(
+        abs_lots, is_long, q_wad, secs_to_t, now_ts, p,
+    )?)
+}
+
+/// Domain of the listing hash (SD-21).
+pub const LISTING_DOMAIN: &[u8] = b"eros.risk.listing.v1";
+
+/// The parts `init_market` hashes into the listing hash; the factory and off-chain tools hash
+/// the same parts.
+pub fn listing_parts(l: &ListingS) -> [&[u8]; 2] {
+    [LISTING_DOMAIN, bytes_of(l)]
 }
 
 /// `validateListing` (pure).
@@ -204,8 +236,51 @@ fn check_bins(p: &ParamsS) -> R<()> {
 
 impl<H: Host> Engine<'_, H> {
     /// `profileHashOf` over the stored layout (an identifier, compared for equality only).
+    ///
+    /// Canonical: the scalars, then each envelope's window and lengths and only its live bins
+    /// (`h_secs[..h_len]`, `sigma_wad[..sigma_len]`), then template and calibration. Storage past
+    /// the bins is not part of the profile (EVM `abi.encode` sees only the array elements).
     pub fn profile_hash_of(&self, p: &ParamsS) -> [u8; 32] {
-        self.host.hash(&[b"eros.risk.profile.v1", bytes_of(p)])
+        let scalars = [
+            &p.h0_secs,
+            &p.absorption_claims_per_min,
+            &p.queue_secs,
+            &p.hazard0_wad_per_day,
+            &p.hazard1_wad_per_day,
+            &p.epsilon_wad,
+            &p.gamma_wad,
+            &p.s_wad,
+            &p.lambda_wad_per_claim,
+            &p.deployment_cap_x,
+        ];
+        let mut head = [0u8; 10 * 32];
+        for (dst, v) in head.chunks_exact_mut(32).zip(scalars) {
+            dst.copy_from_slice(bytes_of(v));
+        }
+        let env = |e: &EnvelopeS| -> [u8; 32] {
+            let mut w = [0u8; 32];
+            for (dst, v) in
+                w.chunks_exact_mut(8)
+                    .zip([e.valid_from, e.valid_until, e.h_len, e.sigma_len])
+            {
+                dst.copy_from_slice(&v.to_le_bytes());
+            }
+            w
+        };
+        let (r, t) = (&p.realized, &p.template_env);
+        let (rw, tw) = (env(r), env(t));
+        let tail = [p.template, p.calibrated];
+        self.host.hash(&[
+            b"eros.risk.profile.v2",
+            &head,
+            &rw,
+            bytemuck::cast_slice(&r.h_secs[..bins(r.h_len)]),
+            bytemuck::cast_slice(&r.sigma_wad[..bins(r.sigma_len)]),
+            &tw,
+            bytemuck::cast_slice(&t.h_secs[..bins(t.h_len)]),
+            bytemuck::cast_slice(&t.sigma_wad[..bins(t.sigma_len)]),
+            &tail,
+        ])
     }
 
     /// `_initMarket`: one-time initialization from the listing; there is no later setter.
@@ -219,7 +294,7 @@ impl<H: Host> Engine<'_, H> {
         }
         check_bins(p)?;
         validate_risk_profile(l, p)?;
-        let listing_hash = self.host.hash(&[b"eros.risk.listing.v1", bytes_of(l)]);
+        let listing_hash = self.host.hash(&listing_parts(l));
         let h = self.profile_hash_of(p);
         let now = self.clock();
         let c = &mut self.m.cfg;
@@ -305,21 +380,39 @@ impl<H: Host> Engine<'_, H> {
     }
 
     /// `_params` as the kernel's `RiskParams` (unmodified).
-    pub fn raw_params(&self) -> ParamsView {
+    pub fn raw_params(&self) -> ParamsView<'_> {
         ParamsView::of(&self.m.cfg.params)
     }
 
     /// `_effectiveParams`: forced uncalibrated (1x, full backing) when either envelope is
     /// missing or outside its validity window at `now_ts`.
-    pub fn effective_params(&self, now_ts: u64) -> ParamsView {
+    #[inline(never)]
+    pub fn effective_params(&self, now_ts: u64) -> ParamsView<'_> {
         let mut v = ParamsView::of(&self.m.cfg.params);
         let live = |e: &Envelope<'_>| {
             margin::is_valid_envelope(e) && now_ts >= e.valid_from && now_ts < e.valid_until
         };
         if !live(&v.realized()) || !live(&v.template_env()) {
-            v.p.calibrated = 0;
+            v.calibrated = false;
         }
         v
+    }
+
+    /// `side_margin` under the effective profile at `now_ts`. Kept out of line, with the kernel
+    /// call in its own frame, so the ~2 KB unpacked view never shares an SBF stack frame with
+    /// the caller's state or the kernel's.
+    #[inline(never)]
+    pub fn side_margin_at(
+        &self,
+        now_ts: u64,
+        abs_lots: U256,
+        is_long: bool,
+        q_wad: U256,
+        secs_to_t: U256,
+        at: U256,
+    ) -> R<margin::Margin> {
+        let p = self.effective_params(now_ts);
+        side_margin_out_of_line(abs_lots, is_long, q_wad, secs_to_t, at, &p.get())
     }
 
     /// `_riskReleaseDecision` (A017's guarded release). Uses `_params` as the EVM does.

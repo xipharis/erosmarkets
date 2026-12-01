@@ -160,14 +160,13 @@ impl<H: Host> Engine<'_, H> {
             return Ok(None);
         }
         let a = self.acct_account(trader);
-        let p = self.effective_params(c.economic_time);
-        let m = margin::side_margin(
+        let m = self.side_margin_at(
+            c.economic_time,
             abs(a.lots),
             a.lots > I256::ZERO,
             c.mark_wad,
             U256::from(c.secs_to_t),
             U256::from(c.economic_time),
-            &p.get(),
         )?;
         Ok(Some(margin::health(a.cash_q, a.lots, c.mark_wad, &m)?))
     }
@@ -208,11 +207,18 @@ impl<H: Host> Engine<'_, H> {
         }
     }
 
+    /// `_grace[trader]`: zero (inactive) for an id that has no row, as an unwritten mapping.
+    pub fn grace_of(&self, trader: u32) -> GraceState {
+        match self.row_of_id(trader) {
+            Ok(row) => self.grace(row),
+            Err(_) => GraceState::default(),
+        }
+    }
+
     /// `_graceExpired`.
     pub fn grace_expired(&self, trader: u32, c: &RiskContext, below_mm: bool) -> R<bool> {
-        let row = self.row_of_id(trader)?;
         Ok(lifecycle::grace_expired(
-            self.grace(row),
+            self.grace_of(trader),
             GRACE_SECS,
             c.economic_time,
             c.scheduled_t,

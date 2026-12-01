@@ -18,21 +18,22 @@ pub trait Host {
     /// only for identifiers that are compared for equality (profile, listing, book fingerprints).
     fn hash(&self, parts: &[&[u8]]) -> [u8; 32];
 
-    // ---------------------------------------------------------------- CollateralVault (this market)
-    /// `collateralVault.release(owner, atoms)`: market atoms back to the owner's free balance.
-    fn vault_release(&mut self, owner: &Addr, atoms: U256) -> R<()>;
-    /// `collateralVault.escrow(owner, atoms)`: market atoms into the owner's claim entitlement.
-    fn vault_escrow(&mut self, owner: &Addr, atoms: U256) -> R<()>;
-    /// First half of `collateralVault.claim(engine, owner)`: take the owner's whole entitlement
-    /// (`BadUnits` if none). The engine then runs `onCashClaim` and the vault pays it.
-    fn vault_take_claim(&mut self, owner: &Addr) -> R<U256>;
-    /// Second half of `claim`: transfer `atoms` to the owner (emits `Paid`).
-    fn vault_pay_claim(&mut self, owner: &Addr, atoms: U256) -> R<()>;
-    /// `collateralVault.reclassifyFees(treasury, protocolQ, keeperQ)` (A-I01).
-    fn vault_reclassify_fees(&mut self, treasury: &Addr, protocol_q: U256, keeper_q: U256)
-        -> R<()>;
-    /// `collateralVault.assignKeeperFee(keeper, amountQ)`; returns the atoms paid.
-    fn vault_assign_keeper_fee(&mut self, keeper: &Addr, amount_q: U256) -> R<U256>;
+    // ---------------------------------------------------------------- CollateralVault (global half)
+    // The per-market half (market atoms, debit, keeper pool, claims) is engine storage.
+    /// `freeAtoms[owner] += atoms` (the target of `release`).
+    fn vault_credit_free(&mut self, owner: &Addr, atoms: U256) -> R<()>;
+    /// `freeAtoms[owner] -= atoms` (the source of `allocate`).
+    fn vault_debit_free(&mut self, owner: &Addr, atoms: U256) -> R<()>;
+    /// `feeEscrowQ[owner] += amountQ`.
+    fn vault_fee_escrow_add(&mut self, owner: &Addr, amount_q: U256) -> R<()>;
+    /// `totalFeeEscrowQ += amountQ`.
+    fn vault_total_fee_escrow_add(&mut self, amount_q: U256) -> R<()>;
+    /// `_payFees(owner)`: whole atoms of the fee escrow to the free balance (emits `FeesPaid`).
+    fn vault_pay_fees(&mut self, owner: &Addr) -> R<U256>;
+    /// `recognizedAtoms -= atoms` (a claim leaves custody).
+    fn vault_unrecognize(&mut self, atoms: U256) -> R<()>;
+    /// The token transfer of a claim: `atoms` from the vault to the owner.
+    fn vault_send(&mut self, owner: &Addr, atoms: U256) -> R<()>;
 
     // ---------------------------------------------------------------- per-keeper ledger
     /// `keeperQ[keeper]` of this market (a per-(market, keeper) account on-chain).

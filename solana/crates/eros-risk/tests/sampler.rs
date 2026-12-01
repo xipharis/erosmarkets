@@ -51,7 +51,7 @@ fn engine() -> Sim {
 fn index(s: &mut Sim) {
     let seq = s.m.price.source_last_sequence + 1;
     let o = index_obs(seq, s.host.now, Q / 2);
-    s.run(|e| e.submit_observation(&o, &addr(SIGNER), [0; 32]))
+    s.run(|e| e.submit_observation(&o, &addr(SIGNER), e.observation_digest(&o)))
         .unwrap();
 }
 
@@ -175,4 +175,38 @@ fn parallel_history_activates_the_mark_mid_epoch_after_exactly_sixty_seconds() {
 
 fn sample_same_slot(s: &mut Sim) -> Result<bool, RiskError> {
     s.trade(|b, e| e.sample_perp(b))
+}
+
+/// Slot 0 is an ordinary slot (LiteSVM and a fresh local validator start there): the same
+/// session of index points and book captures must produce the same PERP history whether its
+/// slots start at 0 or at 1000. A zero sentinel would refuse the first capture at slot 0 as a
+/// same-slot repeat and forget a capture taken at slot 0.
+#[test]
+fn book_captures_behave_the_same_from_slot_zero() {
+    let run = |base: u64| {
+        let mut s = engine();
+        s.host.slot = base;
+        s.place(&trader(1), order(OrderKind::PostOnly, true, 490, 500))
+            .unwrap();
+        s.place(&trader(2), order(OrderKind::PostOnly, false, 510, 500))
+            .unwrap();
+        s.take_events();
+        let mut out = Vec::new();
+        for k in 0..8u64 {
+            s.host.slot = base + k;
+            index(&mut s);
+            out.push(sample_same_slot(&mut s).map(|_| ()));
+            s.host.now += 10;
+        }
+        let perp: Vec<_> = s
+            .take_events()
+            .into_iter()
+            .filter(|e| matches!(e, eros_risk::Event::PerpObservationRecorded { .. }))
+            .collect();
+        (out, perp, s.obs.count)
+    };
+    let (zero, one) = (run(0), run(1000));
+    assert!(zero.0.iter().all(|r| r.is_ok()), "{:?}", zero.0);
+    assert!(!zero.1.is_empty(), "captures were published");
+    assert_eq!(zero, one);
 }

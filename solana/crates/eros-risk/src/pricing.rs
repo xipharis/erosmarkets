@@ -17,6 +17,49 @@ use eros_math::{I256, U256};
 /// `PricingMath.INVALID_WINDOW`.
 pub const INVALID_WINDOW: u64 = 86_400;
 
+/// Domain of the observation digest (SD-08).
+pub const OBSERVATION_DOMAIN: &[u8] = b"eros:observation:v1";
+
+/// Bytes of an encoded observation.
+pub const OBSERVATION_BYTES: usize = 280;
+
+/// The fixed encoding of an observation, field by field in declaration order. It equals the
+/// Borsh encoding of the program's `ObservationArgs`.
+pub fn observation_bytes(o: &Observation) -> [u8; OBSERVATION_BYTES] {
+    let mut out = [0u8; OBSERVATION_BYTES];
+    let mut parts: [&[u8]; 11] = [&[]; 11];
+    let (seq, obs, publ) = (
+        o.sequence.to_le_bytes(),
+        o.observed_at.to_le_bytes(),
+        o.published_at.to_le_bytes(),
+    );
+    let wide = [
+        o.price_wad.to_le_bytes(),
+        o.impact_bid_wad.to_le_bytes(),
+        o.impact_ask_wad.to_le_bytes(),
+        o.bid_depth_lots.to_le_bytes(),
+        o.ask_depth_lots.to_le_bytes(),
+    ];
+    parts[0] = &o.market_id;
+    parts[1] = &o.source_id;
+    parts[2] = &seq;
+    parts[3] = &obs;
+    parts[4] = &publ;
+    for (p, w) in parts[5..10].iter_mut().zip(&wide) {
+        *p = w;
+    }
+    parts[10] = &o.source_rules_hash;
+    let mut at = 0usize;
+    for p in parts {
+        let end = at.saturating_add(p.len());
+        if let Some(dst) = out.get_mut(at..end) {
+            dst.copy_from_slice(p);
+        }
+        at = end;
+    }
+    out
+}
+
 /// `IPriceSource.Observation`.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Observation {
@@ -100,8 +143,18 @@ impl<H: Host> Engine<'_, H> {
         Ok((mid.is_some(), mid.unwrap_or(U256::ZERO)))
     }
 
+    /// The 32-byte message an index source signs for `o` (SD-08): the domain, this market's key
+    /// (the program-derived `Market` address, so it binds the program and the market) and the
+    /// fixed 280-byte encoding of every field (little-endian integers, raw 32-byte values).
+    pub fn observation_digest(&self, o: &Observation) -> [u8; 32] {
+        let enc = observation_bytes(o);
+        self.host
+            .hash(&[OBSERVATION_DOMAIN, &self.m.cfg.market_key, &enc])
+    }
+
     /// `submitObservation` / `_ingest`, after the program verified `signer`'s ed25519 signature
-    /// over `digest`.
+    /// over `digest`. The digest must be this observation's own (`observation_digest`): a
+    /// signature over anything else proves nothing about `o` (`BadSignature`).
     pub fn submit_observation(
         &mut self,
         o: &Observation,
@@ -120,7 +173,7 @@ impl<H: Host> Engine<'_, H> {
         if o.source_rules_hash != p.source_rules_hash {
             return Err(RiskError::UnknownSource);
         }
-        if *signer != p.source_signer {
+        if *signer != p.source_signer || digest != self.observation_digest(o) {
             return Err(RiskError::BadSignature);
         }
         if o.sequence <= p.source_last_sequence {

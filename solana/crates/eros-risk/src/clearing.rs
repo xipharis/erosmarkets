@@ -227,7 +227,7 @@ impl<H: Host> Engine<'_, H> {
             .set(s.allocation_q.get().ck_sub(atoms.ck_mul(Q)?)?);
         self.publish_account(i);
         self.assert_coverage()?;
-        self.host.vault_release(owner, atoms)
+        self.custody_release(owner, atoms)
     }
 
     /// `_pairedFill`: one paired trade with both accounts' post-fill order aggregates.

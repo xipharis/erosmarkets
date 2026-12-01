@@ -44,6 +44,7 @@ fn deploy(cap: u128, seed_usdc: u128, usdc: &[u128]) -> G {
         e.init_storage(&addr(TREASURY), T, false, l.funding_enabled == 1)?;
         e.m.cfg.premium_load_wad.set(u(Q));
         e.m.cfg.max_halvings = 64;
+        e.m.cfg.market_key = MARKET;
         e.init_market(&l, &profile(cap, true))
     })
     .unwrap();
@@ -185,13 +186,13 @@ impl G {
             "INV-02"
         );
         let alloc = s.m.acct.allocation_q.get();
-        let c = s.custody();
+        let mc = s.m.custody;
         assert_eq!(
-            c.market.market_atoms.get() * u(Q) - c.market.market_debit_q.get(),
+            mc.market_atoms.get() * u(Q) - mc.market_debit_q.get(),
             alloc,
             "market atoms"
         );
-        c.check();
+        s.custody_check();
         let (s0, s1) = s.run(|e| e.coverage_slacks()).unwrap();
         assert!(s0 >= i(0) && s1 >= i(0), "INV-04");
     }
@@ -209,7 +210,7 @@ fn g3() -> G {
 fn g3_allocation_visible_to_both_lanes() {
     let mut g = g3();
     assert_eq!(
-        g.s.custody().market.market_atoms.get(),
+        g.s.m.custody.market_atoms.get(),
         u((100_000 + 120 + 400 + 10 + 400) * 1_000_000)
     );
     let p = g.s.run(|e| e.preview_account(1)).unwrap();
@@ -816,7 +817,7 @@ fn claim_all(g: &mut G, alice_first: bool, price: u128) {
             "once only"
         );
     }
-    g.s.custody().check();
+    g.s.custody_check();
     assert!(g.s.run(|e| Ok(e.all_trader_claims_paid())).unwrap());
 }
 
@@ -827,9 +828,9 @@ fn common(g: &mut G, price: u128) {
         g.s.m.acct.allocation_q.get()
     );
     let alloc = g.s.m.acct.allocation_q.get();
-    let c = g.s.custody();
+    let mc = g.s.m.custody;
     assert_eq!(
-        c.market.market_atoms.get() * u(Q) - c.market.market_debit_q.get(),
+        mc.market_atoms.get() * u(Q) - mc.market_debit_q.get(),
         alloc
     );
     assert_eq!(
@@ -1096,6 +1097,7 @@ fn e2e_steps_1_to_5() -> G {
             e.init_storage(&addr(TREASURY), T, false, true)?;
             e.m.cfg.premium_load_wad.set(u(Q));
             e.m.cfg.max_halvings = 64;
+            e.m.cfg.market_key = MARKET;
             e.init_market(&l, &profile(5, true))
         })
         .unwrap();
@@ -1284,7 +1286,7 @@ fn e2e_settle(mut g: G, halt: u8, outcome: u8, page: u64, reverse: bool, price: 
         "inactive cash holder frozen and paid"
     );
     // `_reconstruct`: custody from the vault views, and balances from the last events.
-    g.s.custody().check();
+    g.s.custody_check();
     let ev = g.s.take_events();
     for id in 1..=8u64 {
         let w = trader(id);

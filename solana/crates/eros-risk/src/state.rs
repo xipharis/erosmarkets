@@ -138,6 +138,8 @@ pub struct SettleRow {
     pub frozen: ValueS,
     pub raw_claim_q: U256s,
     pub trader_atoms: U256s,
+    /// `CollateralVault.claimAtoms[engine][owner]` for this participant.
+    pub claim_atoms: U256s,
     pub trader_claimed: u8,
     pub _pad: [u8; 7],
 }
@@ -202,6 +204,8 @@ pub struct SettleState {
     pub lp_atoms_allocated: U256s,
     pub treasury_q: U256s,
     pub outstanding_reserve_atoms: U256s,
+    /// `CollateralVault.claimAtoms[engine][treasury]`.
+    pub treasury_claim_atoms: U256s,
     pub snapshot_complete: u8,
     pub price_ready: u8,
     pub payout_scan_complete: u8,
@@ -366,6 +370,8 @@ pub struct ConfigState {
     pub active_hash: [u8; 32],
     /// RiskAccountingBridge `_premiumLoadWad` (1e18 in the engine).
     pub premium_load_wad: U256s,
+    /// This market's own address (the EVM `address(this)` in vault events).
+    pub market_key: Addr,
     /// The fee hooks (`_feeCapQ`, `_tradeFeeQ`): taker fee per unit of notional, in wad. Zero in
     /// `BookRiskEngine` (DEC-11 initial profile); nonzero only in the EVM fee test harnesses.
     pub taker_fee_wad: U256s,
@@ -432,10 +438,14 @@ pub struct SampleState {
     pub book_revision: u64,
     pub market_epoch: u64,
     pub risk_version: u64,
-    /// 0 = no pending sample.
     pub observed_slot: u64,
     pub last_sampling_slot: u64,
     pub last_capture_time: u64,
+    /// A capture is pending (explicit: slot 0 is an ordinary slot on Solana).
+    pub has_pending: u8,
+    /// `last_sampling_slot` holds a real sample's slot.
+    pub has_sampled: u8,
+    pub _pad: [u8; 6],
 }
 
 /// Per-market state header.
@@ -449,6 +459,8 @@ pub struct Market {
     pub cfg: ConfigState,
     pub res: ResolveState,
     pub sample: SampleState,
+    /// The per-market half of `CollateralVault` (marketAtoms, marketDebitQ, keeperPoolQ).
+    pub custody: crate::collateral::MarketCustodyS,
 }
 
 /// Reserve shareholders at most (`holders.length == 256`).
@@ -462,6 +474,8 @@ pub struct ReserveHolder {
     pub shares: U256s,
     pub noticed_shares: U256s,
     pub prepared_atoms: U256s,
+    /// `CollateralVault.claimAtoms[engine][holder]` for this holder.
+    pub claim_atoms: U256s,
     pub notice_at: u64,
     pub redeemed: u8,
     pub _pad: [u8; 7],

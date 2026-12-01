@@ -67,7 +67,7 @@ fn traded() -> Sim {
     .unwrap();
     s.run(|e| e.post_pair(0, 1, 100_000, 400, u(1000 * Q), u(0)))
         .unwrap();
-    s.custody().check();
+    s.custody_check();
     s.take_events();
     s
 }
@@ -130,10 +130,10 @@ fn settle(price: u128) -> (Sim, u128, u128) {
         u(1000 * Q)
     );
     assert_eq!(s.m.settle.recovery_required, 0);
-    s.custody().check();
+    s.custody_check();
     assert!(!s.run(|e| e.allocate_payout_page(1)).unwrap());
     assert!(s.run(|e| e.allocate_payout_page(1)).unwrap());
-    s.custody().check();
+    s.custody_check();
     let ev = s.take_events();
     let total = s.m.settle.total_trader_atoms.get();
     assert!(
@@ -174,7 +174,7 @@ fn settle(price: u128) -> (Sim, u128, u128) {
             .count(),
         1
     );
-    s.custody().check();
+    s.custody_check();
 
     // The reserve LP redeems after a 7-day notice, exactly once.
     assert_eq!(
@@ -199,7 +199,7 @@ fn settle(price: u128) -> (Sim, u128, u128) {
     assert_eq!(s.run(|e| e.withdraw_treasury()).unwrap(), u(0));
     // Everything left the market: only the fee escrow and the claim entitlements remain.
     assert_eq!(s.m.acct.allocation_q.get(), u(0));
-    s.custody().check();
+    s.custody_check();
     (s, paid[0], paid[1])
 }
 

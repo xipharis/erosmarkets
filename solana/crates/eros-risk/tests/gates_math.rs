@@ -29,8 +29,9 @@ use support::*;
 const USDC: u128 = 1_000_000 * Q; // Q per USDC
 const T29: u64 = 29 * 86_400;
 
-fn p5() -> ParamsView {
-    ParamsView::of(&profile(5, true))
+/// The view borrows its profile; a fixture leaks one per call (tests only).
+fn p5() -> ParamsView<'static> {
+    ParamsView::of(Box::leak(Box::new(profile(5, true))))
 }
 
 /// A deterministic stream for the ported fuzz properties (fixed seed, as every CP property).

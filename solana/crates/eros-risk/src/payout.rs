@@ -5,6 +5,7 @@
 //! Nothing in the EVM engine calls them, so `useRecovery` is always false there; the
 //! `useRecovery` branch below is kept for fidelity and stays unreachable.
 
+use crate::custody::ClaimSlot;
 use crate::engine::Engine;
 use crate::error::{RiskError, R};
 use crate::event::Event;
@@ -131,8 +132,7 @@ impl<H: Host> Engine<'_, H> {
             s.allocation_q
                 .set(s.allocation_q.get().ck_sub(atoms.ck_mul(Q)?)?);
             if atoms != U256::ZERO {
-                let owner = self.acct(i).owner;
-                self.host.vault_escrow(&owner, atoms)?;
+                self.custody_escrow(ClaimSlot::Trader(i), atoms)?;
             }
         }
         let complete = self.m.settle.allocation_cursor == count;
@@ -189,10 +189,7 @@ impl<H: Host> Engine<'_, H> {
         if !on(self.m.acct.claims_enabled) {
             return Err(RiskError::BadState);
         }
-        let atoms = self.host.vault_take_claim(owner)?;
-        self.on_cash_claim(owner, atoms)?;
-        self.host.vault_pay_claim(owner, atoms)?;
-        Ok(atoms)
+        self.custody_claim(owner)
     }
 
     // ------------------------------------------------------------------ ConversionGate
@@ -275,7 +272,8 @@ impl<H: Host> Engine<'_, H> {
         s.allocation_q
             .set(s.allocation_q.get().ck_sub(atoms.ck_mul(Q)?)?);
         if atoms != U256::ZERO {
-            self.host.vault_escrow(owner, atoms)?;
+            let k = self.rv_holder(owner).ok_or(RiskError::Locked)?;
+            self.custody_escrow(ClaimSlot::Holder(k), atoms)?;
         }
         Ok(atoms)
     }
@@ -293,8 +291,7 @@ impl<H: Host> Engine<'_, H> {
         s.allocation_q
             .set(s.allocation_q.get().ck_sub(atoms.ck_mul(Q)?)?);
         if atoms != U256::ZERO {
-            let treasury = self.m.acct.treasury;
-            self.host.vault_escrow(&treasury, atoms)?;
+            self.custody_escrow(ClaimSlot::Treasury, atoms)?;
         }
         Ok(atoms)
     }

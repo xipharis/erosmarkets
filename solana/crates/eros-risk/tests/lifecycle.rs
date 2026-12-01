@@ -186,7 +186,7 @@ fn settle(mut s: Sim, outcome: Option<u8>) -> (u128, u128) {
     );
     s.run(|e| e.withdraw_treasury()).unwrap();
     assert_eq!(s.m.acct.allocation_q.get(), u(0));
-    s.custody().check();
+    s.custody_check();
     (paid[0], paid[1])
 }
 

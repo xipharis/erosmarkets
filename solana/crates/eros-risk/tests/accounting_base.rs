@@ -36,6 +36,7 @@ fn market(traders: &[u128], reserve_usdc: u128) -> Sim {
         .set(i((reserve_usdc * USDC) as i128));
     let total: u128 = traders.iter().sum::<u128>() + reserve_usdc;
     s.m.acct.allocation_q.set(u(total * USDC));
+    s.m.custody.market_atoms.set(u(total * 1_000_000)); // the vault half of those allocations
     s.take_events();
     s
 }
@@ -215,20 +216,27 @@ fn keeper_fees_pay_whole_atoms_then_leave_exactly_at_reclassification() {
     s.m.acct
         .allocation_q
         .set(s.m.acct.allocation_q.get() + u(5 * Q / 2));
+    s.m.custody
+        .market_atoms
+        .set(s.m.custody.market_atoms.get() + u(3)); // >= 2.5 atoms
     check_ledger(&s);
 
     assert_eq!(s.run(|e| e.withdraw_keeper(&k)).unwrap(), u(2));
     assert_eq!(s.host.keeper_q[&k], u(Q / 2));
     assert_eq!(s.m.acct.keeper_payable_q.get(), u(Q / 2));
-    assert_eq!(s.host.effects.pop(), Some(Effect::Release(k, u(2))));
+    assert_eq!(s.host.effects.pop(), Some(Effect::CreditFree(k, u(2))));
     check_ledger(&s);
 
     let alloc = s.m.acct.allocation_q.get();
     s.run(|e| e.reclassify_fees()).unwrap();
     assert_eq!(
-        s.host.effects.pop(),
-        Some(Effect::Reclassify(addr(0x777), u(3 * Q), u(Q / 2)))
+        s.host.effects[s.host.effects.len() - 2..].to_vec(),
+        vec![
+            Effect::FeeEscrow(addr(0x777), u(3 * Q)),
+            Effect::TotalFeeEscrow(u(3 * Q + Q / 2))
+        ]
     );
+    assert_eq!(s.m.custody.keeper_pool_q.get(), u(Q / 2));
     assert_eq!(s.m.acct.allocation_q.get(), alloc - u(3 * Q + Q / 2));
     assert_eq!(
         (
@@ -247,9 +255,10 @@ fn keeper_fees_pay_whole_atoms_then_leave_exactly_at_reclassification() {
     // After reclassification the exact 0.5 atom moves to the vault escrow (0 whole atoms paid).
     assert_eq!(s.run(|e| e.withdraw_keeper(&k)).unwrap(), u(0));
     assert_eq!(
-        s.host.effects.pop(),
-        Some(Effect::AssignKeeper(k, u(Q / 2)))
+        s.host.effects[s.host.effects.len() - 2..].to_vec(),
+        vec![Effect::FeeEscrow(k, u(Q / 2)), Effect::PayFees(k, u(0))]
     );
+    assert_eq!(s.m.custody.keeper_pool_q.get(), u(0));
     assert_eq!(s.host.keeper_q[&k], u(0));
 
     // Before reclassification, withdrawal is closed outside READY.
@@ -281,4 +290,41 @@ fn deployment_horizon_bounds_and_monotonic_economic_time() {
     s.run(|e| Ok(e.clock())).unwrap();
     s.host.now = T0 + 10;
     assert_eq!(s.run(|e| Ok(e.clock())).unwrap(), T0 + 50);
+}
+
+/// The program passes owner -> row hints from its `TraderIndex` accounts. A lookup must give the
+/// same answer as the scan whatever the hints say: a correct hint is used, and a hint naming
+/// another owner's row, an unregistered row or a row past the table is ignored.
+#[test]
+fn owner_row_hints_never_change_the_lookup() {
+    let mut s = market(&[1, 2, 3], 1);
+    let (a, b, c) = (addr(0x1001), addr(0x1002), addr(0x1003));
+    let stranger = addr(0x9999);
+    let truth = |s: &mut Sim| {
+        s.run(|e| Ok([a, b, c, stranger].map(|w| e.row_of(&w))))
+            .unwrap()
+    };
+    let expected = truth(&mut s);
+    assert_eq!(expected, [Some(0), Some(1), Some(2), None]);
+    let hinted = s
+        .run(|e| {
+            e.hint_row(&a, 0); // right
+            e.hint_row(&b, 2); // c's row
+            e.hint_row(&stranger, 1); // b's row, for an owner with no row
+            e.hint_row(&c, 7); // past the registered rows
+            e.hint_row(&c, 2); // dropped: the hint table holds four
+            Ok([a, b, c, stranger].map(|w| e.row_of(&w)))
+        })
+        .unwrap();
+    assert_eq!(hinted, expected);
+    // A hint keeps working while the table grows in the same instruction.
+    let d = addr(0x1004);
+    let rows = s
+        .run(|e| {
+            e.hint_row(&c, 2);
+            let r = e.register(&d)?;
+            Ok((r, e.row_of(&d), e.row_of(&c)))
+        })
+        .unwrap();
+    assert_eq!(rows, (3, Some(3), Some(2)));
 }

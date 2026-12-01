@@ -58,7 +58,7 @@ fn obs(seq: u64, t: u64, price: u128) -> Observation {
 }
 
 fn submit(s: &mut Sim, o: &Observation) -> Result<(), RiskError> {
-    s.run(|e| e.submit_observation(o, &addr(SIGNER), [o.sequence as u8; 32]))
+    s.run(|e| e.submit_observation(o, &addr(SIGNER), e.observation_digest(o)))
 }
 
 #[test]
@@ -144,7 +144,7 @@ fn ingress_rejects_every_unauthenticated_or_inconsistent_observation_in_order() 
         assert_eq!(submit(&mut s, &o), Err(want), "{o:?}");
     }
     assert_eq!(
-        s.run(|e| e.submit_observation(&base, &addr(0xBAD), [0; 32])),
+        s.run(|e| e.submit_observation(&base, &addr(0xBAD), e.observation_digest(&base))),
         Err(RiskError::BadSignature)
     );
     // Too little depth: accepted as an invalid sample with mid 0, whatever price was signed.
@@ -383,4 +383,65 @@ fn the_mark_is_clamped_to_the_shrinking_band_around_the_index() {
         p.run(|e| e.value_at(PERP, T0 + 60)).unwrap(),
         Some(i(Q as i128 / 2))
     );
+}
+
+/// The signed digest is the observation's own: the engine derives it (domain, this market's
+/// key, the fixed encoding of every field) and refuses any other with `BadSignature`, so a
+/// signature over one observation can never admit another. Checked against an independent
+/// sha256 of the documented encoding.
+#[test]
+fn a_signature_over_any_other_observation_or_market_is_refused() {
+    use sha2::{Digest, Sha256};
+    let mut s = market(PricingProfile::FastTestnet);
+    s.m.cfg.market_key = MARKET;
+    let t = s.host.now;
+    let o = obs(1, t, Q / 2);
+    let spec = |market_key: &[u8; 32], o: &Observation| -> [u8; 32] {
+        let mut enc = Vec::new();
+        enc.extend_from_slice(&o.market_id);
+        enc.extend_from_slice(&o.source_id);
+        for v in [o.sequence, o.observed_at, o.published_at] {
+            enc.extend_from_slice(&v.to_le_bytes());
+        }
+        for v in [
+            o.price_wad,
+            o.impact_bid_wad,
+            o.impact_ask_wad,
+            o.bid_depth_lots,
+            o.ask_depth_lots,
+        ] {
+            enc.extend_from_slice(&v.to_le_bytes());
+        }
+        enc.extend_from_slice(&o.source_rules_hash);
+        assert_eq!(enc.len(), 280);
+        let mut h = Sha256::new();
+        for p in [&b"eros:observation:v1"[..], &market_key[..], &enc] {
+            h.update((p.len() as u64).to_le_bytes());
+            h.update(p);
+        }
+        h.finalize().into()
+    };
+    let right = spec(&MARKET, &o);
+    assert_eq!(s.run(|e| Ok(e.observation_digest(&o))).unwrap(), right);
+    let mut next = o;
+    next.sequence = 2;
+    let mut cheaper = o;
+    cheaper.price_wad = u(Q / 2 - CENT);
+    for wrong in [
+        spec(&MARKET, &next),
+        spec(&MARKET, &cheaper),
+        spec(&[0xEF; 32], &o),
+        [0; 32],
+    ] {
+        assert_eq!(
+            s.run(|e| e.submit_observation(&o, &addr(SIGNER), wrong)),
+            Err(RiskError::BadSignature)
+        );
+    }
+    assert_eq!(s.m.price.source_last_sequence, 0, "nothing was accepted");
+    s.run(|e| e.submit_observation(&o, &addr(SIGNER), right))
+        .unwrap();
+    assert!(s.take_events().iter().any(
+        |e| matches!(e, Event::ObservationAccepted { payload_digest, sequence: 1, .. } if *payload_digest == right)
+    ));
 }

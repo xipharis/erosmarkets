@@ -161,8 +161,7 @@ impl<H: Host> Engine<'_, H> {
         s.allocation_q
             .set(s.allocation_q.get().ck_sub(protocol_q.ck_add(keeper_q)?)?);
         let treasury = s.treasury;
-        self.host
-            .vault_reclassify_fees(&treasury, protocol_q, keeper_q)?;
+        self.custody_reclassify_fees(&treasury, protocol_q, keeper_q)?;
         self.host.emit(Event::FeesReclassified {
             protocol_fee_q: protocol_q,
             keeper_fee_q: keeper_q,
@@ -177,7 +176,7 @@ impl<H: Host> Engine<'_, H> {
         if on(self.m.acct.fees_reclassified) {
             let amount_q = self.host.keeper_q(keeper);
             self.host.set_keeper_q(keeper, U256::ZERO);
-            return self.host.vault_assign_keeper_fee(keeper, amount_q);
+            return self.custody_assign_keeper_fee(keeper, amount_q);
         }
         if on(self.m.acct.halted) || self.m.acct.work() != AccountingState::Ready {
             return Err(RiskError::BadState);
@@ -190,7 +189,7 @@ impl<H: Host> Engine<'_, H> {
         s.keeper_payable_q
             .set(s.keeper_payable_q.get().ck_sub(whole_q)?);
         s.allocation_q.set(s.allocation_q.get().ck_sub(whole_q)?);
-        self.host.vault_release(keeper, atoms)?;
+        self.custody_release(keeper, atoms)?;
         self.publish_market();
         Ok(atoms)
     }

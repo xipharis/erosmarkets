@@ -447,23 +447,23 @@ impl<H: Host> Engine<'_, H> {
     }
 
     /// `_closeSize`: the estimate rounded up, clamped to the budget and |x|.
+    #[inline(never)]
     fn close_size(&self, cash_q: I256, lots: I256, allowed: u64, c: &RiskContext) -> R<u64> {
-        let p = self.effective_params(c.economic_time);
-        let m = margin::side_margin(
+        let m = self.side_margin_at(
+            c.economic_time,
             abs(lots),
             lots > I256::ZERO,
             c.mark_wad,
             U256::from(c.secs_to_t),
             U256::from(c.economic_time),
-            &p.get(),
         )?;
         let em = margin::mark_equity_q(cash_q, lots, c.mark_wad)?;
         let (est, _) = lm::size_estimate_lots(
             m.im_q,
             em,
             lots,
-            p.p.s_wad.get(),
-            p.p.lambda_wad_per_claim.get(),
+            self.m.cfg.params.s_wad.get(),
+            self.m.cfg.params.lambda_wad_per_claim.get(),
         )?;
         let size = if est == U256::ZERO { U256::ONE } else { est };
         u64_of(size.min(U256::from(allowed)).min(abs(lots)))

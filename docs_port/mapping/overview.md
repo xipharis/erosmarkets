@@ -26,13 +26,15 @@ Chain-forced deviations are numbered in [`SPEC_DELTAS.md`](SPEC_DELTAS.md) (`SD-
 | `Global` | Anchor account | PDA `["global"]` | governance, collateral mint + decimals, treasury, registry signer (eros-oracle PDA), resolution signer (eros-oracle PDA), backstop allocator, version (`MarketFactory` immutables, `CollateralVault.governor`). |
 | `CollateralVault` | Anchor account | PDA `["collateral_vault"]` | `recognizedAtoms`, `totalFeeEscrowQ`. |
 | collateral token account | SPL token account | PDA `["collateral_vault", "token"]`, authority `CollateralVault` | All collateral, as on EVM where one vault holds every market's atoms. |
-| `VaultAccount` | Anchor account | PDA `["vault_account", owner]` | `freeAtoms(owner)`, `keeperPoolQ(owner)`, `feeEscrowQ(owner)`. Created on first deposit; the payer pays rent. |
+| `VaultAccount` | zero-copy | PDA `["vault_account", owner]` | `freeAtoms(owner)`, `feeEscrowQ(owner)`. Created on first deposit; the payer pays rent. The treasury's is created by `initialize_global`. (`marketAtoms`, `marketDebitQ`, `keeperPoolQ` and `claimAtoms` are per market and live in the `Market`, SD-23.) |
 | `Market` | zero-copy | PDA `["market", market_id]` (`market_id` = EVM `bytes32`) | Listing and listing hash, stage, risk profile, epoch, funding/premium, reserve and fee ledgers, pricing state, halt/settlement/claims state, `marketAtoms`, `marketDebitQ`, plus the addresses of its `Book`, `TraderTable` and `ObservationStore`. |
 | `Book` | zero-copy, **keypair account** | created by the client with `SystemProgram.createAccount`, address stored in `Market` | `Book.sol` state: bitmaps, 999×2 levels, order slab (SD-05). |
 | `TraderTable` | zero-copy, **keypair account** | as above | One row per trader id (≤ 1024): `RiskStorage.Account` plus reservation, frozen value, raw claim, trader atoms, claimed flag, keeper Q, claim atoms (SD-06). |
 | `TraderIndex` | Anchor account | PDA `["trader", market, owner]` | owner → trader id (`participantId`, `registered`). Created on first allocation. |
 | `ObservationStore` | zero-copy, **keypair account** | as above | `ObservationStore` rings: 3 series × 1024 `Cum`, plus source states (SD-07). |
-| `ReserveShare` | Anchor account | PDA `["reserve_share", market, owner]` | `ReserveVault` per-holder `shares`, `noticeAt`, `noticedShares`, `preparedAtoms`, `redeemed`. Totals live in `Market`. |
+| `ReserveVault` | zero-copy, **keypair account** | created by the client, address stored in `Market` | `ReserveVault` holders (≤ 256: `shares`, `noticeAt`, `noticedShares`, `preparedAtoms`, `redeemed`, claim atoms) and totals (SD-23; replaces the per-holder `ReserveShare` PDA). |
+| `KeeperLedger` | zero-copy | PDA `["keeper", market, keeper]` | `keeperQ[keeper]` of one market; created on the keeper's first liquidation (SD-23). |
+| `ParamsBuffer` | zero-copy | PDA `["params", market]` | A risk profile written in chunks by governance before `stage_risk_params` (SD-22). |
 | `BackstopPool` | Anchor account | PDA `["backstop"]` | `earmarkedAtoms`/`spentAtoms` per market are stored on the `Market`. |
 | backstop token account | SPL token account | PDA `["backstop", "token"]` | Backstop funds. |
 

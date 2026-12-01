@@ -46,7 +46,7 @@ fn af01_pre_activation_allocations_can_exit_after_t() {
     let mut s = unactivated(1000, 100);
     s.run(|e| e.rv_notice(&addr(LP))).unwrap();
     assert_eq!(s.m.acct.active, 0);
-    s.custody().check();
+    s.custody_check();
     let t = s.m.acct.scheduled_t;
     s.host.now = t + 3 * 86_400;
     s.run(|e| e.materialize_scheduled_halt()).unwrap();
@@ -75,10 +75,11 @@ fn af01_pre_activation_allocations_can_exit_after_t() {
         s.run(|e| e.claim_trader(&addr(LP))).unwrap(),
         u(1000 * USDC)
     );
+    let market_atoms = s.m.custody.market_atoms.get();
     let c = s.custody();
     assert_eq!(
         (
-            c.market.market_atoms.get(),
+            market_atoms,
             c.vault.recognized_atoms.get(),
             c.token_balance
         ),

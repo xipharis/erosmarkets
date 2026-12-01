@@ -9,6 +9,8 @@
 //! rollback. On-chain the failed transaction discards every write; tests snapshot and restore.
 #![cfg_attr(not(test), no_std)]
 
+extern crate alloc;
+
 pub mod accounting;
 pub mod accrual;
 pub mod admission;
@@ -17,6 +19,7 @@ pub mod clearing;
 pub mod collateral;
 pub mod config;
 pub mod context;
+pub mod custody;
 pub mod engine;
 pub mod error;
 pub mod event;

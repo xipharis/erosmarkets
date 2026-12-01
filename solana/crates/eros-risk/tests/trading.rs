@@ -24,7 +24,7 @@ const ATOM: u128 = Q;
 fn index_once(s: &mut Sim, price: u128) {
     let seq = s.m.price.source_last_sequence + 1;
     let o = index_obs(seq, s.host.now, price);
-    s.run(|e| e.submit_observation(&o, &addr(SIGNER), [0; 32]))
+    s.run(|e| e.submit_observation(&o, &addr(SIGNER), e.observation_digest(&o)))
         .unwrap();
 }
 
@@ -168,7 +168,7 @@ fn backed_fills_consume_reservations_and_cancels_release_exactly() {
         s.cancel(&b, ask),
         Err(RiskError::Book(eros_book::BookError::NotOwner))
     );
-    s.custody().check();
+    s.custody_check();
 }
 
 #[test]
@@ -244,5 +244,5 @@ fn with_leverage_active_the_preview_cap_is_exactly_what_executes() {
     assert!(e0 < i(0), "leverage was used");
     let (s0, s1) = s.run(|e| e.coverage_slacks()).unwrap();
     assert!(s0 >= i(0) && s1 >= i(0));
-    s.custody().check();
+    s.custody_check();
 }

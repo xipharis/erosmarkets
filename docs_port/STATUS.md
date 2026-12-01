@@ -13,7 +13,7 @@ Status values: `not_started` · `in_progress` · `blocked` (say on what) · `unv
 | CP02 | Math kernel crate | CP01 | done | see turn log | Kernel bit-exact vs Python reference and Solidity; SBF build; CU measured; WASM preview package passes the same vectors |
 | CP03 | Order book crate | CP02 | done | see turn log | Rust book replays a 900-action Solidity session identically (1,607 lines); invariants and workflows pass; SBF build clean |
 | CP04 | Risk & clearing crate | CP03 | done | `eros-risk`: 89 tests incl. a line-for-line replay of three Solidity `BookRiskEngine` sessions and gates G0–G7 | |
-| CP05 | Engine program | CP04 | not_started | | |
+| CP05 | Engine program | CP04 | in_progress | `eros-engine`: 45 instructions over `eros-risk`/`eros-book`; 11 LiteSVM workflow tests incl. a 1,287-case account-substitution table and the CU snapshot | Open: `grow_book` (SD-05), `roll_pages`, `backstop_fund`, the CP05-named delta tests, R12 |
 | CP06 | Engine tests & parity | CP05 | not_started | | |
 | CP07 | Oracle programs | CP02 | not_started | | |
 | CP08 | Native market on a Solana DEX | CP05, CP07 | not_started | | |
@@ -34,7 +34,9 @@ Status values: `not_started` · `in_progress` · `blocked` (say on what) · `unv
 | CP00 | Push `port/solana` so the CI workflow runs (CP00's "CI green" criterion) | open |
 | CP01 → CP07 | **SD-11**: approve or reject the `eros-venue` trust model (Eros arbiter multisig decides disputed assertions instead of UMA's token-holder vote) | done: option (A) only, for now (owner, 2026-11-29) |
 | CP01 → CP03/CP05 | **SD-05**: approve the maximum live orders per market (proposed 16,384; `CAPACITY.md` §1) | done: approved 16,384 (owner, 2026-11-29) |
-| CP01 → CP15 | **SD-04**: production upgrade policy for the programs (not needed for devnet) | open |
+| CP01 → CP15 | **SD-04**: production upgrade policy for the programs (not needed for devnet) | open: owner chose to decide later, at CP14/CP15 (2026-11-29) |
+| CP04 | **SD-24**: approve storing nine bounded counters (cursors, counts, the sampling slot) as `u64` instead of `uint256` (docs only; the code already does it) | done: approved (owner, 2026-11-29) |
+| CP05 | Worst-case 8-fill trade at 1,229,518 CU (~12% headroom): when to optimise the per-fill cost | done: after the remaining CP05 items, in CP06; no `maxFills` change (owner, 2026-11-29) |
 | CP02 → CP05 | **SD-03a**: the taker-cap halving search exceeds one transaction's compute (measured) | done: option (a), cap halvings on-chain (owner, 2026-11-29) |
 | CP02 | Where to build the preview-math package (CP02 task 5) | done: now, in CP02 (owner, 2026-11-29) |
 | CP00 (R3) | Optional: `numpy` in the local Python for `reference/tests/audit` (CI installs it) | open |
@@ -324,6 +326,44 @@ Status values: `not_started` · `in_progress` · `blocked` (say on what) · `unv
 - **Standing suite:** R3 and R4 skipped, because `reference/` and `frontend/` are unchanged (both green in the CP02 CI run). R12 skipped, because nothing the browser shows changed.
 - **Real vs mock:** the engine, book and vault ledger are real; the Solidity side is the unchanged production engine.
 - **Next:** CP05 (engine program).
+
+### 2026-11-29 Claude — CP05 (engine program), part 1
+- **Did:**
+  - `eros-engine` (Anchor 1.2.2): accounts per MAPPING §2 with the SD-23 refinements; a program-side `eros_risk::Host` over the vault accounts (deny by default: an owner whose account is not supplied fails `MissingVaultAccount`); 45 instructions: factory (`initialize_global`, upgrade authority only; `create_market`, registry only, listing-hash check; `init_market_accounts`, the engine constructor and `_initBook(8)` over client-created `#[account(zero)]` accounts), vault (`deposit`, `withdraw`, `withdraw_fees`, `allocate`, `allocate_reserve`, `release`), trading (`place_order`, `cancel`, `cancel_all`, `batch`, `liquidate`), keeper paths, `submit_observation` (ed25519 precompile introspection, SD-08), oracle-only `halt`/`settle`/`settle_invalid` (checked against `Global` and by the engine), monitor and governance (`write_params` + `stage_risk_params`, SD-22), claims and redemption with SPL `transfer_checked` after the state update, views via return data.
+  - Events: `EngineEvent` generated from `eros_risk::Event` + `eros_book::BookEvent` (`solana/scripts/gen_engine_bindings.py`, rustfmt-normalised, `--check` in CI); batched event CPIs flushed mid-instruction (SD-18 amended).
+  - `eros-risk` changes (CP04 suites rerun, 90 pass incl. the Solidity replay): the per-market vault half moved into market storage (`custody.rs`, SD-23); verified owner→row hints; `ParamsView` borrows `ParamsS` and the margin call runs out of line (SBF 4 KiB frames); `check_engine_config` extracted so `create_market` runs the constructor's clock-free checks; `extern crate alloc` for the one boxed initial profile.
+  - `solana/tests/engine-tests` (LiteSVM 0.15.2 with precompiles, deterministic keys): bootstrap journey, vault journey, trader money journey, lifecycle YES/NO/INVALID through SPL claims, 1,025-trader capacity, account-substitution table from the IDL, CU snapshot with the worst-case taker.
+  - Committed: the IDL `solana/idl/eros_engine.json`, `solana/snapshots/engine-cu.json`; CAPACITY §3b; TESTING R7; CI runs R7 after the SBF build and the bindings check in R5.
+- **Found and fixed by the new tests:** the event-CPI `program` account was unchecked (substitution table; now checked before dispatch); `write_params` loaded a read-only account mutably; return data was cleared by the event CPIs (set after them now); heap exhaustion on an 8-fill trade (events kept as 288-byte structs in a doubling `Vec`; now serialized, bounded, flushed); four SBF frame overflows once eros-risk was linked.
+- **Commits:** none (not requested).
+- **Tests (command → exit code):**
+  - `cargo test -p eros-risk` → 0 (90)
+  - `anchor build -p eros_engine` → 0 (1,458,080-byte program; IDL equals the committed one)
+  - `cargo-build-sbf` of every program, the bench and eros-math/eros-book/eros-risk → 0, 0 frame-overflow lines
+  - `cargo test -p eros-engine-tests` → 0 (11), also against the `cargo-build-sbf` build CI uses
+  - `cargo test --workspace` → 0 (133, with both SBF builds present)
+  - `cargo fmt --all --check` → 0; `cargo clippy --workspace --all-targets -- -D warnings` → 0; `gen_engine_bindings.py --check` → 0
+  - R14: `forge build` (contracts, oracle) → 0; `check_mapping.py` → 0 (1,145 items, MAPPING regenerated); `test_check_mapping` → 0; `check_deltas.py` → 0
+- **Standing suite:** R1/R2 tests not rerun: `contracts/` and `oracle/` are untouched (forge build ran for R14). R3, R4 skipped: `reference/` and `frontend/` unchanged. R12 skipped: no deployment exists and nothing the browser reads changed; CP05's "R12 Journey A" exit criterion is therefore open.
+- **Real vs mock:** program, book, engine, SPL Token and the ed25519 precompile are real (LiteSVM runtime pinned to Agave 4.1.2); the registry and resolution authorities are test keypairs standing in for the eros-oracle PDAs (CP07).
+- **Spec deltas:** SD-18 amended; SD-22, SD-23 added (proposed, no approval needed).
+- **Measured:** worst-case `place_order` (8 fills) 1,229,518 CU (~12% under the limit); every instruction is in `engine-cu.json`.
+- **Open questions / blocked on:** whether to spend CP05/CP06 time on lowering the ~150k CU per fill before mainnet is ever discussed (no delta proposed: it fits); SD-04 production upgrade policy (unchanged, open).
+- **Next turn:** finish CP05: `grow_book` (SD-05), `roll_pages`, `backstop_fund`, and the tests the deltas name for CP05 (sweep and liquidation at max work, the SD-03a oversized taker, max batch per transaction, Token-2022 rejection, same-slot book sample, cross-market observation).
+
+### 2026-11-29 Claude — CP04 review fixes (five)
+- **Did** (each with a regression test written first and seen failing on the old code):
+  1. `submit_observation`'s digest is tied to the observation. `Engine::observation_digest` = sha256 over the domain, the `Market` PDA and the 280-byte encoding; any other signed digest is `BadSignature`. The program signs over the same digest (market PDA instead of program id). Tests: `a_signature_over_any_other_observation_or_market_is_refused` (failed: no tie), `observation_signed_for_other_market_or_cluster_is_rejected` (CP05, SD-08).
+  2. `sample_perp`'s slot-0 sentinels replaced by `SampleState.has_sampled` / `has_pending` (`Market` +8 bytes, now 9,424 B as a PDA). Test: `book_captures_behave_the_same_from_slot_zero` (failed: `SameBlockBookSample` on the first capture at slot 0).
+  3. `account_risk_view` (and `grace_expired`) read an unknown id's grace as zero, as `_grace[trader]` on EVM, so the view is the zero view instead of `UnknownTrader`. Test: `the_risk_view_of_an_unknown_trader_is_the_zero_view` (failed: `UnknownTrader(0)`).
+  4. `profile_hash_of` is canonical: only live envelope bins are hashed (domain `eros.risk.profile.v2`). Test: `the_profile_hash_ignores_bins_past_each_envelope` (failed: different hashes).
+  5. SD-24 (docs only, needs-approval): the bounded counters stored as `u64`.
+- **Also:** SD-08 and SD-21 describe the new digests; CAPACITY §3b `Market` size; IDL unchanged.
+- **Commits:** none (not requested).
+- **Tests (command → exit code):** `cargo test -p eros-risk` → 0 (94, incl. the Solidity replay, unchanged); `anchor build -p eros_engine` → 0, 0 frame-overflow lines; `cargo test -p eros-engine-tests` → 0 (12, CU snapshot within 5%); workspace, fmt, clippy, bindings check, R14 as below.
+- **Standing suite:** R1/R2 not rerun (EVM tree untouched); R3/R4 skipped (unchanged); R12 skipped (nothing the browser reads changed).
+- **Real vs mock:** as in the CP05 entry.
+- **Next turn:** CP05 open items (unchanged).
 
 Add newest entries at the bottom. Copy this template:
 

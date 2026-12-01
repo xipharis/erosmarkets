@@ -95,7 +95,7 @@ impl<H: Host> Engine<'_, H> {
             (v.mark_equity_q, v.mm_q, v.im_q, v.status) =
                 (h.mark_equity_q, h.mm_q, h.im_q, h.status);
         }
-        let g = self.grace(self.row_of_id(trader)?);
+        let g = self.grace_of(trader);
         v.grace_active = g.active;
         if g.active {
             let end = g.anchor.saturating_add(GRACE_SECS);

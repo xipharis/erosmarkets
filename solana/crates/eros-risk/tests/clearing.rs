@@ -52,7 +52,7 @@ fn allocation_activation_and_release_follow_the_pricing_context() {
         Err(RiskError::Locked),
         "seeds close at activation"
     );
-    s.custody().check();
+    s.custody_check();
     // No index: nothing may leave.
     assert_eq!(
         s.run(|e| e.release(&trader(1), u(1))),
@@ -70,7 +70,7 @@ fn allocation_activation_and_release_follow_the_pricing_context() {
         s.run(|e| e.release(&addr(0x42), u(1))),
         Err(RiskError::BadState)
     );
-    s.custody().check();
+    s.custody_check();
     assert_eq!(
         s.host.custody.as_ref().unwrap().users[&trader(1)]
             .free_atoms
@@ -258,5 +258,5 @@ fn liquidation_fees_are_charged_once_and_split_with_the_keeper() {
         .run(|e| e.acct_post_liquidation_fill(&close, u(99 * ATOM), &addr(KEEPER)))
         .unwrap();
     assert_eq!(fee, u(0));
-    s.custody().check();
+    s.custody_check();
 }

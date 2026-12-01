@@ -798,6 +798,7 @@ fn session_market(t0: u64, t: u64) -> Sim {
     l.deployment_cap_x = U256s::of(u(5));
     let settings = EngineSettings {
         profile: PricingProfile::FastTestnet,
+        market_key: MARKET,
         ..EngineSettings::default()
     };
     s.custody();
@@ -834,10 +835,7 @@ fn step(s: &mut Sim, i: usize, r: &[u64], seq: &mut u64, ids: &[u32]) -> String 
                 ask_depth_lots: u(500),
                 source_rules_hash: l.index_rules_hash,
             };
-            let mut digest = [0u8; 32];
-            digest[..8].copy_from_slice(&seq.to_le_bytes());
-            digest[31] = 1;
-            s.run(|e| e.submit_observation(&o, &addr(SIGNER), digest))
+            s.run(|e| e.submit_observation(&o, &addr(SIGNER), e.observation_digest(&o)))
                 .map(|()| "0".into())
         }
         SAMPLE => s
@@ -883,25 +881,8 @@ fn step(s: &mut Sim, i: usize, r: &[u64], seq: &mut u64, ids: &[u32]) -> String 
         ALLOCATE => {
             let w = who(r[1]);
             let atoms = u(u128::from(r[2]));
-            let reserve = r[3] == 1;
-            s.run(|e| {
-                let c = e.host.custody.as_mut().unwrap();
-                let mut usr = *c.user(&w);
-                collateral::allocate(&mut usr, &mut c.market, atoms)?;
-                c.users.insert(w, usr);
-                if reserve {
-                    e.on_reserve_allocate(&w, atoms)?;
-                } else {
-                    e.on_allocate(&w, atoms)?;
-                }
-                e.host.events.push(Event::Allocation {
-                    market: MARKET,
-                    owner: w,
-                    atoms,
-                    reserve,
-                });
-                Ok("0".into())
-            })
+            s.run(|e| e.vault_allocate(&w, atoms, r[3] == 1))
+                .map(|()| "0".into())
         }
         RELEASE => s
             .run(|e| e.release(&who(r[1]), u(u128::from(r[2]))))
@@ -1009,11 +990,12 @@ fn final_state(s: &mut Sim) -> Vec<String> {
         m.oi_all_lots.get(),
         m.market_order_epoch
     ));
+    let mc = s.m.custody;
     let c = s.custody();
     out.push(format!(
         "S|Vault|{}|{}|{}|{}",
-        c.market.market_atoms.get(),
-        c.market.market_debit_q.get(),
+        mc.market_atoms.get(),
+        mc.market_debit_q.get(),
         c.vault.recognized_atoms.get(),
         c.vault.total_fee_escrow_q.get()
     ));
@@ -1040,7 +1022,7 @@ fn replay(session: &serde_json::Value, t0: u64, t: u64) -> Vec<String> {
             lines.push(event_line(&e));
         }
     }
-    s.custody().check();
+    s.custody_check();
     lines.extend(final_state(&mut s));
     lines
 }

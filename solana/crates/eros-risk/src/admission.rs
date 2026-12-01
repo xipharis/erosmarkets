@@ -450,14 +450,13 @@ impl<H: Host> Engine<'_, H> {
         if lots == I256::ZERO {
             return Ok(false);
         }
-        let p = self.effective_params(c.economic_time);
-        let m = margin::side_margin(
+        let m = self.side_margin_at(
+            c.economic_time,
             abs(lots),
             lots > I256::ZERO,
             c.mark_wad,
             U256::from(c.secs_to_t),
             U256::from(c.economic_time),
-            &p.get(),
         )?;
         let st = margin::health(cash_q, lots, c.mark_wad, &m)?.status;
         Ok(st == Status::BelowMm || st == Status::Nonpositive)
@@ -515,16 +514,16 @@ impl<H: Host> Engine<'_, H> {
             mm_q: U256::ZERO,
         };
         if lots != I256::ZERO {
-            let p = self.effective_params(c.economic_time);
-            s.mm_q = margin::side_margin(
-                abs(lots),
-                lots > I256::ZERO,
-                c.mark_wad,
-                U256::from(c.secs_to_t),
-                U256::from(c.economic_time),
-                &p.get(),
-            )?
-            .mm_q;
+            s.mm_q = self
+                .side_margin_at(
+                    c.economic_time,
+                    abs(lots),
+                    lots > I256::ZERO,
+                    c.mark_wad,
+                    U256::from(c.secs_to_t),
+                    U256::from(c.economic_time),
+                )?
+                .mm_q;
         }
         Ok(s)
     }

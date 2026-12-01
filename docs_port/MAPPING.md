@@ -26,13 +26,15 @@ Chain-forced deviations are numbered in [`SPEC_DELTAS.md`](SPEC_DELTAS.md) (`SD-
 | `Global` | Anchor account | PDA `["global"]` | governance, collateral mint + decimals, treasury, registry signer (eros-oracle PDA), resolution signer (eros-oracle PDA), backstop allocator, version (`MarketFactory` immutables, `CollateralVault.governor`). |
 | `CollateralVault` | Anchor account | PDA `["collateral_vault"]` | `recognizedAtoms`, `totalFeeEscrowQ`. |
 | collateral token account | SPL token account | PDA `["collateral_vault", "token"]`, authority `CollateralVault` | All collateral, as on EVM where one vault holds every market's atoms. |
-| `VaultAccount` | Anchor account | PDA `["vault_account", owner]` | `freeAtoms(owner)`, `keeperPoolQ(owner)`, `feeEscrowQ(owner)`. Created on first deposit; the payer pays rent. |
+| `VaultAccount` | zero-copy | PDA `["vault_account", owner]` | `freeAtoms(owner)`, `feeEscrowQ(owner)`. Created on first deposit; the payer pays rent. The treasury's is created by `initialize_global`. (`marketAtoms`, `marketDebitQ`, `keeperPoolQ` and `claimAtoms` are per market and live in the `Market`, SD-23.) |
 | `Market` | zero-copy | PDA `["market", market_id]` (`market_id` = EVM `bytes32`) | Listing and listing hash, stage, risk profile, epoch, funding/premium, reserve and fee ledgers, pricing state, halt/settlement/claims state, `marketAtoms`, `marketDebitQ`, plus the addresses of its `Book`, `TraderTable` and `ObservationStore`. |
 | `Book` | zero-copy, **keypair account** | created by the client with `SystemProgram.createAccount`, address stored in `Market` | `Book.sol` state: bitmaps, 999×2 levels, order slab (SD-05). |
 | `TraderTable` | zero-copy, **keypair account** | as above | One row per trader id (≤ 1024): `RiskStorage.Account` plus reservation, frozen value, raw claim, trader atoms, claimed flag, keeper Q, claim atoms (SD-06). |
 | `TraderIndex` | Anchor account | PDA `["trader", market, owner]` | owner → trader id (`participantId`, `registered`). Created on first allocation. |
 | `ObservationStore` | zero-copy, **keypair account** | as above | `ObservationStore` rings: 3 series × 1024 `Cum`, plus source states (SD-07). |
-| `ReserveShare` | Anchor account | PDA `["reserve_share", market, owner]` | `ReserveVault` per-holder `shares`, `noticeAt`, `noticedShares`, `preparedAtoms`, `redeemed`. Totals live in `Market`. |
+| `ReserveVault` | zero-copy, **keypair account** | created by the client, address stored in `Market` | `ReserveVault` holders (≤ 256: `shares`, `noticeAt`, `noticedShares`, `preparedAtoms`, `redeemed`, claim atoms) and totals (SD-23; replaces the per-holder `ReserveShare` PDA). |
+| `KeeperLedger` | zero-copy | PDA `["keeper", market, keeper]` | `keeperQ[keeper]` of one market; created on the keeper's first liquidation (SD-23). |
+| `ParamsBuffer` | zero-copy | PDA `["params", market]` | A risk profile written in chunks by governance before `stage_risk_params` (SD-22). |
 | `BackstopPool` | Anchor account | PDA `["backstop"]` | `earmarkedAtoms`/`spentAtoms` per market are stored on the `Market`. |
 | backstop token account | SPL token account | PDA `["backstop", "token"]` | Backstop funds. |
 
@@ -291,7 +293,7 @@ Source: `contracts/src/engine/BookRiskEngine.sol` → **eros-engine**
 | `fn BookRiskEngine.snapshotComplete` snapshotComplete() | account read: `Market`.snapshot_complete | read | |
 | `fn BookRiskEngine.snapshotLots` snapshotLots() | account read: `Market`.snapshot_lots | read | |
 | `fn BookRiskEngine.sourceState` sourceState(bytes32) | account read: `ObservationStore` source state | read | |
-| `fn BookRiskEngine.stageRiskParams` stageRiskParams(tuple) | `eros-engine::stage_risk_params` | `Global.governance` | |
+| `fn BookRiskEngine.stageRiskParams` stageRiskParams(tuple) | `eros-engine::write_params` (chunks) + `eros-engine::stage_risk_params` | the listing governance | The profile does not fit one transaction (SD-22). |
 | `fn BookRiskEngine.submitObservation` submitObservation(tuple,bytes) | `eros-engine::submit_observation` | any relayer; source key signs via Ed25519 precompile | EIP-712 + ECDSA → ed25519 domain digest (SD-08). |
 | `fn BookRiskEngine.sweepCount` sweepCount() | account read: `Market`.sweep_count | read | |
 | `fn BookRiskEngine.sweepCutoff` sweepCutoff() | account read: `Market`.sweep_cutoff | read | |
@@ -440,19 +442,19 @@ Source: `contracts/src/vaults/CollateralVault.sol` → **eros-engine**
 |---|---|---|---|
 | `ctor CollateralVault.constructor` constructor(address,address) | `eros-engine::initialize_global` | deployer / governance | Creates `Global`, `CollateralVault` and its token account. |
 | `fn CollateralVault.addBackingFromEngine` addBackingFromEngine(uint256) | internal (engine-only) | n/a | SD-09. |
-| `fn CollateralVault.allocate` allocate(address,uint256,bool) | `eros-engine::allocate` | owner | Also runs the engine side (`onAllocate`/`onReserveAllocate`) in the same ix; creates `TraderIndex` (SD-09). |
+| `fn CollateralVault.allocate` allocate(address,uint256,bool) | `eros-engine::allocate` (`reserve = false`) / `eros-engine::allocate_reserve` (`reserve = true`) | owner | Also runs the engine side (`onAllocate`/`onReserveAllocate`) in the same ix; `allocate` creates `TraderIndex` and grows the trader table (SD-09, SD-23). |
 | `fn CollateralVault.assignKeeperFee` assignKeeperFee(address,uint256) | internal (engine-only) | n/a | SD-09. |
 | `fn CollateralVault.claim` claim(address,address) | `eros-engine::claim` | permissionless (pays the owner) | Runs `onCashClaim` inline (SD-09). |
-| `fn CollateralVault.claimAtoms` claimAtoms(address,address) | account read: `VaultAccount(owner)` | read | |
+| `fn CollateralVault.claimAtoms` claimAtoms(address,address) | account read: the owner's trader, reserve-holder or treasury entitlement in `Market(engine)` (SD-23) | read | |
 | `fn CollateralVault.deposit` deposit(uint256) | `eros-engine::deposit` | owner | SPL `transfer_checked` user → collateral token account; creates `VaultAccount`. |
 | `fn CollateralVault.engines` engines(address) | account read: `VaultAccount(owner)` | read | |
 | `fn CollateralVault.escrow` escrow(address,uint256) | internal (engine-only) | n/a | SD-09. |
 | `fn CollateralVault.feeEscrowQ` feeEscrowQ(address) | account read: `VaultAccount(owner)` | read | |
 | `fn CollateralVault.freeAtoms` freeAtoms(address) | account read: `VaultAccount(owner)` | read | |
 | `fn CollateralVault.governor` governor() | account read: `CollateralVault`.governor | read | |
-| `fn CollateralVault.keeperPoolQ` keeperPoolQ(address) | account read: `VaultAccount(owner)` | read | |
-| `fn CollateralVault.marketAtoms` marketAtoms(address) | account read: `VaultAccount(owner)` | read | |
-| `fn CollateralVault.marketDebitQ` marketDebitQ(address) | account read: `VaultAccount(owner)` | read | |
+| `fn CollateralVault.keeperPoolQ` keeperPoolQ(address) | account read: `Market(engine)`.custody.keeper_pool_q (SD-23) | read | |
+| `fn CollateralVault.marketAtoms` marketAtoms(address) | account read: `Market(engine)`.custody.market_atoms (SD-23) | read | |
+| `fn CollateralVault.marketDebitQ` marketDebitQ(address) | account read: `Market(engine)`.custody.market_debit_q (SD-23) | read | |
 | `fn CollateralVault.reclassifyFees` reclassifyFees(address,uint256,uint256) | internal (engine-only) | n/a | SD-09. |
 | `fn CollateralVault.recognizedAtoms` recognizedAtoms() | account read: `CollateralVault`.recognized_atoms | read | |
 | `fn CollateralVault.registerEngine` registerEngine(address) | internal (part of `eros-engine::create_market`) | n/a | A market exists iff its `Market` PDA exists. |
@@ -736,23 +738,23 @@ Source: `contracts/src/vaults/ReserveVault.sol` → **eros-engine**
 |---|---|---|---|
 | `ctor ReserveVault.constructor` constructor(address) | part of `eros-engine::create_market` | deployer / governance | Reserve totals live in `Market`. |
 | `fn ReserveVault.activate` activate() | internal (engine-only) | n/a | SD-09. |
-| `fn ReserveVault.active` active() | account read: `Market` (reserve totals).active | read | |
+| `fn ReserveVault.active` active() | account read: `ReserveVault` (totals).active | read | |
 | `fn ReserveVault.consume` consume(address) | internal (engine-only) | n/a | SD-09. |
-| `fn ReserveVault.engine` engine() | account read: `Market` (reserve totals).engine | read | |
+| `fn ReserveVault.engine` engine() | account read: `ReserveVault` (totals).engine | read | |
 | `fn ReserveVault.finish` finish() | internal (engine-only) | n/a | SD-09. |
-| `fn ReserveVault.holderCount` holderCount() | account read: `Market` (reserve totals).holder_count | read | |
-| `fn ReserveVault.holders` holders(uint256) | account read: enumerate `ReserveShare(market, *)` accounts (getProgramAccounts / indexer) | read | |
+| `fn ReserveVault.holderCount` holderCount() | account read: `ReserveVault` (totals).holder_count | read | |
+| `fn ReserveVault.holders` holders(uint256) | account read: `ReserveVault.holders[i]` (SD-23) | read | |
 | `fn ReserveVault.maxRedeem` maxRedeem(address) | `view_max_redeem(owner)` | read | |
 | `fn ReserveVault.mintSeed` mintSeed(address,uint256) | internal (engine-only) | n/a | SD-09. |
 | `fn ReserveVault.notice` notice() | `eros-engine::reserve_notice` | reserve holder | |
-| `fn ReserveVault.noticeAt` noticeAt(address) | account read: `ReserveShare(market, owner)` | read | |
-| `fn ReserveVault.noticedShares` noticedShares(address) | account read: `ReserveShare(market, owner)` | read | |
+| `fn ReserveVault.noticeAt` noticeAt(address) | account read: `ReserveVault` holder row (SD-23) | read | |
+| `fn ReserveVault.noticedShares` noticedShares(address) | account read: `ReserveVault` holder row (SD-23) | read | |
 | `fn ReserveVault.prepare` prepare(address,uint256) | internal (engine-only) | n/a | SD-09. |
-| `fn ReserveVault.prepared` prepared() | account read: `Market` (reserve totals).prepared | read | |
-| `fn ReserveVault.preparedAtoms` preparedAtoms(address) | account read: `ReserveShare(market, owner)` | read | |
-| `fn ReserveVault.redeemed` redeemed(address) | account read: `ReserveShare(market, owner)` | read | |
-| `fn ReserveVault.shares` shares(address) | account read: `ReserveShare(market, owner)` | read | |
-| `fn ReserveVault.totalShares` totalShares() | account read: `Market` (reserve totals).total_shares | read | |
+| `fn ReserveVault.prepared` prepared() | account read: `ReserveVault` (totals).prepared | read | |
+| `fn ReserveVault.preparedAtoms` preparedAtoms(address) | account read: `ReserveVault` holder row (SD-23) | read | |
+| `fn ReserveVault.redeemed` redeemed(address) | account read: `ReserveVault` holder row (SD-23) | read | |
+| `fn ReserveVault.shares` shares(address) | account read: `ReserveVault` holder row (SD-23) | read | |
+| `fn ReserveVault.totalShares` totalShares() | account read: `ReserveVault` (totals).total_shares | read | |
 | `error ReserveVault.Locked` | `eros-engine` error `Locked` | | |
 | `error ReserveVault.Unauthorized` | `eros-engine` error `Unauthorized` | | |
 
@@ -1105,7 +1107,7 @@ Source: `oracle/src/integration/RegistryBookRiskEngine.sol` → **eros-engine**
 | `fn RegistryBookRiskEngine.snapshotComplete` snapshotComplete() | account read: `Market`.snapshot_complete | read | |
 | `fn RegistryBookRiskEngine.snapshotLots` snapshotLots() | account read: `Market`.snapshot_lots | read | |
 | `fn RegistryBookRiskEngine.sourceState` sourceState(bytes32) | account read: `ObservationStore` source state | read | |
-| `fn RegistryBookRiskEngine.stageRiskParams` stageRiskParams(tuple) | `eros-engine::stage_risk_params` | `Global.governance` | |
+| `fn RegistryBookRiskEngine.stageRiskParams` stageRiskParams(tuple) | `eros-engine::write_params` (chunks) + `eros-engine::stage_risk_params` | the listing governance | The profile does not fit one transaction (SD-22). |
 | `fn RegistryBookRiskEngine.submitObservation` submitObservation(tuple,bytes) | `eros-engine::submit_observation` | any relayer; source key signs via Ed25519 precompile | EIP-712 + ECDSA → ed25519 domain digest (SD-08). |
 | `fn RegistryBookRiskEngine.sweepCount` sweepCount() | account read: `Market`.sweep_count | read | |
 | `fn RegistryBookRiskEngine.sweepCutoff` sweepCutoff() | account read: `Market`.sweep_cutoff | read | |

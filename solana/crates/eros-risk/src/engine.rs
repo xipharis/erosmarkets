@@ -29,7 +29,14 @@ pub struct Engine<'a, H: Host> {
     pub(crate) ctx: Option<crate::context::RiskContext>,
     /// LiquidationBookAdapter `_liqActive/_liqKeeper/_liqTarget` (reset after every close).
     pub(crate) liq: LiqCtx,
+    /// Owner -> row hints supplied by the program from its `TraderIndex` accounts, so a lookup
+    /// needs no scan of the table. A hint is used only after it is verified against the row.
+    hints: [(Addr, u32); MAX_HINTS],
+    hint_len: usize,
 }
+
+/// Owner -> row hints per instruction.
+pub const MAX_HINTS: usize = 4;
 
 /// The forced-reduction grant of one liquidation book close.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -76,6 +83,17 @@ impl<'a, H: Host> Engine<'a, H> {
             auth: Auth::default(),
             ctx: None,
             liq: LiqCtx::default(),
+            hints: [(ZERO_ADDR, 0); MAX_HINTS],
+            hint_len: 0,
+        }
+    }
+
+    /// Record that `owner` is registered at `row`. Ignored when the hint table is full; a wrong
+    /// hint is never used (lookups verify it and fall back to the scan).
+    pub fn hint_row(&mut self, owner: &Addr, row: u32) {
+        if self.hint_len < MAX_HINTS {
+            self.hints[self.hint_len] = (*owner, row);
+            self.hint_len = self.hint_len.saturating_add(1);
         }
     }
 
@@ -122,7 +140,17 @@ impl<'a, H: Host> Engine<'a, H> {
     /// `participantId[owner] - 1`: the row of a registered owner. On-chain the `TraderIndex`
     /// PDA supplies the id; this scan is the reference behaviour used by tests.
     pub fn row_of(&self, owner: &Addr) -> Option<usize> {
-        self.rows[..self.participant_count()]
+        let n = self.participant_count();
+        for (who, row) in &self.hints[..self.hint_len] {
+            let row = *row as usize;
+            if who == owner && row < n {
+                let a = &self.rows[row].acct;
+                if a.registered != 0 && a.owner == *owner {
+                    return Some(row);
+                }
+            }
+        }
+        self.rows[..n]
             .iter()
             .position(|r| r.acct.registered != 0 && r.acct.owner == *owner)
     }

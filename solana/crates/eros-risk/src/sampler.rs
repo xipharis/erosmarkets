@@ -66,6 +66,8 @@ pub struct EngineSettings {
     pub max_halvings: u64,
     /// Fee hooks; 0 in `BookRiskEngine`.
     pub taker_fee_wad: U256,
+    /// This market's address (the `Market` PDA on-chain).
+    pub market_key: Addr,
 }
 
 impl Default for EngineSettings {
@@ -74,8 +76,31 @@ impl Default for EngineSettings {
             profile: PricingProfile::Production,
             max_halvings: 64,
             taker_fee_wad: U256::ZERO,
+            market_key: [0; 32],
         }
     }
+}
+
+/// `BookRiskEngine`'s first constructor checks (they need neither the clock nor storage). The
+/// factory runs them, then `validate_listing`, before it creates a market, so an invalid
+/// listing never takes a market id (on EVM the whole deployment reverts).
+pub fn check_engine_config(treasury: &Addr, l: &ListingS) -> R<()> {
+    let cap = l.deployment_cap_x.get();
+    let liq = l.max_liq_lots_per_slot;
+    if cap == U256::ZERO
+        || cap > U256::new(5)
+        || on(l.funding_enabled)
+        || l.max_traders != 1024
+        || (cap == U256::ONE && liq != 0)
+        || (cap > U256::ONE && liq == 0)
+        || liq > MAX_LIQ_LOTS
+    {
+        return Err(RiskError::UnsafeInitialConfiguration);
+    }
+    if *treasury == ZERO_ADDR || l.registry == ZERO_ADDR {
+        return Err(RiskError::InvalidDeploymentDependency);
+    }
+    Ok(())
 }
 
 impl<H: Host> Engine<'_, H> {
@@ -88,31 +113,17 @@ impl<H: Host> Engine<'_, H> {
         l: &ListingS,
         settings: &EngineSettings,
     ) -> R<()> {
-        let cap = l.deployment_cap_x.get();
-        let liq = l.max_liq_lots_per_slot;
-        if cap == U256::ZERO
-            || cap > U256::new(5)
-            || on(l.funding_enabled)
-            || l.max_traders != 1024
-            || (cap == U256::ONE && liq != 0)
-            || (cap > U256::ONE && liq == 0)
-            || liq > MAX_LIQ_LOTS
-        {
-            return Err(RiskError::UnsafeInitialConfiguration);
-        }
-        if *treasury == ZERO_ADDR || l.registry == ZERO_ADDR {
-            return Err(RiskError::InvalidDeploymentDependency);
-        }
+        check_engine_config(treasury, l)?;
         self.init_storage(treasury, l.scheduled_t, false, false)?;
         self.m.price.profile = settings.profile as u8;
         let c = &mut self.m.cfg;
         c.premium_load_wad.set(Q);
         c.max_halvings = settings.max_halvings;
         c.taker_fee_wad.set(settings.taker_fee_wad);
-        let mut p = ParamsS {
-            template: l.template,
-            ..ParamsS::default()
-        };
+        c.market_key = settings.market_key;
+        // On the heap: `ParamsS` (~2.9 KB) does not fit an SBF stack frame beside the rest.
+        let mut p: alloc::boxed::Box<ParamsS> = bytemuck::zeroed_box();
+        p.template = l.template;
         p.deployment_cap_x.set(U256::ONE);
         self.init_market(l, &p)
     }
@@ -348,10 +359,11 @@ impl<H: Host> Engine<'_, H> {
     /// the book now.
     pub fn sample_perp(&mut self, book: &Book<'_>) -> R<bool> {
         let slot = self.slot();
-        if self.m.sample.last_sampling_slot == slot {
+        if on(self.m.sample.has_sampled) && self.m.sample.last_sampling_slot == slot {
             return Err(RiskError::SameBlockBookSample);
         }
         self.m.sample.last_sampling_slot = slot;
+        self.m.sample.has_sampled = 1;
         let c = self.pricing_context()?;
         let pending = self.m.sample;
         if c.halted {
@@ -361,7 +373,7 @@ impl<H: Host> Engine<'_, H> {
         let quote = self.book_depth_at(book, &c)?;
         let carry = self.profile().book_carry();
         let mut published = false;
-        if pending.observed_slot != 0 {
+        if on(pending.has_pending) {
             let age = c.economic_time.ck_sub(pending.observed_at)?;
             let checkpoint_same =
                 pending.index_checkpoint == self.index_checkpoint_at(pending.observed_at)?;
@@ -416,6 +428,7 @@ impl<H: Host> Engine<'_, H> {
             s.market_epoch = self.m.acct.market_order_epoch;
             s.risk_version = c.risk_version;
             s.observed_slot = slot;
+            s.has_pending = 1;
             s.index_checkpoint = checkpoint;
             self.host.emit(Event::BookDepthCaptured {
                 observed_at: c.economic_time,
@@ -430,10 +443,12 @@ impl<H: Host> Engine<'_, H> {
     /// `delete _pendingBookSample` (the sampling clocks are separate storage on EVM).
     fn clear_pending(&mut self) {
         let s = &mut self.m.sample;
-        let (last_sampling, last_capture) = (s.last_sampling_slot, s.last_capture_time);
+        let (last_sampling, last_capture, sampled) =
+            (s.last_sampling_slot, s.last_capture_time, s.has_sampled);
         *s = SampleState {
             last_sampling_slot: last_sampling,
             last_capture_time: last_capture,
+            has_sampled: sampled,
             ..SampleState::default()
         };
     }
