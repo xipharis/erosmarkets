@@ -54,10 +54,11 @@ jobs:
           python3 solana/scripts/check_mapping.py
           python3 -m unittest solana/scripts/test_check_mapping.py
           python3 solana/scripts/check_deltas.py
-      - name: R6b Solidity samples still match the committed comparison data (kernel CP02, book CP03)
+      - name: R6b Solidity samples still match the committed comparison data (kernel CP02, book CP03, engine CP04)
         run: |
           python3 solana/scripts/sample_solidity_kernel.py --check
           python3 solana/scripts/sample_solidity_book.py --check
+          python3 solana/scripts/sample_solidity_engine.py --check
 
   reference:
     name: R3 Python reference (math suites)
@@ -159,7 +160,9 @@ jobs:
           for p in programs/*/ tests/math-bench/; do
             cargo-build-sbf --tools-version v1.57 --manifest-path "$p/Cargo.toml" --sbf-out-dir target/deploy 2>&1 | tee -a sbf-build.log
           done
-          cargo-build-sbf --tools-version v1.57 --manifest-path crates/eros-math/Cargo.toml 2>&1 | tee -a sbf-build.log
+          for c in eros-math eros-book eros-risk; do
+            cargo-build-sbf --tools-version v1.57 --manifest-path "crates/$c/Cargo.toml" 2>&1 | tee -a sbf-build.log
+          done
           if grep -E "overflows the maximum allowed frame space|overwrites values in the frame" sbf-build.log; then
             echo "SBF stack frame overflow"; exit 1
           fi

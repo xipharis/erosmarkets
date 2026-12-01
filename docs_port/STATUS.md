@@ -12,7 +12,7 @@ Status values: `not_started` · `in_progress` · `blocked` (say on what) · `unv
 | CP01 | Inventory & EVM→Solana mapping | CP00 | done | see turn log | 1,145 EVM items mapped; 18 spec deltas (SD-04, SD-05, SD-11 await owner approval); capacity estimates |
 | CP02 | Math kernel crate | CP01 | done | see turn log | Kernel bit-exact vs Python reference and Solidity; SBF build; CU measured; WASM preview package passes the same vectors |
 | CP03 | Order book crate | CP02 | done | see turn log | Rust book replays a 900-action Solidity session identically (1,607 lines); invariants and workflows pass; SBF build clean |
-| CP04 | Risk & clearing crate | CP03 | not_started | | |
+| CP04 | Risk & clearing crate | CP03 | done | `eros-risk`: 89 tests incl. a line-for-line replay of three Solidity `BookRiskEngine` sessions and gates G0–G7 | |
 | CP05 | Engine program | CP04 | not_started | | |
 | CP06 | Engine tests & parity | CP05 | not_started | | |
 | CP07 | Oracle programs | CP02 | not_started | | |
@@ -241,6 +241,89 @@ Status values: `not_started` · `in_progress` · `blocked` (say on what) · `unv
 - **Real vs mock:** the book is real. Risk is the scripted double, identical to the Solidity harness's scripted hooks; real risk joins in CP04.
 - **Capacity:** measured layout sizes are recorded in `CAPACITY.md` §1: the book's fixed part is 48,272 B; 16,384 orders ≈ 10.37 SOL rent.
 - **Next:** CP04 (risk and clearing crate).
+
+### 2026-12-02 agent — CP04 (modules a–f)
+- **Did:** ported the whole risk and clearing engine to `solana/crates/eros-risk`, one module at a time (read a part, port it, test it):
+  - (a) storage and the accounting base;
+  - (b) funding, premium, account sync and epochs;
+  - (c) takeover, freeze, floor page, snapshot, payout, claims, the `ReserveVault`, and the `CollateralVault` ledger logic;
+  - (d) price ingress, observation rings, risk pricing, source guards, listing/calibration and the monitor;
+  - (e) the accounting↔risk bridge, ClearingCore, liquidation fees, order reservations, admission, the `BookRiskHooks` implementation joining `eros-book`, the lifecycle (stage sync, grace) and previews;
+  - (f) floor sweep, liquidation (pair, book close, takeover), views, resolution, INVALID price, settlement controller, depth sampler and the `BookRiskEngine` constructor.
+- **Storage:** zero-copy Pod structs, with wide integers stored as little-endian `u64` words. The state machine is pure: clock, events, custody effects and hashing come through `Host`. Every error keeps its Solidity name.
+- **Behaviour kept from EVM, including quirks:**
+  - unwritten `_res`/`_permit` storage is all zero (`minAskTick = 0`), not `emptySums()`;
+  - a placement during the backing floor reverts `BadState` inside the posting, not at the risk gate;
+  - the release decision uses raw `_params`, not the effective params.
+- **Not ported, because nothing in the EVM engine calls it** (recorded in module docs):
+  - OrderRisk sidecars;
+  - `_setReservations`, `_releaseOldReservation`, `_reserveFill`;
+  - the backstop/recovery entry points (`_bindBackstop`, `_applyBackstop`, `_enableListedRecovery`);
+  - `_classifyAmend`, `_riskAmendDown`, `_cancelAllTopLevel`;
+  - `_riskAccrualCutoff`, `_riskFundingCutoff`.
+- **Settings the EVM fixed by chain or code:**
+  - pricing profile (SD-19);
+  - `max_halvings` (SD-03a; 64 for now, CP05 measures);
+  - a taker-fee seam that is 0 in `BookRiskEngine` (the EVM fee test harnesses set it).
+- **Commits:** none yet.
+- **Tests (command → exit code):**
+  - `cargo test -p eros-risk` → 0, 48 tests in 12 files. Highlights:
+    - lifecycle YES/NO/INVALID through the book, hourly rollovers, the T−12.5 h/T−12 h/T−1 h wind-down, floor sweep, halt, snapshot and payout chunks, and claims. Payouts are hand arithmetic, and the vault custody identity is checked after every step.
+    - liquidation cascade into book bids, per-slot pacing, thin liquidity never triggering a takeover, and takeover only at fresh equity ≤ 0.
+    - ring-wrap TWAPs against an independent per-second integral.
+    - the FastStartup port, with the Solidity expected values: activation at exactly +60 s, mark 0.50.
+    - preview cap equals executed cap under leverage.
+    - SD-02, SD-01 and SD-07 named tests.
+  - `cargo clippy --workspace --all-targets -D warnings` → 0; `cargo fmt --all --check` → 0
+  - `cargo test --workspace --exclude eros-math-bench` → 0 (79 tests)
+  - `cargo-build-sbf` for `eros-risk` → 0, with 0 frame-overflow lines. A library crate's frame check is only conclusive when it's linked into a program, so CP05 re-checks it.
+  - `check_mapping` → 0; `check_deltas` → 0 (11 of 44 named tests exist).
+- **Standing suite:** skipped, because its inputs are unchanged: R1/R2 (no `contracts/` or `oracle/` change), R3 (`reference/`), R4 and R12 (`frontend/`).
+- **Real vs mock:** the engine, book and vault ledger are real. The host is a recording test double; signature checks happen outside the state machine by design.
+- **Spec deltas:** SD-21 added (identifier hashes; 32-bin envelope storage).
+- **Capacity:** `CAPACITY.md` §1a, measured layouts.
+- **Next:** CP04g, the generated forge harness on the real `BookRiskEngine` with a line-for-line Rust replay, plus the gate (G0–G7) and audit-regression suites. CP04 is not `done` until then.
+
+### 2026-12-02 agent — CP04g (differential replay, gates, audit regressions) → CP04 done
+- **Did:**
+  - Wrote `solana/scripts/sample_solidity_engine.py`. It generates the test-only `contracts/test/port/EngineSample.t.sol`, which runs three scripted sessions on the unchanged `BookRiskEngine`: real CollateralVault, MockUSDC and MockResolutionAuthority, chain id 10143 (FastTestnet), about 4,000 actions each.
+  - Each session covers: deposits and allocations, activation, warm-up quoting, signed observations, `samplePerp`, the calibrated profile staged and activated at a rollover, 24 hourly rollovers, trading windows, a leveraged stress window with liquidations, the floor sweep, monitor actions, halt (early via finality / scheduled), YES/NO/INVALID (fallback), snapshot and payout chunks, claims, LP notice and redemption, treasury and keeper withdrawals.
+  - Python decodes every engine and vault log into canonical lines; bytes32 values become first-seen labels (SD-21). The vector keeps the actions plus a per-action line count and hash; the full lines go to `artifacts/port/CP04/` (gitignored).
+  - `tests/differential.rs` replays all three sessions on `eros-risk` + `eros-book` + the vault ledger. **Every action matches, about 43,000 lines in all.** A planted one-second change to the surcharge window is caught at action 2094.
+  - Every difference found on the way was a harness or test bug:
+    - forge records logs of reverted calls;
+    - a `vm.prank` consumed by a getter;
+    - a shadowed constant in the Rust test.
+  - The sessions skip unless `EROS_ENGINE_SAMPLE` is set (the generator sets it), so R1 is unchanged.
+- **Gate equivalence** (same fixtures and expected values; the EVM mock book is replaced by real `eros-book` orders):
+  - G0 units/enums/oracle map/rounding/smoke/fuzz-agreement, G1 directed primitives and the combined trace, G2 admission/envelope/funding/premium/cutoffs/payoffs: ported (11 tests).
+  - G3 allocation, contexts, bootstrap path, guarded release ×2: ported (5).
+  - G4 rest/fill/fees, funding old-then-new OI with neutral touches, stale epoch, rollover blocking, cancel-then-withdraw: ported (5). `test_unexpectedAssertionRollsBackAllFills` is not ported. It needs EVM fault injection (`CombinedEngineFault`), and the property it checks (a failed instruction discards every write) is transaction atomicity, which the harness models by restoring the snapshot on any error.
+  - G5 book close/keeper fees, pair reduction, takeover, floor sweep, halt during rollover ×4 states: ported (5).
+  - G6 NO/YES/INVALID-TWAP/INVALID-fallback/fee fraction: ported. Constant-work finality is ported as "no trader row changes, same events at 2 and 34 accounts"; CP05 measures CU (6).
+  - G7 EndToEnd ×5 and ReleaseDefaults: ported (6).
+- **Finding:** G5 and EndToEnd call `liquidate(…, maxExaminations = 64)` against the mock book. Against the real book, and so in the production `BookRiskEngine` with `maxFills = 8`, the forced IOC reverts `BadMaxFills` above 8. The Rust ports use 8 and assert the 64 case reverts. This is EVM behaviour, not a port difference.
+- **Audit regressions:** A-F01 (pre-activation exit after T) and A-F03 (protocol fee stays separately classified) ported with the Solidity expected values. A-F02 is a kernel property, covered by `eros-math` `premium_cumulative_matches_reference_exactly` on the same 32 vectors.
+- **CI:**
+  - `solana-port.yml` R6b now runs `sample_solidity_engine.py --check`.
+  - The SBF job also builds `eros-book` and `eros-risk`.
+- **Tests (command → exit code):**
+  - `cargo test -p eros-risk` → 0 (89 tests)
+  - `cargo test --workspace --exclude eros-math-bench` → 0 (120)
+  - `cargo fmt --all --check` → 0; `cargo clippy --workspace --all-targets -D warnings` → 0
+  - `export_math_vectors.py --check` → 0; WASM preview build and test → 0
+  - SBF builds of every program, the bench, eros-math, eros-book and eros-risk → 0, with 0 frame-overflow lines; `cargo test -p eros-math-bench --test cu` → 0
+  - R1 (`FOUNDRY_PROFILE=ci`, fast fuzz) → 0: 931 passed, 3 skipped (the engine sessions)
+  - R2 `oracle/` → 0 (355)
+  - R14 guards → 0
+  - kernel, book and engine sample `--check` → 0
+- **Seeds:** sessions `0x45524f530401/02/03`; the G0/G1 property streams use seeds `0x4552_4f53` and `0x4552_4f53_0001`.
+- **Deviations from the CP04 plan, recorded:**
+  - The lifecycle payouts are hand arithmetic, not from the Python reference (it has no engine-level lifecycle). Both accounts stay fully backed, so the values are exact.
+  - The coverage-under-stress property is carried by the three randomized sessions: every posting asserts both reserve inequalities, and Solidity and Rust agree on every accept and reject.
+- **Standing suite:** R3 and R4 skipped, because `reference/` and `frontend/` are unchanged (both green in the CP02 CI run). R12 skipped, because nothing the browser shows changed.
+- **Real vs mock:** the engine, book and vault ledger are real; the Solidity side is the unchanged production engine.
+- **Next:** CP05 (engine program).
 
 Add newest entries at the bottom. Copy this template:
 

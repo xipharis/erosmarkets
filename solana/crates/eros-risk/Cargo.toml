@@ -9,6 +9,12 @@ rust-version.workspace = true
 [dependencies]
 eros-math = { path = "../eros-math" }
 eros-book = { path = "../eros-book" }
+bytemuck.workspace = true
+
+[dev-dependencies]
+sha2 = "=0.10.9"
+proptest.workspace = true
+serde_json.workspace = true
 
 [lints]
 workspace = true

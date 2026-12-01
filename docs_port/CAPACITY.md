@@ -36,6 +36,18 @@ The rows below are the CP01 estimates, kept for reference.
 - Grow the slab in steps of up to 10 KiB (≈ 116 orders) with a permissionless `grow_book`, paid by the caller.
 - Stop at a **maximum of 16,384 live orders per market**. The owner approves or changes this number.
 
+## 1a. Measured risk-engine layouts (CP04, `eros-risk::state`)
+
+Sizes are from `core::mem::size_of` of the Pod structs. Rent is `(bytes + 128) × 6,960` lamports.
+
+| Account | Size | Rent | Notes |
+|---|---|---|---|
+| `Market` header | 9,048 B | ≈ 0.064 SOL | Above the 8 KiB target: two `RiskParams` copies (active and staged, 2,952 B each, because of the 32-bin envelopes) make up 6,640 B. Fine for a CPI-created account (≤ 10 KiB). CP05 may move the params into their own account. |
+| `TraderRow` | 896 B / trader | | accounting 400 B + risk 320 B + settlement 176 B (the CP01 estimate was 656 B) |
+| ↳ table at 1,024 traders | 917,504 B | ≈ 6.39 SOL | |
+| `ObsStore` (3 × 1024 checkpoints of 112 B + INVALID record) | 344,304 B | ≈ 2.40 SOL | matches the CP01 estimate |
+| `ReserveVault` (256 holders × 144 B) | 36,912 B | ≈ 0.26 SOL | |
+
 ## 2. Global accounts
 
 | Account | Size | Notes |

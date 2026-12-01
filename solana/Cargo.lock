@@ -1517,8 +1517,12 @@ dependencies = [
 name = "eros-risk"
 version = "0.1.0"
 dependencies = [
+ "bytemuck",
  "eros-book",
  "eros-math",
+ "proptest",
+ "serde_json",
+ "sha2 0.10.9",
 ]
 
 [[package]]

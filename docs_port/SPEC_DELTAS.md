@@ -201,3 +201,9 @@ Status values: `proposed` (chosen by the agent, conservative, no approval needed
 - **Solana:** events are emitted with `emit_cpi!` (a self-CPI with data, not plain logs that can be truncated), keeping names and field order. Same-named errors become one variant per program, and the failing module is logged with `msg!`.
 - **Tests:** `every_mapped_event_is_emitted_by_some_workflow` (CP06), `indexer_projection_matches_scenario` (CP11).
 - **Approval:** no. **Status:** proposed.
+
+### SD-21 · Identifier hashes and bounded envelope storage in the risk engine
+- **EVM:** profile hashes, the listing hash, the tariff hash, the halt `snapshotId`, the finality id, the INVALID provenance hash, the book-depth fingerprint and the index checkpoint are `keccak256(abi.encode(...))`, some including `block.chainid` and `address(this)`. Envelope arrays in `RiskParams` are unbounded (`BookRiskEngine` limits a *calibrated* profile to 32 bins).
+- **Solana:** the same identifiers are a domain-separated 32-byte hash over the same fields in their stored (Pod) layout, through `Host::hash`. The program will use a hashing syscall. The values differ from the EVM ones by design, but every use of them compares for equality, so the behaviour is the same. Each stored envelope keeps at most 32 bins. A profile with more bins is rejected (`BadUnits`) even when uncalibrated. That case is meaningless on EVM too: uncalibrated means 1x full backing.
+- **Tests:** `parallel_history_activates_the_mark_mid_epoch_after_exactly_sixty_seconds` (CP04, the fingerprint and index checkpoint decide when a capture is sealed), `calibrated_profiles_must_be_structurally_sound` (CP04).
+- **Approval:** no. **Status:** proposed.
