@@ -1,0 +1,71 @@
+# Testing during the port
+
+Testing has two layers:
+1. **Checkpoint workflow tests.** Each checkpoint file lists these under "Workflow tests". They are written first and committed with that checkpoint.
+2. **The standing regression suite.** It's defined below and run in full at the end of every checkpoint, so earlier work and the live EVM product are re-checked every time.
+
+## What a good test looks like here
+
+- **Do test** multi-step journeys, state transitions and invariants across sequences. Good examples:
+  - deposit → place a resting order → partial fill → cancel the rest → withdraw, with balances checked at each step;
+  - a market walked through the leverage wind-down schedule;
+  - a liquidation cascade with an adversarial book;
+  - halt → bounded payout preparation in chunks → each trader claims exactly once.
+- **Do test** adversarial orderings: stale epochs, replayed signatures, wrong accounts passed into an instruction, the same mutable account passed twice, actions in the same slot, a CU-exhausting book, a cancel racing a fill.
+- **Do test** differential checks against an independent source: Python `Fraction` vectors, or the EVM implementation for parity. The expected numbers always come from the independent source.
+- **Don't** write one test per getter, constant or trivial helper. **Don't** copy and paste near-identical cases. Use a table- or property-driven test with good generators instead. **Don't** re-test what a lower layer already proves unless the composition itself is what's being tested.
+- Name each test after the workflow it proves (`deposit_trade_halt_claim_conserves_atoms`), not after a function.
+
+## Standing regression suite
+
+Run it from the repo root at the end of every checkpoint. Record each command and its exit code in the turn log. Rows marked "from CPxx" apply once that checkpoint is `done`.
+
+| # | Area | Command | Since |
+|---|---|---|---|
+| R1 | EVM engine (untouched) | `cd contracts && forge build --sizes && forge test` | CP00 |
+| R2 | EVM oracle (untouched) | `cd oracle && forge test` | CP00 |
+| R3 | Python reference | `python3 -m unittest discover -s reference/tests -t . -p 'test_*.py'` (CP00 confirms the exact invocation `scripts/check-task.sh` uses) | CP00 |
+| R4 | Frontend unit (EVM path) | `npm test --prefix frontend` and `npm run typecheck --prefix frontend` | CP00 |
+| R5 | Rust workspace | `cd solana && cargo test --workspace` | CP02 |
+| R6 | Reference-vector parity | `cd solana && cargo test -p eros-math --test reference_vectors` | CP02 |
+| R7 | Program tests + CU snapshot | `cd solana && anchor build && cargo test -p eros-engine-tests` and the CU snapshot check | CP05 |
+| R8 | EVM↔Solana parity harness | `bash solana/scripts/parity.sh` | CP06 |
+| R9 | Oracle program tests | `cd solana && cargo test -p eros-oracle-tests` | CP07 |
+| R10 | Services unit/integration | the per-service commands listed in CP10 | CP10 |
+| R11 | Local end-to-end | `python3 solana/scripts/local_stack.py --scenario all` | CP13 |
+| R12 | **Browser check** | the protocol below | CP00 (EVM) / CP12 (Solana) |
+
+If a row's tool is missing, that row is `unverified`, not passed.
+
+## Browser check protocol (R12)
+
+The agent uses the **`browser-skill`** skill (the `bsk` CLI driving a Chromium browser) to click through the app like a user. Load the skill first and follow its instructions. Playwright specs (`frontend/e2e`, `npm run test:e2e:browser`) are an additional automated layer, not a substitute for this hands-on pass.
+
+**Setup.** Start the frontend (`npm run dev --prefix frontend`) against the target the checkpoint names:
+- the EVM testnet deployment before CP12;
+- the local Solana stack from CP12;
+- devnet from CP14.
+
+Save screenshots and a short log under `artifacts/port/<CP>/browser/` and list them in the turn log.
+
+### Journey A: read-only (every checkpoint)
+
+1. Open `/` and `/markets`. The market list renders with prices and no error banners.
+2. Open a market (`/m/<engine or market id>`). The chart, order book depth, ticket, reserve panel and resolution panel all render, and the numbers are non-zero where the backend is running.
+3. Open `/docs`, `/resolution` and `/portfolio` while logged out. Each page loads, and nothing in the browser console is an error (read it through the skill).
+
+### Journey B: trading with a wallet (from CP12; on the EVM path before that, if a test wallet is available)
+
+1. Log in or connect with the human-provided test wallet. Use the faucet for test USDC, and request SOL airdrop on Solana targets.
+2. Deposit collateral. The balance updates in the money panel.
+3. Place a limit buy at a passive tick. It shows in open orders. Cancel it, and it disappears.
+4. Place an order that crosses a maker's quote. The fill shows in history, and position and margin update. Check that the leverage shown matches the ticket preview.
+5. Reduce or close the position, then withdraw. The wallet balance returns, minus fees and P&L.
+
+### Journey C: lifecycle (from CP13)
+
+1. On a market that has halted and resolved, the resolution story shows each stage.
+2. Claim the payout. The claim succeeds once, and the claim button then stays disabled.
+3. On a native market (from CP08/CP12), split USDC into YES+NO, trade YES on the spot terminal, merge back, and redeem after resolution.
+
+If no wallet or login is available to the agent, do Journey A only. Mark B and C `unverified (no wallet)` and say so in the report. Never mark them passed without having clicked through them.
