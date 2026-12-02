@@ -14,3 +14,4 @@ CARGO_PROFILE_DEV_DEBUG=0 cargo test -p eros-engine-tests --test cu \
   | tee /dev/stderr | grep -E '^\| ' > /dev/null
 echo "cu-check: engine instructions within snapshot (+5%) and at least 10% below 1,400,000 CU"
 python3 scripts/oracle_cu.py
+python3 scripts/oracle_cu.py --native

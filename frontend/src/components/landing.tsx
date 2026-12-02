@@ -173,12 +173,16 @@ function LiveTicker() {
 }
 
 function ActiveLiveTicker({ engine }: { engine: (typeof markets)[number]["engine"] }) {
-  const head = useHead();
-  const m = useMarket(engine, head.data?.number).data;
-  const now = useClock(head.data ? head.data.timestamp + BigInt(Math.floor((Date.now() - head.data.at) / 1000)) : undefined);
+  const [mounted, setMounted] = useState(false);
+  useEffect(() => setMounted(true), []);
+  const query = useHead();
+  const market = useMarket(engine, query.data?.number).data;
+  const head = mounted ? query.data : undefined;
+  const m = mounted ? market : undefined;
+  const now = useClock(head ? head.timestamp + BigInt(Math.floor((Date.now() - head.at) / 1000)) : undefined);
   const T = m?.listing.scheduledT;
   const items = [
-    `Block ${head.data ? head.data.number.toLocaleString("en-US") : "…"}`,
+    `Block ${head ? head.number.toLocaleString("en-US") : "…"}`,
     `Stage ${m ? STAGE[m.risk.stage] : "…"}`,
     `Pricing ${m ? PRICING[m.risk.pricingMode] : "…"}`,
     `Traders ${m ? `${m.participants}/${m.listing.maxTraders}` : "…"}`,

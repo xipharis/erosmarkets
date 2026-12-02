@@ -44,7 +44,7 @@ CONTRACTS = {
     "RolloverBatcher": ("eros-engine", "n/a", "n/a"),
     "UmaAdapter": ("eros-venue", "`VenueConfig`", "`Assertion`"),
     "ErosSandboxOracle": ("eros-venue", "`VenueConfig`", "`Assertion`"),
-    "SpotMarketFactory": ("eros-native", "`OutcomeVault`", "`SpotAnchor(market_id)`"),
+    "SpotMarketFactory": ("eros-native", "`NativeConfig`", "`SpotAnchor(market_id)`"),
     "SpotResolutionAnchor": ("eros-native", "`SpotAnchor`", "`SpotAnchor`"),
     "ResolutionEngineStub": ("test stub", "stub state", "stub state"),
     "StubMarketFactory": ("test stub", "stub state", "stub state"),
@@ -127,21 +127,21 @@ MUTATING: dict[tuple[str, str], tuple[str, str, str]] = {
     ("MarketFactory", "deployMarket"): ("`eros-engine::create_market`", "eros-oracle `registry_signer` PDA (CPI)", "Listing-hash check kept; `CREATE` → PDA + client-created zero-copy accounts (SD-04, SD-05); only the recorded creator may bind them in `init_market_accounts`. CREATED cleanup is registry-only, via oracle governance `abandon_listing` (SD-23)."),
     ("RolloverBatcher", "rollover"): ("`eros-engine::roll_pages`", "permissionless keeper", "Same expectation guards (epoch, work, cursor), `max_pages` bounded by CU."),
     # ---- native
-    ("NativeOutcomeVault", "bindMarket"): ("`eros-native::bind_market`", "permissionless", "Reads the engine `Market` account (read-only)."),
+    ("NativeOutcomeVault", "bindMarket"): ("`eros-native::bind_market`", "permissionless", "Checks all eight bindings against read-only oracle MarketCore and LIVE engine Market or SpotAnchor (SD-36)."),
     ("NativeOutcomeVault", "split"): ("`eros-native::split`", "owner", "Collateral in; YES+NO SPL minted by the vault PDA."),
     ("NativeOutcomeVault", "merge"): ("`eros-native::merge`", "owner", "YES+NO burned; collateral out."),
-    ("NativeOutcomeVault", "redeem"): ("`eros-native::redeem`", "owner", ""),
-    ("NativeOutcomeVault", "syncResolution"): ("`eros-native::sync_resolution`", "permissionless", "Reads the engine `Market.final_outcome` (read-only)."),
+    ("NativeOutcomeVault", "redeem"): ("`eros-native::redeem`", "owner", "Floor of the combined YES/NO value; six-decimal atoms. SD-33/34."),
+    ("NativeOutcomeVault", "syncResolution"): ("`eros-native::sync_resolution`", "permissionless", "Read-only engine Market or SpotAnchor finality; INVALID waits for the engine price, or uses the spot anchor's 0.5 WAD."),
     ("OutcomeToken", "mint"): ("SPL `mint_to` signed by the `OutcomeVault` PDA (inside `split`)", "n/a", ""),
-    ("OutcomeToken", "burn"): ("SPL `burn` (inside `merge` / `redeem`)", "token owner", ""),
+    ("OutcomeToken", "burn"): ("SPL `burn` (inside `merge` / `redeem`, or holder self-burn)", "token owner", "Self-burn forfeits redemption; excess collateral stays locked (SD-34)."),
     ("OutcomeToken", "transfer"): ("SPL Token `transfer_checked`", "token owner", "No custom code."),
     ("OutcomeToken", "transferFrom"): ("SPL Token `transfer_checked` by a delegate", "delegate", "No custom code."),
     ("OutcomeToken", "approve"): ("SPL Token `approve`", "token owner", "No custom code."),
     ("OutcomeToken", "permit"): ("dropped", "n/a", "EIP-2612 has no Solana equivalent; the owner signs directly (SD-13)."),
-    ("SpotMarketFactory", "deployMarket"): ("`eros-native::create_spot_market`", "eros-oracle `registry_signer` PDA (CPI)", "DEX market creation decided in CP08 (SD-12)."),
+    ("SpotMarketFactory", "deployMarket"): ("`eros-native::create_spot_market`", "eros-oracle `registry_signer` PDA (CPI)", "Creates the SpotAnchor. Client creates real OpenBook markets; governance pins their verified addresses using register_dex_markets (SD-12/35/37)."),
     ("SpotResolutionAnchor", "initialize"): ("internal (part of `create_spot_market`)", "n/a", ""),
     ("SpotResolutionAnchor", "halt"): ("`eros-native::halt`", "eros-oracle `resolution_signer` PDA (CPI)", ""),
-    ("SpotResolutionAnchor", "materializeScheduledHalt"): ("`eros-native::materialize_scheduled_halt`", "eros-oracle `resolution_signer` PDA (CPI)", ""),
+    ("SpotResolutionAnchor", "materializeScheduledHalt"): ("`eros-native::materialize_scheduled_halt`", "permissionless at scheduled T", "Returns typed HaltView; no event emitter."),
     ("SpotResolutionAnchor", "settle"): ("`eros-native::settle`", "eros-oracle `resolution_signer` PDA (CPI)", ""),
     ("SpotResolutionAnchor", "settleInvalid"): ("`eros-native::settle_invalid`", "eros-oracle `resolution_signer` PDA (CPI)", ""),
     # ---- oracle: registry
@@ -243,7 +243,7 @@ CTORS: dict[str, tuple[str, str]] = {
     "KeeperRouter": ("none (stateless)", ""),
     "UmaAdapter": ("`eros-venue::initialize_venue`", ""),
     "ErosSandboxOracle": ("`eros-venue::initialize_venue`", "Owner → arbiter."),
-    "SpotMarketFactory": ("`eros-native::initialize`", ""),
+    "SpotMarketFactory": ("`eros-native::initialize_native`", "Upgrade authority initializes immutable NativeConfig (SD-35)."),
     "SpotResolutionAnchor": ("part of `eros-native::create_spot_market`", ""),
     "ResolutionEngineStub": ("test stub", ""),
     "StubMarketFactory": ("test stub", ""),
@@ -292,8 +292,19 @@ COMPUTED_VIEWS.update({
     ("ResolutionOracle", "simModeAllowed"): "OracleConfig.cre_chain_selector == DEVNET_SELECTOR (SD-10)",
     ("MarketRegistry", "getGlobals"): "GlobalsAccount(OracleConfig.globals_version)",
     ("ReserveVault", "maxRedeem"): "`view_max_redeem(owner)`",
-    ("NativeOutcomeVault", "redeemValue"): "SDK + `view_redeem_value`",
-    ("NativeOutcomeVault", "issuanceOpen"): "`view_issuance_open` (time-derived)",
+    ("NativeOutcomeVault", "redeemValue"): "`eros-native::view_redeem_value` (typed 256-bit atoms, read-only)",
+    ("NativeOutcomeVault", "issuanceOpen"): "`eros-native::view_issuance_open` (typed bool, read-only)",
+    ("SpotMarketFactory", "registry"): "registry_signer PDA derived from NativeConfig.oracle_program",
+    ("SpotResolutionAnchor", "factory"): "eros_native::ID (the atomic initializer, SD-36)",
+    ("SpotResolutionAnchor", "getHaltSnapshot"): "SpotAnchor halt fields; economic time is listing.scheduled_t and spot OI/accounting fields are zero",
+    ("SpotResolutionAnchor", "getSettlementStatus"): "SpotAnchor.final_outcome; INVALID is INVALID_PRICE_WAD; preparation/accounting fields are zero",
+    ("SpotResolutionAnchor", "marketRiskView"): "SpotAnchor.halted; remaining spot risk fields are constant zero",
+    ("SpotResolutionAnchor", "activeProfile"): "constant zero (spot has no perp risk profile)",
+    ("OutcomeToken", "name"): "client manifest metadata (SD-36)",
+    ("OutcomeToken", "symbol"): "client manifest metadata (SD-36)",
+    ("OutcomeToken", "vault"): "SPL mint authority = canonical OutcomeVault PDA",
+    ("OutcomeToken", "marketId"): "OutcomeVault.market_id, checked against the YES/NO mint PDA",
+    ("OutcomeToken", "isYes"): "mint key equals OutcomeVault.yes",
     ("MarketRegistry", "minVoidSecs"): "SDK (pure arithmetic over `Globals`)",
     ("ResolutionOracle", "renderClaim"): "SDK claim renderer (vectors from `oracle/vectors/claim.json`)",
     ("ResolutionOracle", "hashPanelResult"): "SDK ed25519 digest helper (SD-08)",
@@ -471,6 +482,12 @@ def classify(contract: str, project: str, kind: str, name: str, item: dict) -> t
         return f"`{program}` event `{name}` (`emit_cpi!`)", "", ""
 
     # errors
+    if contract == "NativeOutcomeVault" and name in {"Reentrancy", "ShortTransfer", "ZeroReceiver"}:
+        return "runtime CPI / classic SPL token account constraints", "", "No unreachable custom variant (SD-36)."
+    if contract == "SpotResolutionAnchor" and name == "AlreadyInitialized":
+        return "`eros-native` error `MarketExists`", "", "Atomic factory initialization (SD-36)."
+    if contract == "OutcomeToken" and name in {"InvalidPermit", "PermitExpired", "Permit2AllowanceIsFixedAtInfinity"}:
+        return "dropped with EVM permit mechanisms", "", "SD-13/36."
     if (contract, name) == ("BondTreasury", "AlreadyCommitted"):
         return "Anchor initialization constraint on the unique market commitment", "", "SD-18; the internal function only receives fresh accounts."
     if contract == "ErosSandboxOracle":

@@ -4,10 +4,12 @@
 
 pub(crate) mod cu;
 pub mod lookup;
+pub mod validator;
 pub mod world;
 
 use anchor_lang::{InstructionData, ToAccountMetas};
 use anchor_spl::token::spl_token;
+use base64::{engine::general_purpose::STANDARD, Engine};
 use eros_oracle::{GlobalsArgs, OracleArgs};
 use litesvm::types::{FailedTransactionMetadata, TransactionMetadata};
 use litesvm::LiteSVM;
@@ -99,6 +101,8 @@ pub fn err_name(e: &FailedTransactionMetadata) -> String {
     format!("{:?}", e.err)
 }
 
+pub type InstructionAudit = fn(&mut Env, &[Instruction], &[&Keypair]);
+
 pub struct Env {
     pub svm: LiteSVM,
     pub payer: Keypair,
@@ -108,6 +112,9 @@ pub struct Env {
     pub lister: Keypair,
     pub usdc: Pk,
     pub mint_auth: Keypair,
+    /// Optional instruction audit used by the native lifecycle's substitution table.
+    pub before_send: Option<InstructionAudit>,
+    pub validator: Option<validator::Validator>,
 }
 
 fn so_path() -> PathBuf {
@@ -172,8 +179,16 @@ impl Env {
             lister: kp(),
             usdc: kp().pubkey(),
             mint_auth: kp(),
+            before_send: None,
+            validator: None,
         };
         let mut env = env;
+        if std::env::var_os("EROS_NATIVE_VALIDATOR").is_some() {
+            let (driver, response) =
+                validator::Validator::start(env.payer.pubkey(), env.upgrade.pubkey());
+            env.validator = Some(driver);
+            validator::clock(&mut env, &response);
+        }
         let programdata = Pk::find_program_address(
             &[id().as_ref()],
             &solana_sdk_ids::bpf_loader_upgradeable::id(),
@@ -191,15 +206,17 @@ impl Env {
             env.svm.set_account(pd, acc).unwrap();
         }
         for k in [
-            &env.payer,
-            &env.upgrade,
-            &env.governance,
-            &env.guardian,
-            &env.lister,
+            env.payer.pubkey(),
+            env.upgrade.pubkey(),
+            env.governance.pubkey(),
+            env.guardian.pubkey(),
+            env.lister.pubkey(),
         ] {
-            env.svm.airdrop(&k.pubkey(), 1_000_000_000_000).unwrap();
+            env.fund(k, 1_000_000_000_000);
         }
-        env.set_time(T0);
+        if env.validator.is_none() {
+            env.set_time(T0);
+        }
         // The bond mint is a real SPL mint (6 decimals, as USDC).
         env.usdc = env.new_mint(6);
         env
@@ -312,6 +329,11 @@ impl Env {
     }
 
     pub fn set_time(&mut self, unix: i64) {
+        if let Some(driver) = self.validator.as_mut() {
+            let response = driver.call(serde_json::json!({"op":"advance", "unixTimestamp":unix}));
+            validator::clock(self, &response);
+            return;
+        }
         let mut c: anchor_lang::solana_program::clock::Clock = self.svm.get_sysvar();
         c.unix_timestamp = unix;
         c.slot += 1;
@@ -333,6 +355,16 @@ impl Env {
     }
 
     pub fn send(&mut self, ixs: &[Instruction], signers: &[&Keypair]) -> TxResult {
+        let context = self
+            .validator
+            .as_mut()
+            .map(|driver| driver.call(serde_json::json!({"op":"context"})));
+        if let Some(context) = &context {
+            validator::clock(self, context);
+        }
+        if let Some(audit) = self.before_send {
+            audit(self, ixs, signers);
+        }
         let mut all = vec![compute_budget(CU_LIMIT)];
         all.extend_from_slice(ixs);
         let msg = Message::new(&all, Some(&self.payer.pubkey()));
@@ -348,13 +380,65 @@ impl Env {
                 keys.push(s);
             }
         }
-        let tx = Transaction::new(&keys, msg, self.svm.latest_blockhash());
-        let out = self.svm.send_transaction(tx);
+        let tx = Transaction::new(&keys, msg.clone(), self.svm.latest_blockhash());
+        let mut out = self.svm.send_transaction(tx);
+        if let Some(context) = context {
+            let blockhash = context["blockhash"].as_str().unwrap().parse().unwrap();
+            let real = Transaction::new(&keys, msg.clone(), blockhash);
+            let writable: Vec<Pk> = msg
+                .account_keys
+                .iter()
+                .enumerate()
+                .filter(|(i, _)| {
+                    msg.is_maybe_writable_with_reserved_addresses(
+                        *i,
+                        None::<&std::collections::HashSet<Pk>>,
+                    )
+                })
+                .map(|(_, k)| *k)
+                .collect();
+            let response = self.validator.as_mut().unwrap().call(serde_json::json!({
+                "op":"send", "transaction":STANDARD.encode(bincode::serialize(&real).unwrap()),
+                "accounts":writable.iter().map(ToString::to_string).collect::<Vec<_>>()
+            }));
+            for (key, value) in writable
+                .iter()
+                .zip(response["accounts"].as_array().unwrap())
+            {
+                validator::account(self, *key, value);
+            }
+            validator::clock(self, &response);
+            let meta = out
+                .as_mut()
+                .expect("LiteSVM mirror must also accept the real transaction");
+            meta.logs = serde_json::from_value(response["logs"].clone()).unwrap();
+            meta.compute_units_consumed = response["computeUnitsConsumed"].as_u64().unwrap();
+            let returned = &response["returnData"];
+            if returned.is_null() {
+                meta.return_data.data.clear();
+            } else {
+                meta.return_data.program_id =
+                    returned["programId"].as_str().unwrap().parse().unwrap();
+                meta.return_data.data = STANDARD
+                    .decode(returned["data"][0].as_str().unwrap())
+                    .unwrap();
+            }
+        }
         self.svm.expire_blockhash();
         if let Ok(meta) = &out {
             cu::record(meta);
         }
         out
+    }
+
+    pub fn fund(&mut self, address: Pk, lamports: u64) {
+        if let Some(driver) = self.validator.as_mut() {
+            let response = driver.call(serde_json::json!({"op":"fund", "address":address.to_string(), "lamports":lamports}));
+            validator::account(self, address, &response["account"]);
+            validator::clock(self, &response);
+        } else {
+            self.svm.airdrop(&address, lamports).unwrap();
+        }
     }
 
     pub fn ok(

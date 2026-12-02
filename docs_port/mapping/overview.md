@@ -15,7 +15,7 @@ Chain-forced deviations are numbered in [`SPEC_DELTAS.md`](SPEC_DELTAS.md) (`SD-
 | `eros-engine` | `BookRiskEngine` (+ every abstract base in `contracts/src/{risk,engine,pricing,settlement}`), `Book`, `RegistryBookRiskEngine`, `CollateralVault`, `ReserveVault`, `BackstopPool`, `MarketFactory`, `EngineCodeStore`, `EngineCodeParts`, `integration/RolloverBatcher` | One deployed program for every market. The vault/engine callback pairs (`allocate`→`onAllocate`, `claim`→`onCashClaim`) become a single instruction each, because both ledgers live in one program (SD-09). `EngineCodeStore`/`EngineCodeParts` disappear (SD-04). |
 | `eros-oracle` | `ResolutionOracle`, `MarketRegistry`, `BondTreasury`, `testnet/TestUSDC` (faucet only, `testnet` feature) | The registry, resolution state machine and treasury share a program, so registry→treasury and registry→oracle calls become internal. |
 | `eros-venue` | `venues/UmaAdapter`, UMA `OptimisticOracleV3` + DVM (sandbox stack), `venues/ErosSandboxOracle` | Eros-native optimistic assertion venue: assert, liveness, dispute, arbiter resolve (SD-11, approved 2026-11-29: option A). |
-| `eros-native` | `native/NativeOutcomeVault`, `native/OutcomeToken`, `oracle native/SpotMarketFactory`, `native/SpotResolutionAnchor` | YES/NO are SPL mints whose mint authority is the vault PDA. The DEX is chosen in CP08 (SD-12). |
+| `eros-native` | `native/NativeOutcomeVault`, `native/OutcomeToken`, `oracle native/SpotMarketFactory`, `native/SpotResolutionAnchor` | YES/NO are SPL mints whose mint authority is the vault PDA. OpenBook v2 is pinned by IDL/layout and real executable hash (SD-12). |
 | *(off-chain library)* | `lens/MarginLens`, every `pure` helper (`profileHashOf`, `validateListing`, `observationDigest`, `hashPanelResult`, `renderClaim`, …) | Ported into the CP02 preview-math package / CP09 SDK and checked against the same vectors. Any on-chain use is internal. |
 | `eros-keeper-client` (host library) | `KeeperRouter` | Independent signed transactions preserve per-id failure isolation on Solana (SD-14). |
 | Test harness | `testnet/ResolutionEngineStub`, `testnet/StubMarketFactory` | CP07 exercises the real engine on LiteSVM; no unused stub program is deployed. The CRE transport harness builds Chainlink's pinned official mock forwarder. |
@@ -51,8 +51,12 @@ Large zero-copy accounts use **keypair addresses**: a PDA can't be created above
 ### `eros-venue` accounts (CP07)
 `VenueConfig` `["venue"]` holds the arbiter, bond mint, minimum bond and burned share; asserting reads it without a write lock. `Assertion` `["assertion", assertion_id]` holds the market, asserter, bond, expiry, dispute and resolution state; `assertion_id = keccak256(market_id || signed_bond_payer || nonce_u64_le)`. The oracle supplies its market's attempt as nonce; there is no global counter (SD-11). Escrow token account `["escrow"]` is owned by the venue PDA. Disputed settlement burns the losing bond's share from the SPL mint supply (SD-28); there is no arbiter fee account.
 
-### `eros-native` accounts (outline; DEX-dependent parts decided in CP08)
-`OutcomeVault` PDA `["outcome_vault", market_id]` (issuance cap, outstanding sets, resolution) · YES/NO mints PDA `["yes"|"no", market_id]`, mint authority `OutcomeVault` · collateral escrow token account · `SpotAnchor` PDA `["spot_anchor", market_id]`.
+### `eros-native` accounts (CP08)
+`NativeConfig` `["native_config"]` fixes governance, oracle program and six-decimal collateral mint; only the upgrade authority initializes it. Governance creates `OutcomeVault` `["outcome_vault", market_id]` (issuance cap, outstanding sets, binding and finality), YES/NO mints `["yes"|"no", market_id]` and collateral escrow `["outcome_escrow", market_id]`. Classic SPL mints use six decimals, the vault as mint authority and no freeze authority. Governance registers the verified OpenBook YES/USDC and NO/USDC addresses once in `NativeDexMarkets` `["native_dex_markets", market_id]`. Config and registration have no hot-path write lock or global counter.
+
+`SpotAnchor` `["spot_anchor", market_id]` stores the listing and finality of a spot-only market. Only oracle registry/resolution PDAs can initialize/resolve it; scheduled halt materialization is permissionless. Perpetual vaults instead read the existing engine Market. Native views are read-only typed returns without event accounts. SD-12 and SD-32–37 record the DEX, publisher, SPL and initialization decisions.
+
+`contracts/src/native/INativeMarketReads.sol` declares `INativeRegistryReads.getMarketCore`: native `bind_market` reads the canonical oracle-owned `MarketCore` account directly, validates its owner/discriminator/PDA and reads its Borsh prefix. It does not CPI the registry. This interface has no deployable ABI table; its implementation is covered by the MarketRegistry and NativeOutcomeVault rows below.
 
 ## 3. Roles and signers
 
@@ -95,7 +99,7 @@ Large zero-copy accounts use **keypair addresses**: a PDA can't be created above
    2. A watchdog disputes through `eros-oracle::dispute_via_venue` → `eros-venue::dispute`.
    3. `eros-venue::arbiter_resolve` decides a disputed assertion; `try_settle` settles an undisputed one after liveness.
    4. `eros-oracle::sync_assertion` **pulls** the venue's `Assertion` account. The UMA callbacks (`assertionResolvedCallback`, `assertionDisputedCallback`) aren't needed (SD-11).
-6. **Native market:** `eros-native::split`/`merge` mint and burn SPL YES/NO against collateral. The DEX order book provides the index (CP08). `sync_resolution` reads the engine's `Market.final_outcome` as a read-only account.
+6. **Native market:** `eros-native::split`/`merge` mint and burn SPL YES/NO against collateral. Users trade on real OpenBook markets. The publisher decodes finalized book accounts and signs the existing guarded observation; the engine is unchanged (SD-32). Oracle finality resolves the perp Market or spot-only SpotAnchor. Permissionless `sync_resolution` latches that read-only finality, and `redeem` pays the combined YES/NO value rounded down.
 
 ## 5. Conventions
 

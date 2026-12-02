@@ -1,0 +1,1804 @@
+{
+  "address": "9d4sfzyVrx6DkunS8K5uTFpzPiNdrR5r6xGuxvVGdZQ6",
+  "metadata": {
+    "name": "eros_native",
+    "version": "0.1.0",
+    "spec": "0.1.0"
+  },
+  "instructions": [
+    {
+      "name": "bind_market",
+      "discriminator": [
+        173,
+        24,
+        98,
+        61,
+        63,
+        84,
+        220,
+        160
+      ],
+      "accounts": [
+        {
+          "name": "config",
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  110,
+                  97,
+                  116,
+                  105,
+                  118,
+                  101,
+                  95,
+                  99,
+                  111,
+                  110,
+                  102,
+                  105,
+                  103
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "name": "vault",
+          "writable": true
+        },
+        {
+          "name": "registry_core"
+        },
+        {
+          "name": "market"
+        },
+        {
+          "name": "event_authority"
+        },
+        {
+          "name": "program"
+        }
+      ],
+      "args": [],
+      "returns": "pubkey"
+    },
+    {
+      "name": "create_outcome_vault",
+      "discriminator": [
+        255,
+        37,
+        76,
+        119,
+        168,
+        109,
+        204,
+        25
+      ],
+      "accounts": [
+        {
+          "name": "payer",
+          "writable": true,
+          "signer": true
+        },
+        {
+          "name": "governance",
+          "signer": true,
+          "relations": [
+            "config"
+          ]
+        },
+        {
+          "name": "config",
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  110,
+                  97,
+                  116,
+                  105,
+                  118,
+                  101,
+                  95,
+                  99,
+                  111,
+                  110,
+                  102,
+                  105,
+                  103
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "name": "vault",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  111,
+                  117,
+                  116,
+                  99,
+                  111,
+                  109,
+                  101,
+                  95,
+                  118,
+                  97,
+                  117,
+                  108,
+                  116
+                ]
+              },
+              {
+                "kind": "arg",
+                "path": "market_id"
+              }
+            ]
+          }
+        },
+        {
+          "name": "collateral",
+          "relations": [
+            "config"
+          ]
+        },
+        {
+          "name": "yes",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  121,
+                  101,
+                  115
+                ]
+              },
+              {
+                "kind": "arg",
+                "path": "market_id"
+              }
+            ]
+          }
+        },
+        {
+          "name": "no",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  110,
+                  111
+                ]
+              },
+              {
+                "kind": "arg",
+                "path": "market_id"
+              }
+            ]
+          }
+        },
+        {
+          "name": "escrow",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  111,
+                  117,
+                  116,
+                  99,
+                  111,
+                  109,
+                  101,
+                  95,
+                  101,
+                  115,
+                  99,
+                  114,
+                  111,
+                  119
+                ]
+              },
+              {
+                "kind": "arg",
+                "path": "market_id"
+              }
+            ]
+          }
+        },
+        {
+          "name": "token_program",
+          "address": "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA"
+        },
+        {
+          "name": "system_program",
+          "address": "11111111111111111111111111111111"
+        }
+      ],
+      "args": [
+        {
+          "name": "market_id",
+          "type": {
+            "array": [
+              "u8",
+              32
+            ]
+          }
+        },
+        {
+          "name": "rules_hash",
+          "type": {
+            "array": [
+              "u8",
+              32
+            ]
+          }
+        },
+        {
+          "name": "scheduled_t",
+          "type": "u64"
+        },
+        {
+          "name": "issuance_cap",
+          "type": {
+            "array": [
+              "u8",
+              32
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "create_spot_market",
+      "discriminator": [
+        144,
+        75,
+        252,
+        184,
+        195,
+        112,
+        157,
+        105
+      ],
+      "accounts": [
+        {
+          "name": "payer",
+          "writable": true,
+          "signer": true
+        },
+        {
+          "name": "registry",
+          "signer": true
+        },
+        {
+          "name": "config",
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  110,
+                  97,
+                  116,
+                  105,
+                  118,
+                  101,
+                  95,
+                  99,
+                  111,
+                  110,
+                  102,
+                  105,
+                  103
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "name": "anchor",
+          "writable": true
+        },
+        {
+          "name": "system_program",
+          "address": "11111111111111111111111111111111"
+        },
+        {
+          "name": "event_authority"
+        },
+        {
+          "name": "program"
+        }
+      ],
+      "args": [
+        {
+          "name": "listing",
+          "type": {
+            "defined": {
+              "name": "ListingArgs"
+            }
+          }
+        },
+        {
+          "name": "engine_init",
+          "type": "bytes"
+        }
+      ]
+    },
+    {
+      "name": "halt",
+      "discriminator": [
+        24,
+        156,
+        8,
+        121,
+        65,
+        3,
+        5,
+        82
+      ],
+      "accounts": [
+        {
+          "name": "resolution_authority",
+          "signer": true
+        },
+        {
+          "name": "anchor",
+          "writable": true
+        }
+      ],
+      "args": [],
+      "returns": {
+        "defined": {
+          "name": "HaltView"
+        }
+      }
+    },
+    {
+      "name": "initialize_native",
+      "discriminator": [
+        58,
+        79,
+        79,
+        22,
+        127,
+        213,
+        117,
+        193
+      ],
+      "accounts": [
+        {
+          "name": "payer",
+          "writable": true,
+          "signer": true
+        },
+        {
+          "name": "upgrade_authority",
+          "signer": true
+        },
+        {
+          "name": "program",
+          "address": "9d4sfzyVrx6DkunS8K5uTFpzPiNdrR5r6xGuxvVGdZQ6"
+        },
+        {
+          "name": "program_data"
+        },
+        {
+          "name": "config",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  110,
+                  97,
+                  116,
+                  105,
+                  118,
+                  101,
+                  95,
+                  99,
+                  111,
+                  110,
+                  102,
+                  105,
+                  103
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "name": "oracle_program"
+        },
+        {
+          "name": "collateral"
+        },
+        {
+          "name": "system_program",
+          "address": "11111111111111111111111111111111"
+        }
+      ],
+      "args": [
+        {
+          "name": "governance",
+          "type": "pubkey"
+        }
+      ]
+    },
+    {
+      "name": "materialize_scheduled_halt",
+      "discriminator": [
+        189,
+        250,
+        58,
+        209,
+        179,
+        46,
+        118,
+        157
+      ],
+      "accounts": [
+        {
+          "name": "anchor",
+          "writable": true
+        }
+      ],
+      "args": [],
+      "returns": {
+        "defined": {
+          "name": "HaltView"
+        }
+      }
+    },
+    {
+      "name": "merge",
+      "discriminator": [
+        148,
+        141,
+        236,
+        47,
+        174,
+        126,
+        69,
+        111
+      ],
+      "accounts": [
+        {
+          "name": "owner",
+          "signer": true
+        },
+        {
+          "name": "vault",
+          "writable": true
+        },
+        {
+          "name": "collateral",
+          "relations": [
+            "vault"
+          ]
+        },
+        {
+          "name": "yes",
+          "writable": true,
+          "relations": [
+            "vault"
+          ]
+        },
+        {
+          "name": "no",
+          "writable": true,
+          "relations": [
+            "vault"
+          ]
+        },
+        {
+          "name": "escrow",
+          "writable": true
+        },
+        {
+          "name": "yes_from",
+          "writable": true
+        },
+        {
+          "name": "no_from",
+          "writable": true
+        },
+        {
+          "name": "collateral_to",
+          "writable": true
+        },
+        {
+          "name": "token_program",
+          "address": "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA"
+        },
+        {
+          "name": "event_authority"
+        },
+        {
+          "name": "program"
+        }
+      ],
+      "args": [
+        {
+          "name": "atoms",
+          "type": "u64"
+        }
+      ]
+    },
+    {
+      "name": "redeem",
+      "discriminator": [
+        184,
+        12,
+        86,
+        149,
+        70,
+        196,
+        97,
+        225
+      ],
+      "accounts": [
+        {
+          "name": "owner",
+          "signer": true
+        },
+        {
+          "name": "vault",
+          "writable": true
+        },
+        {
+          "name": "collateral",
+          "relations": [
+            "vault"
+          ]
+        },
+        {
+          "name": "yes",
+          "writable": true,
+          "relations": [
+            "vault"
+          ]
+        },
+        {
+          "name": "no",
+          "writable": true,
+          "relations": [
+            "vault"
+          ]
+        },
+        {
+          "name": "escrow",
+          "writable": true
+        },
+        {
+          "name": "yes_from",
+          "writable": true
+        },
+        {
+          "name": "no_from",
+          "writable": true
+        },
+        {
+          "name": "collateral_to",
+          "writable": true
+        },
+        {
+          "name": "token_program",
+          "address": "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA"
+        },
+        {
+          "name": "event_authority"
+        },
+        {
+          "name": "program"
+        }
+      ],
+      "args": [
+        {
+          "name": "yes_atoms",
+          "type": "u64"
+        },
+        {
+          "name": "no_atoms",
+          "type": "u64"
+        }
+      ],
+      "returns": "u64"
+    },
+    {
+      "name": "register_dex_markets",
+      "discriminator": [
+        122,
+        226,
+        209,
+        64,
+        233,
+        172,
+        125,
+        135
+      ],
+      "accounts": [
+        {
+          "name": "payer",
+          "writable": true,
+          "signer": true
+        },
+        {
+          "name": "governance",
+          "signer": true,
+          "relations": [
+            "config"
+          ]
+        },
+        {
+          "name": "config",
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  110,
+                  97,
+                  116,
+                  105,
+                  118,
+                  101,
+                  95,
+                  99,
+                  111,
+                  110,
+                  102,
+                  105,
+                  103
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "name": "vault"
+        },
+        {
+          "name": "markets",
+          "writable": true
+        },
+        {
+          "name": "yes_market"
+        },
+        {
+          "name": "no_market"
+        },
+        {
+          "name": "system_program",
+          "address": "11111111111111111111111111111111"
+        }
+      ],
+      "args": []
+    },
+    {
+      "name": "settle",
+      "discriminator": [
+        175,
+        42,
+        185,
+        87,
+        144,
+        131,
+        102,
+        212
+      ],
+      "accounts": [
+        {
+          "name": "resolution_authority",
+          "signer": true
+        },
+        {
+          "name": "anchor",
+          "writable": true
+        }
+      ],
+      "args": [
+        {
+          "name": "outcome",
+          "type": "u8"
+        }
+      ],
+      "returns": "bool"
+    },
+    {
+      "name": "settle_invalid",
+      "discriminator": [
+        243,
+        202,
+        141,
+        58,
+        139,
+        226,
+        210,
+        30
+      ],
+      "accounts": [
+        {
+          "name": "resolution_authority",
+          "signer": true
+        },
+        {
+          "name": "anchor",
+          "writable": true
+        }
+      ],
+      "args": [],
+      "returns": "bool"
+    },
+    {
+      "name": "split",
+      "discriminator": [
+        124,
+        189,
+        27,
+        43,
+        216,
+        40,
+        147,
+        66
+      ],
+      "accounts": [
+        {
+          "name": "owner",
+          "signer": true
+        },
+        {
+          "name": "vault",
+          "writable": true
+        },
+        {
+          "name": "collateral",
+          "relations": [
+            "vault"
+          ]
+        },
+        {
+          "name": "yes",
+          "writable": true,
+          "relations": [
+            "vault"
+          ]
+        },
+        {
+          "name": "no",
+          "writable": true,
+          "relations": [
+            "vault"
+          ]
+        },
+        {
+          "name": "escrow",
+          "writable": true
+        },
+        {
+          "name": "collateral_from",
+          "writable": true
+        },
+        {
+          "name": "yes_to",
+          "writable": true
+        },
+        {
+          "name": "no_to",
+          "writable": true
+        },
+        {
+          "name": "market"
+        },
+        {
+          "name": "token_program",
+          "address": "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA"
+        },
+        {
+          "name": "event_authority"
+        },
+        {
+          "name": "program"
+        }
+      ],
+      "args": [
+        {
+          "name": "atoms",
+          "type": "u64"
+        }
+      ]
+    },
+    {
+      "name": "sync_resolution",
+      "discriminator": [
+        53,
+        102,
+        206,
+        91,
+        18,
+        95,
+        11,
+        55
+      ],
+      "accounts": [
+        {
+          "name": "vault",
+          "writable": true
+        },
+        {
+          "name": "market"
+        },
+        {
+          "name": "event_authority"
+        },
+        {
+          "name": "program"
+        }
+      ],
+      "args": [],
+      "returns": {
+        "array": [
+          "u8",
+          32
+        ]
+      }
+    },
+    {
+      "name": "view_issuance_open",
+      "discriminator": [
+        21,
+        42,
+        164,
+        167,
+        127,
+        220,
+        238,
+        111
+      ],
+      "accounts": [
+        {
+          "name": "vault"
+        },
+        {
+          "name": "market"
+        }
+      ],
+      "args": [],
+      "returns": "bool"
+    },
+    {
+      "name": "view_redeem_value",
+      "discriminator": [
+        31,
+        107,
+        234,
+        214,
+        163,
+        25,
+        183,
+        27
+      ],
+      "accounts": [
+        {
+          "name": "vault"
+        }
+      ],
+      "args": [
+        {
+          "name": "yes_atoms",
+          "type": {
+            "array": [
+              "u8",
+              32
+            ]
+          }
+        },
+        {
+          "name": "no_atoms",
+          "type": {
+            "array": [
+              "u8",
+              32
+            ]
+          }
+        }
+      ],
+      "returns": {
+        "array": [
+          "u8",
+          32
+        ]
+      }
+    }
+  ],
+  "accounts": [
+    {
+      "name": "NativeConfig",
+      "discriminator": [
+        172,
+        144,
+        180,
+        184,
+        247,
+        69,
+        139,
+        225
+      ]
+    },
+    {
+      "name": "NativeDexMarkets",
+      "discriminator": [
+        12,
+        165,
+        112,
+        197,
+        49,
+        76,
+        91,
+        27
+      ]
+    },
+    {
+      "name": "OutcomeVault",
+      "discriminator": [
+        156,
+        57,
+        109,
+        144,
+        231,
+        1,
+        249,
+        82
+      ]
+    },
+    {
+      "name": "SpotAnchor",
+      "discriminator": [
+        104,
+        112,
+        170,
+        62,
+        183,
+        70,
+        12,
+        31
+      ]
+    }
+  ],
+  "events": [
+    {
+      "name": "Bound",
+      "discriminator": [
+        246,
+        254,
+        75,
+        186,
+        240,
+        107,
+        207,
+        246
+      ]
+    },
+    {
+      "name": "Merged",
+      "discriminator": [
+        57,
+        129,
+        241,
+        73,
+        156,
+        41,
+        126,
+        251
+      ]
+    },
+    {
+      "name": "Redeemed",
+      "discriminator": [
+        14,
+        29,
+        183,
+        71,
+        31,
+        165,
+        107,
+        38
+      ]
+    },
+    {
+      "name": "ResolutionSynced",
+      "discriminator": [
+        209,
+        240,
+        63,
+        252,
+        136,
+        104,
+        39,
+        79
+      ]
+    },
+    {
+      "name": "Split",
+      "discriminator": [
+        55,
+        233,
+        140,
+        115,
+        4,
+        68,
+        196,
+        35
+      ]
+    },
+    {
+      "name": "SpotMarketDeployed",
+      "discriminator": [
+        49,
+        238,
+        90,
+        9,
+        9,
+        107,
+        73,
+        175
+      ]
+    }
+  ],
+  "errors": [
+    {
+      "code": 6000,
+      "name": "BadConfig"
+    },
+    {
+      "code": 6001,
+      "name": "AlreadyBound"
+    },
+    {
+      "code": 6002,
+      "name": "NotBound"
+    },
+    {
+      "code": 6003,
+      "name": "NotListed"
+    },
+    {
+      "code": 6004,
+      "name": "BindingMismatch"
+    },
+    {
+      "code": 6005,
+      "name": "IssuanceClosed"
+    },
+    {
+      "code": 6006,
+      "name": "CapExceeded"
+    },
+    {
+      "code": 6007,
+      "name": "ZeroAmount"
+    },
+    {
+      "code": 6008,
+      "name": "Resolved"
+    },
+    {
+      "code": 6009,
+      "name": "NotResolved"
+    },
+    {
+      "code": 6010,
+      "name": "FinalityNotAccepted"
+    },
+    {
+      "code": 6011,
+      "name": "InvalidPricePending"
+    },
+    {
+      "code": 6012,
+      "name": "BadSettlementPrice"
+    },
+    {
+      "code": 6013,
+      "name": "RiskUnauthorized"
+    },
+    {
+      "code": 6014,
+      "name": "BadListing"
+    },
+    {
+      "code": 6015,
+      "name": "BadOutcome"
+    },
+    {
+      "code": 6016,
+      "name": "ConflictingFinalOutcome"
+    },
+    {
+      "code": 6017,
+      "name": "ScheduledHaltNotYet"
+    },
+    {
+      "code": 6018,
+      "name": "OnlyRegistry"
+    },
+    {
+      "code": 6019,
+      "name": "MarketExists"
+    },
+    {
+      "code": 6020,
+      "name": "BadAccount"
+    },
+    {
+      "code": 6021,
+      "name": "ArithmeticOverflow"
+    },
+    {
+      "code": 6022,
+      "name": "ZeroAddress"
+    }
+  ],
+  "types": [
+    {
+      "name": "Bound",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "engine",
+            "type": "pubkey"
+          },
+          {
+            "name": "resolution_authority",
+            "type": "pubkey"
+          },
+          {
+            "name": "listing_hash",
+            "type": {
+              "array": [
+                "u8",
+                32
+              ]
+            }
+          }
+        ]
+      }
+    },
+    {
+      "name": "HaltView",
+      "docs": [
+        "`IResolutionIngress.HaltView`."
+      ],
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "halted",
+            "type": "bool"
+          },
+          {
+            "name": "economic_halt_at",
+            "type": "u64"
+          },
+          {
+            "name": "halt_recorded_at",
+            "type": "u64"
+          },
+          {
+            "name": "frozen_account_count",
+            "type": "u64"
+          },
+          {
+            "name": "frozen_book_epoch",
+            "type": "u64"
+          },
+          {
+            "name": "oi_halt_lots",
+            "type": {
+              "array": [
+                "u8",
+                32
+              ]
+            }
+          },
+          {
+            "name": "funding_index_at_halt",
+            "type": {
+              "array": [
+                "u8",
+                32
+              ]
+            }
+          },
+          {
+            "name": "accounting_epoch_at_halt",
+            "type": "u64"
+          },
+          {
+            "name": "accrual_cutoff",
+            "type": "u64"
+          },
+          {
+            "name": "premium_tariff_hash",
+            "type": {
+              "array": [
+                "u8",
+                32
+              ]
+            }
+          },
+          {
+            "name": "snapshot_id",
+            "type": {
+              "array": [
+                "u8",
+                32
+              ]
+            }
+          }
+        ]
+      }
+    },
+    {
+      "name": "ListingArgs",
+      "docs": [
+        "`IMarketConfig.Listing`, field for field. Wide integers are 32-byte little-endian."
+      ],
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "market_id",
+            "type": {
+              "array": [
+                "u8",
+                32
+              ]
+            }
+          },
+          {
+            "name": "token",
+            "type": "pubkey"
+          },
+          {
+            "name": "registry",
+            "type": "pubkey"
+          },
+          {
+            "name": "resolution_authority",
+            "type": "pubkey"
+          },
+          {
+            "name": "monitor",
+            "type": "pubkey"
+          },
+          {
+            "name": "governance",
+            "type": "pubkey"
+          },
+          {
+            "name": "source_hash",
+            "type": {
+              "array": [
+                "u8",
+                32
+              ]
+            }
+          },
+          {
+            "name": "rules_hash",
+            "type": {
+              "array": [
+                "u8",
+                32
+              ]
+            }
+          },
+          {
+            "name": "index_source_id",
+            "type": {
+              "array": [
+                "u8",
+                32
+              ]
+            }
+          },
+          {
+            "name": "index_signer",
+            "type": "pubkey"
+          },
+          {
+            "name": "index_rules_hash",
+            "type": {
+              "array": [
+                "u8",
+                32
+              ]
+            }
+          },
+          {
+            "name": "scheduled_t",
+            "type": "u64"
+          },
+          {
+            "name": "listed_at",
+            "type": "u64"
+          },
+          {
+            "name": "capture_grace_secs",
+            "type": "u64"
+          },
+          {
+            "name": "void_secs",
+            "type": "u64"
+          },
+          {
+            "name": "min_order_lots",
+            "type": "u64"
+          },
+          {
+            "name": "max_order_lots",
+            "type": "u64"
+          },
+          {
+            "name": "max_liq_lots_per_slot",
+            "type": "u64"
+          },
+          {
+            "name": "fallback_price_wad",
+            "type": {
+              "array": [
+                "u8",
+                32
+              ]
+            }
+          },
+          {
+            "name": "deployment_cap_x",
+            "type": {
+              "array": [
+                "u8",
+                32
+              ]
+            }
+          },
+          {
+            "name": "depth_n_lots",
+            "type": {
+              "array": [
+                "u8",
+                32
+              ]
+            }
+          },
+          {
+            "name": "max_spread_wad",
+            "type": {
+              "array": [
+                "u8",
+                32
+              ]
+            }
+          },
+          {
+            "name": "bootstrap_band_wad",
+            "type": {
+              "array": [
+                "u8",
+                32
+              ]
+            }
+          },
+          {
+            "name": "max_traders",
+            "type": "u32"
+          },
+          {
+            "name": "fallback_listed",
+            "type": "u8"
+          },
+          {
+            "name": "template",
+            "type": "u8"
+          },
+          {
+            "name": "funding_enabled",
+            "type": "u8"
+          }
+        ]
+      }
+    },
+    {
+      "name": "Merged",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "owner",
+            "type": "pubkey"
+          },
+          {
+            "name": "receiver",
+            "type": "pubkey"
+          },
+          {
+            "name": "atoms",
+            "type": {
+              "array": [
+                "u8",
+                32
+              ]
+            }
+          }
+        ]
+      }
+    },
+    {
+      "name": "NativeConfig",
+      "docs": [
+        "Initialized once by the native program's upgrade authority; read-only on market paths."
+      ],
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "governance",
+            "type": "pubkey"
+          },
+          {
+            "name": "oracle_program",
+            "type": "pubkey"
+          },
+          {
+            "name": "collateral",
+            "type": "pubkey"
+          },
+          {
+            "name": "bump",
+            "type": "u8"
+          }
+        ]
+      }
+    },
+    {
+      "name": "NativeDexMarkets",
+      "docs": [
+        "Immutable, validated DEX market addresses registered after the mints exist."
+      ],
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "market_id",
+            "type": {
+              "array": [
+                "u8",
+                32
+              ]
+            }
+          },
+          {
+            "name": "yes_market",
+            "type": "pubkey"
+          },
+          {
+            "name": "no_market",
+            "type": "pubkey"
+          },
+          {
+            "name": "bump",
+            "type": "u8"
+          }
+        ]
+      }
+    },
+    {
+      "name": "OutcomeVault",
+      "docs": [
+        "All wide integers use the engine SDK's 32-byte little-endian representation."
+      ],
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "market_id",
+            "type": {
+              "array": [
+                "u8",
+                32
+              ]
+            }
+          },
+          {
+            "name": "registry",
+            "type": "pubkey"
+          },
+          {
+            "name": "collateral",
+            "type": "pubkey"
+          },
+          {
+            "name": "rules_hash",
+            "type": {
+              "array": [
+                "u8",
+                32
+              ]
+            }
+          },
+          {
+            "name": "scheduled_t",
+            "type": "u64"
+          },
+          {
+            "name": "issuance_cap",
+            "type": {
+              "array": [
+                "u8",
+                32
+              ]
+            }
+          },
+          {
+            "name": "yes",
+            "type": "pubkey"
+          },
+          {
+            "name": "no",
+            "type": "pubkey"
+          },
+          {
+            "name": "engine",
+            "type": "pubkey"
+          },
+          {
+            "name": "engine_program",
+            "type": "pubkey"
+          },
+          {
+            "name": "resolved",
+            "type": "bool"
+          },
+          {
+            "name": "final_outcome",
+            "type": "u8"
+          },
+          {
+            "name": "payout_yes_wad",
+            "type": {
+              "array": [
+                "u8",
+                32
+              ]
+            }
+          },
+          {
+            "name": "outstanding_sets",
+            "type": {
+              "array": [
+                "u8",
+                32
+              ]
+            }
+          },
+          {
+            "name": "total_redeemed_atoms",
+            "type": {
+              "array": [
+                "u8",
+                32
+              ]
+            }
+          },
+          {
+            "name": "bump",
+            "type": "u8"
+          }
+        ]
+      }
+    },
+    {
+      "name": "Redeemed",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "owner",
+            "type": "pubkey"
+          },
+          {
+            "name": "receiver",
+            "type": "pubkey"
+          },
+          {
+            "name": "yes_atoms",
+            "type": {
+              "array": [
+                "u8",
+                32
+              ]
+            }
+          },
+          {
+            "name": "no_atoms",
+            "type": {
+              "array": [
+                "u8",
+                32
+              ]
+            }
+          },
+          {
+            "name": "paid",
+            "type": {
+              "array": [
+                "u8",
+                32
+              ]
+            }
+          }
+        ]
+      }
+    },
+    {
+      "name": "ResolutionSynced",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "outcome",
+            "type": "u8"
+          },
+          {
+            "name": "payout_yes_wad",
+            "type": {
+              "array": [
+                "u8",
+                32
+              ]
+            }
+          },
+          {
+            "name": "snapshot_id",
+            "type": {
+              "array": [
+                "u8",
+                32
+              ]
+            }
+          },
+          {
+            "name": "outstanding_sets",
+            "type": {
+              "array": [
+                "u8",
+                32
+              ]
+            }
+          }
+        ]
+      }
+    },
+    {
+      "name": "Split",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "payer",
+            "type": "pubkey"
+          },
+          {
+            "name": "receiver",
+            "type": "pubkey"
+          },
+          {
+            "name": "atoms",
+            "type": {
+              "array": [
+                "u8",
+                32
+              ]
+            }
+          }
+        ]
+      }
+    },
+    {
+      "name": "SpotAnchor",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "listing",
+            "type": {
+              "defined": {
+                "name": "ListingArgs"
+              }
+            }
+          },
+          {
+            "name": "listing_hash",
+            "type": {
+              "array": [
+                "u8",
+                32
+              ]
+            }
+          },
+          {
+            "name": "halted",
+            "type": "bool"
+          },
+          {
+            "name": "halt_recorded_at",
+            "type": "u64"
+          },
+          {
+            "name": "snapshot_id",
+            "type": {
+              "array": [
+                "u8",
+                32
+              ]
+            }
+          },
+          {
+            "name": "final_outcome",
+            "type": "u8"
+          },
+          {
+            "name": "bump",
+            "type": "u8"
+          }
+        ]
+      }
+    },
+    {
+      "name": "SpotMarketDeployed",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "market_id",
+            "type": {
+              "array": [
+                "u8",
+                32
+              ]
+            }
+          },
+          {
+            "name": "anchor",
+            "type": "pubkey"
+          }
+        ]
+      }
+    }
+  ],
+  "constants": [
+    {
+      "name": "INVALID_PRICE_WAD",
+      "type": "u64",
+      "value": "500000000000000000"
+    }
+  ]
+}

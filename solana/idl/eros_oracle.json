@@ -2343,15 +2343,18 @@
             },
             {
               "name": "traders",
-              "writable": true
+              "writable": true,
+              "optional": true
             },
             {
               "name": "observations",
-              "writable": true
+              "writable": true,
+              "optional": true
             },
             {
               "name": "reserve",
-              "writable": true
+              "writable": true,
+              "optional": true
             },
             {
               "name": "event_authority"
@@ -2508,15 +2511,18 @@
             },
             {
               "name": "traders",
-              "writable": true
+              "writable": true,
+              "optional": true
             },
             {
               "name": "observations",
-              "writable": true
+              "writable": true,
+              "optional": true
             },
             {
               "name": "reserve",
-              "writable": true
+              "writable": true,
+              "optional": true
             },
             {
               "name": "event_authority"
@@ -3488,15 +3494,18 @@
             },
             {
               "name": "traders",
-              "writable": true
+              "writable": true,
+              "optional": true
             },
             {
               "name": "observations",
-              "writable": true
+              "writable": true,
+              "optional": true
             },
             {
               "name": "reserve",
-              "writable": true
+              "writable": true,
+              "optional": true
             },
             {
               "name": "event_authority"
@@ -3653,15 +3662,18 @@
             },
             {
               "name": "traders",
-              "writable": true
+              "writable": true,
+              "optional": true
             },
             {
               "name": "observations",
-              "writable": true
+              "writable": true,
+              "optional": true
             },
             {
               "name": "reserve",
-              "writable": true
+              "writable": true,
+              "optional": true
             },
             {
               "name": "event_authority"
@@ -5423,15 +5435,18 @@
             },
             {
               "name": "traders",
-              "writable": true
+              "writable": true,
+              "optional": true
             },
             {
               "name": "observations",
-              "writable": true
+              "writable": true,
+              "optional": true
             },
             {
               "name": "reserve",
-              "writable": true
+              "writable": true,
+              "optional": true
             },
             {
               "name": "event_authority"
@@ -5898,15 +5913,18 @@
             },
             {
               "name": "traders",
-              "writable": true
+              "writable": true,
+              "optional": true
             },
             {
               "name": "observations",
-              "writable": true
+              "writable": true,
+              "optional": true
             },
             {
               "name": "reserve",
-              "writable": true
+              "writable": true,
+              "optional": true
             },
             {
               "name": "event_authority"

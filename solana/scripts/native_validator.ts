@@ -1,0 +1,296 @@
+// Node 24 NDJSON transport for the CP08 Rust lifecycle. Only the validator spawned here is writable.
+import { spawn, execFileSync, type ChildProcess } from 'node:child_process';
+import { createHash, randomInt } from 'node:crypto';
+import { createSocket, type Socket } from 'node:dgram';
+import { appendFileSync, closeSync, existsSync, mkdirSync, mkdtempSync, openSync, readFileSync, rmSync } from 'node:fs';
+import { createRequire } from 'node:module';
+import { createServer, type Server } from 'node:net';
+import { homedir, tmpdir } from 'node:os';
+import { basename, join, resolve } from 'node:path';
+import { createInterface } from 'node:readline';
+import { setTimeout as sleep } from 'node:timers/promises';
+
+type Clock = { slot: number; unixTimestamp: number };
+type Account = { owner: string; executable: boolean; lamports: number | bigint; rentEpoch: number | bigint; data: [string, string] };
+type Commitment = 'confirmed' | 'finalized';
+type Input =
+  | { op: 'start'; payer: string; upgrade: string }
+  | { op: 'fund'; address: string; lamports: number | bigint }
+  | { op: 'send'; transaction: string; accounts: string[]; label?: string }
+  | { op: 'advance'; unixTimestamp: number }
+  | { op: 'context' | 'close' };
+const solana = resolve(import.meta.dirname, '..');
+const packages = createRequire(join(solana, '../packages/pricefeed/package.json'));
+const { PublicKey, SYSVAR_CLOCK_PUBKEY } = packages('@solana/web3.js');
+const clockKey: string = SYSVAR_CLOCK_PUBKEY.toBase58();
+const paths = (process.env.PATH ?? '').split(':').concat(join(homedir(), '.local/share/solana/install/active_release/bin'));
+const host = '127.0.0.1';
+process.umask(0o077);
+
+// RPC lamports/rentEpoch include u64::MAX. Rust's serde_json must receive the original JSON integer.
+const exactJson = JSON as typeof JSON & { rawJSON: (source: string) => unknown };
+function parse(text: string) {
+  return JSON.parse(text, (_key: string, value: unknown, context?: { source?: string }) =>
+    typeof value === 'number' && Number.isInteger(value) && !Number.isSafeInteger(value) && context?.source
+      ? BigInt(context.source) : value);
+}
+function json(value: unknown): string {
+  return JSON.stringify(value, (_key, item) => typeof item === 'bigint' ? exactJson.rawJSON(item.toString()) : item);
+}
+function hash(bytes: Buffer) { return createHash('sha256').update(bytes).digest('hex'); }
+function pubkey(value: string): string {
+  if (typeof value !== 'string' || new PublicKey(value).toBase58() !== value) throw new Error('invalid public key');
+  return value;
+}
+function binary(name: string): string {
+  const file = paths.map(dir => join(dir, name)).find(candidate => existsSync(candidate));
+  if (!file) throw new Error(`missing ${name}`);
+  const version = execFileSync(file, ['--version'], { encoding: 'utf8' }).trim();
+  if (!version.split(/\s+/).includes('4.1.2')) throw new Error(`expected Agave 4.1.2, found ${version}`);
+  record({ binary: file, version });
+  return file;
+}
+
+let work = '', ledger = '', evidence = '', rpcUrl = '', genesisHash = '', validator = '', ledgerTool = '';
+let common: string[] = [], child: ChildProcess | undefined, exited: Promise<void> | undefined;
+let lastSignature = '', lastSlot = 0, previousBlockhash = '', sysvarOwner = '', previousWarpSlot = 0;
+const observed = new Set<string>();
+function record(event: object) {
+  if (evidence) appendFileSync(join(evidence, 'receipts.jsonl'), json(event) + '\n');
+}
+function logDescriptor() { return openSync(join(evidence, 'validator.log'), 'a', 0o600); }
+async function freePort() {
+  for (let attempt = 0; attempt < 12; attempt++) {
+    const port = attempt === 0 ? 16999 : randomInt(21000, 50000);
+    const held: (Server | Socket)[] = [];
+    try {
+      for (const offset of [0, 1, 2, 3, ...Array.from({ length: 32 }, (_, i) => i + 8)]) {
+        const server = createServer();
+        await new Promise<void>((ok, bad) => server.once('error', bad).listen(port + offset, host, ok));
+        held.push(server);
+        const udp = createSocket('udp4');
+        try { await new Promise<void>((ok, bad) => udp.once('error', bad).bind(port + offset, host, ok)); }
+        catch (error) { udp.close(); throw error; }
+        held.push(udp);
+      }
+      return port;
+    } catch { /* Try another private TCP/UDP range. */ }
+    finally { await Promise.all(held.map(server => new Promise<void>(ok => server.close(() => ok())))); }
+  }
+  throw new Error('no free loopback validator range');
+}
+async function rpc(method: string, params: unknown[] = []) {
+  const response = await fetch(rpcUrl, { method: 'POST', headers: { 'content-type': 'application/json' },
+    body: json({ jsonrpc: '2.0', id: 1, method, params }), signal: AbortSignal.timeout(12_000) });
+  const data = parse(await response.text());
+  if (!response.ok || data.error) throw new Error(`${method}: ${json(data.error ?? response.status)}`);
+  return data.result;
+}
+async function until<T>(label: string, read: () => Promise<T | null>, timeout = 75_000): Promise<T> {
+  const end = Date.now() + timeout;
+  let detail = '';
+  while (Date.now() < end) {
+    if (!child || child.exitCode !== null || child.signalCode !== null) throw new Error(`validator stopped during ${label}, see ${evidence}`);
+    try {
+      const result = await read();
+      if (result !== null) return result;
+    } catch (error) { detail = String(error); }
+    await sleep(200);
+  }
+  throw new Error(`timed out waiting for ${label} ${detail}`);
+}
+async function launch(extra: string[]) {
+  const args = common.concat(extra);
+  record({ command: [validator, ...args] });
+  const fd = logDescriptor();
+  try { child = spawn(validator, args, { cwd: work, stdio: ['ignore', fd, fd] }); }
+  finally { closeSync(fd); }
+  exited = new Promise<void>(done => { child!.once('exit', () => done()); child!.once('error', () => done()); });
+  await until('validator health', async () => await rpc('getHealth') === 'ok' ? true : null);
+}
+async function stop() {
+  if (!child) return;
+  for (const [signal, duration] of [['SIGINT', 12_000], ['SIGTERM', 8_000], ['SIGKILL', 5_000]] as const) {
+    if (child.exitCode !== null || child.signalCode !== null) break;
+    child.kill(signal);
+    await Promise.race([exited, sleep(duration, undefined, { ref: false })]);
+  }
+  if (child.exitCode === null && child.signalCode === null) throw new Error('owned validator did not exit');
+  child = undefined;
+}
+async function close() {
+  await stop();
+  if (work) { rmSync(work, { recursive: true, force: true }); work = ''; }
+}
+async function accounts(keys: string[], commitment: Commitment, minContextSlot = 0): Promise<(Account | null)[]> {
+  const result: (Account | null)[] = [];
+  for (let i = 0; i < keys.length; i += 100) {
+    const chunk = keys.slice(i, i + 100);
+    const reply = await rpc('getMultipleAccounts', [chunk, { commitment, minContextSlot, encoding: 'base64' }]);
+    if (reply.value.length !== chunk.length) throw new Error('incomplete account read');
+    result.push(...reply.value);
+  }
+  return result;
+}
+async function clock(commitment: Commitment = 'confirmed'): Promise<Clock> {
+  const result = await rpc('getAccountInfo', [clockKey, { commitment, encoding: 'base64' }]);
+  const data = Buffer.from(result.value.data[0], 'base64');
+  if (data.length !== 40) throw new Error('invalid Clock sysvar');
+  sysvarOwner = result.value.owner;
+  return { slot: Number(data.readBigUInt64LE()), unixTimestamp: Number(data.readBigInt64LE(32)) };
+}
+async function confirmed(signature: string, commitment: Commitment) {
+  const status = await until(`${commitment} transaction ${signature}`, async () => {
+    const [value] = (await rpc('getSignatureStatuses', [[signature], { searchTransactionHistory: true }])).value;
+    return value?.confirmationStatus === 'finalized' || (commitment === 'confirmed' && value?.confirmationStatus === 'confirmed') ? value : null;
+  });
+  return status;
+}
+async function balances(slot: number) {
+  const keys = [...observed].sort();
+  const values = await accounts(keys, 'finalized', slot);
+  // Include exact lamports for every account and all stable account data (including SPL balances).
+  // Clock, SlotHashes and the other runtime-maintained sysvars advance during a genuine warp.
+  return hash(Buffer.from(json(values.map((a, i) => !a ? [keys[i], null] :
+    [keys[i], a.owner, a.lamports, a.executable, a.owner === sysvarOwner ? null : hash(Buffer.from(a.data[0], 'base64'))]))));
+}
+async function advance(targetTime: number) {
+  if (!Number.isSafeInteger(targetTime)) throw new Error('invalid target timestamp');
+  const current = await clock();
+  const seconds = targetTime - current.unixTimestamp;
+  if (seconds <= 0) return current;
+  // After a warp, live votes can leave unixTimestamp unchanged while slots advance normally.
+  if (!previousWarpSlot && seconds <= 60) {
+    const after = await until('ordinary confirmed Clock', async () => {
+      const c = await clock();
+      return c.unixTimestamp >= targetTime ? c : null;
+    }, seconds * 1000 + 45_000);
+    record({ op: 'advance', ordinary: true, before: current, targetTime, after });
+    return after;
+  }
+  if (lastSignature) {
+    const status = await confirmed(lastSignature, 'finalized');
+    await until('voted root containing prior transaction', async () =>
+      (await rpc('getVoteAccounts')).current.some((v: { rootSlot: number }) => v.rootSlot >= status.slot) ? true : null);
+  }
+  if (previousWarpSlot) {
+    // Agave 4.1.2's synthetic warp bank has a default leader. Replay from a later ordinary full archive.
+    const archive = await until('ordinary finalized full snapshot after previous warp', async () => {
+      const { full } = await rpc('getHighestSnapshotSlot');
+      const rooted = await clock('finalized');
+      return Number.isSafeInteger(full) && full > previousWarpSlot && rooted.slot >= full ? { full, rooted } : null;
+    }, 180_000);
+    record({ previousWarpSlot, ordinaryFullSnapshot: archive.full, finalizedClock: archive.rooted });
+  }
+  const before = await clock('finalized');
+  const epoch = await rpc('getEpochInfo', [{ commitment: 'finalized' }]);
+  const extraSlots = Number((BigInt(targetTime - before.unixTimestamp) * 5n + 1n) / 2n); // Agave's default 400ms/slot.
+  const target = before.slot + extraSlots;
+  if (target >= 2 ** 32 || target >= epoch.absoluteSlot - epoch.slotIndex + epoch.slotsInEpoch) throw new Error('warp outside the private epoch');
+  const beforeHash = await balances(before.slot);
+  await stop();
+  const args = ['--ledger', ledger, 'create-snapshot', String(before.slot), ledger];
+  record({ command: [ledgerTool, ...args], before, lastSignature, lastSlot, target, targetTime, accounts: observed.size, beforeHash });
+  const fd = logDescriptor();
+  try { execFileSync(ledgerTool, args, { cwd: work, stdio: ['ignore', fd, fd], timeout: 120_000 }); }
+  finally { closeSync(fd); }
+  await launch(['--warp-slot', String(target)]);
+  if (await rpc('getGenesisHash') !== genesisHash) throw new Error('genesis changed on restart');
+  // An ordinary bank after a repeated warp can overshoot by hours. Rust receives its measured
+  // Clock and every transaction still has to satisfy the programs' original deadlines.
+  const after = await until('ordinary finalized post-warp Clock at requested time', async () => {
+    const c = await clock('finalized');
+    return c.slot > target && c.unixTimestamp >= targetTime ? c : null;
+  });
+  const afterHash = await balances(after.slot);
+  record({ targetTime, target, after, genesisHash, accounts: observed.size, beforeHash, afterHash });
+  if (afterHash !== beforeHash) throw new Error('prior account balances or state changed during warp');
+  previousWarpSlot = target;
+  return after;
+}
+
+async function handle(req: Input) {
+  if (req.op === 'close') { await close(); record({ op: 'close', lastSignature, lastSlot }); return {}; }
+  if (req.op === 'start') {
+    if (work) throw new Error('validator already started');
+    const payer = pubkey(req.payer), upgrade = pubkey(req.upgrade);
+    work = mkdtempSync(join(tmpdir(), 'eros-cp08-validator-'));
+    ledger = join(work, 'ledger');
+    evidence = join(solana, '../artifacts/port/CP08/runner', basename(work));
+    mkdirSync(evidence, { recursive: true });
+    validator = binary('solana-test-validator'); ledgerTool = binary('agave-ledger-tool');
+    const port = await freePort();
+    rpcUrl = `http://${host}:${port}`;
+    common = ['--quiet', '--ledger', ledger, '--bind-address', host, '--rpc-port', String(port), '--slots-per-epoch', '1000000',
+      '--mint', payer, '--faucet-port', String(port + 2), '--gossip-port', String(port + 3), '--dynamic-port-range', `${port + 8}-${port + 39}`];
+    for (const name of ['eros_native', 'eros_engine', 'eros_oracle', 'eros_venue']) {
+      const id = pubkey(parse(readFileSync(join(solana, 'idl', name + '.json'), 'utf8')).address);
+      const file = join(solana, 'target/deploy', name + '.so');
+      record({ program: name, id, file, sha256: hash(readFileSync(file)) });
+      common.push('--upgradeable-program', id, file, upgrade);
+    }
+    const pin = parse(readFileSync(join(solana, 'tests/fixtures/openbook-pin.json'), 'utf8'));
+    const file = join(solana, 'tests/fixtures/openbook_v2.so');
+    const bytes = readFileSync(file);
+    if (bytes.length !== pin.bytes || hash(bytes) !== pin.sha256) throw new Error('OpenBook binary pin mismatch');
+    record({ program: pin.dex, id: pin.program_id, file, sha256: pin.sha256 });
+    common.push('--bpf-program', pubkey(pin.program_id), file);
+    await launch([]);
+    genesisHash = await rpc('getGenesisHash');
+    observed.add(payer);
+    const result = { rpcUrl, genesisHash, clock: await clock(), artifact: evidence };
+    record({ op: req.op, ...result });
+    return result;
+  }
+  if (!child) throw new Error('validator is not running');
+  if (req.op === 'advance') return { clock: await advance(req.unixTimestamp), genesisHash };
+  if (req.op === 'context') {
+    const value = await until('fresh confirmed blockhash', async () => {
+      const { value } = await rpc('getLatestBlockhash', [{ commitment: 'confirmed' }]);
+      return value.blockhash === previousBlockhash ? null : value;
+    });
+    previousBlockhash = value.blockhash;
+    return { ...value, clock: await clock() };
+  }
+  if (req.op === 'fund') {
+    const address = pubkey(req.address);
+    const signature: string = await rpc('requestAirdrop', [address, req.lamports, { commitment: 'confirmed' }]);
+    const status = await confirmed(signature, 'confirmed');
+    if (status.err) throw new Error(`airdrop ${signature}: ${json(status.err)}`);
+    lastSignature = signature; lastSlot = status.slot; observed.add(address);
+    const [account] = await accounts([address], 'confirmed', lastSlot);
+    if (!account) throw new Error('airdrop produced no account');
+    record({ op: req.op, address, amount: req.lamports, signature, slot: lastSlot, lamports: account.lamports });
+    return { signature, account, clock: await clock() };
+  }
+  if (req.op !== 'send') throw new Error('unknown operation');
+  const keys = req.accounts.map(pubkey);
+  const signature: string = await rpc('sendTransaction', [req.transaction, { encoding: 'base64', skipPreflight: true, preflightCommitment: 'confirmed' }]);
+  const status = await confirmed(signature, 'confirmed');
+  lastSignature = signature; lastSlot = status.slot;
+  const tx = await until('confirmed transaction metadata', () => rpc('getTransaction', [signature, {
+    commitment: 'confirmed', encoding: 'json', maxSupportedTransactionVersion: 0 }]));
+  const { err, logMessages, returnData, computeUnitsConsumed } = tx.meta;
+  const receipt = { signature, slot: tx.slot, logs: logMessages ?? [], computeUnitsConsumed, returnData: returnData ?? null };
+  record({ op: req.op, label: req.label, err, ...receipt });
+  if (err || status.err) throw new Error(`transaction ${signature}: ${json(err ?? status.err)} ${json(logMessages)}`);
+  for (const key of keys) observed.add(key);
+  return { ...receipt, accounts: await accounts(keys, 'confirmed', tx.slot), clock: await clock() };
+}
+
+const input = createInterface({ input: process.stdin, crlfDelay: Infinity });
+for (const signal of ['SIGINT', 'SIGTERM'] as const) process.once(signal, () => void close().finally(() => process.exit(1)));
+try {
+  for await (const line of input) {
+    try {
+      const request: Input = parse(line);
+      const result = await handle(request);
+      process.stdout.write(json({ ok: true, ...result }) + '\n');
+      if (request.op === 'close') break;
+    } catch (error) {
+      const message = String(error);
+      record({ error: message });
+      process.stdout.write(json({ ok: false, error: message }) + '\n');
+    }
+  }
+} finally { input.close(); await close(); }

@@ -282,3 +282,37 @@ A devnet deploy needs, before any user activity:
 - the services' fee runway: priority fees plus base fees per keeper and publisher transaction, measured in CP10.
 
 Devnet airdrops are rate-limited, so the owner should arrange a funded deployer key before CP14.
+
+## Native complete sets and OpenBook (CP08)
+
+NativeConfig and NativeDexMarkets each allocate 105 bytes, OutcomeVault 403 bytes, and SpotAnchor 658 bytes, including Anchor discriminators. Classic SPL mints are 82 bytes and token accounts 165 bytes. The configured issuance cap remains at most 1e30 atoms; SPL independently limits operations, balances and supplies to u64. Amounts are six-decimal atoms, with one YES plus one NO backed by one collateral atom. External burns and donations may leave locked excess backing (SD-33/34).
+
+Each pinned OpenBook market has an 848-byte market account, two 90,952-byte book sides and a 91,288-byte event heap, plus two token vaults. The devnet rent queries recorded for SD-12 total 1.4169607 SOL for both markets before trader accounts, Eros mints/accounts and transaction fees. This is observed devnet rent, not the older CP01 estimate formula. The complete existing 1,024 node slots per side are read without a new depth limit. Base lots are 1,000 atoms and quote lots one atom; OpenBook’s eight-event consume limit and i64 quantity fields are existing protocol limits (SD-37). No public-devnet spending was performed.
+
+The native instruction CU table is generated from real-program workflow maxima in `solana/snapshots/native-cu.json`. It includes all 15 native instructions and four oracle spot CPI paths, compares each at +5%, and enforces at least 10% transaction headroom below 1.4M CU. Engine CU limits and its snapshot are unchanged.
+
+Measured native CU (fresh pinned Agave 4.1.2 SBF workflows):
+
+| Instruction | CU | Headroom below 1.4M |
+|---|---:|---:|
+| `eros_native::bind_market` | 35,142 | 97.49% |
+| `eros_native::create_outcome_vault` | 44,612 | 96.81% |
+| `eros_native::create_spot_market` | 35,872 | 97.44% |
+| `eros_native::halt` | 6,245 | 99.55% |
+| `eros_native::initialize_native` | 11,598 | 99.17% |
+| `eros_native::materialize_scheduled_halt` | 6,079 | 99.57% |
+| `eros_native::merge` | 29,714 | 97.88% |
+| `eros_native::redeem` | 31,233 | 97.77% |
+| `eros_native::register_dex_markets` | 17,173 | 98.77% |
+| `eros_native::settle` | 6,064 | 99.57% |
+| `eros_native::settle_invalid` | 6,057 | 99.57% |
+| `eros_native::split` | 33,442 | 97.61% |
+| `eros_native::sync_resolution` | 16,768 | 98.80% |
+| `eros_native::view_issuance_open` | 12,263 | 99.12% |
+| `eros_native::view_redeem_value` | 5,462 | 99.61% |
+| `eros_oracle::create_market_spot` | 130,720 | 90.66% |
+| `eros_oracle::finalize_market_spot` | 69,389 | 95.04% |
+| `eros_oracle::halt_scheduled_spot` | 34,887 | 97.51% |
+| `eros_oracle::void_market_spot` | 49,639 | 96.45% |
+
+Largest complete transaction: **130,870 CU**, 90.65% headroom. No bound was lowered to obtain these results.

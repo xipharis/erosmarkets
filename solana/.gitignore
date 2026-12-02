@@ -5,3 +5,6 @@ node_modules/
 *.so.tmp
 # Program and wallet keypairs never enter the repository.
 *-keypair.json
+
+# CP08: fetched real DEX binary; pinned metadata is versioned.
+/tests/fixtures/*.so

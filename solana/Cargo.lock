@@ -1458,6 +1458,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "eros-dex"
+version = "0.1.0"
+dependencies = [
+ "anchor-lang",
+ "base64 0.22.1",
+ "bytemuck",
+ "eros-engine",
+ "eros-math",
+ "serde_json",
+ "sha2 0.10.9",
+]
+
+[[package]]
 name = "eros-engine"
 version = "0.1.0"
 dependencies = [
@@ -1579,6 +1592,66 @@ name = "eros-native"
 version = "0.1.0"
 dependencies = [
  "anchor-lang",
+ "anchor-spl",
+ "bytemuck",
+ "eros-dex",
+ "eros-engine",
+ "eros-math",
+ "eros-risk",
+ "solana-keccak-hasher",
+ "solana-sha256-hasher",
+]
+
+[[package]]
+name = "eros-native-tests"
+version = "0.1.0"
+dependencies = [
+ "agave-feature-set",
+ "agave-precompiles",
+ "agave-reserved-account-keys",
+ "anchor-lang",
+ "anchor-spl",
+ "base64 0.22.1",
+ "bincode",
+ "bytemuck",
+ "eros-dex",
+ "eros-engine",
+ "eros-keeper-client",
+ "eros-math",
+ "eros-native",
+ "eros-oracle",
+ "eros-oracle-core",
+ "eros-risk",
+ "eros-venue",
+ "litesvm",
+ "proptest",
+ "serde_json",
+ "sha2 0.10.9",
+ "sha3",
+ "solana-account",
+ "solana-address 2.6.1",
+ "solana-address-lookup-table-interface",
+ "solana-builtins",
+ "solana-compute-budget",
+ "solana-compute-budget-instruction",
+ "solana-ed25519-program",
+ "solana-fee",
+ "solana-instruction",
+ "solana-instructions-sysvar 3.0.1",
+ "solana-keypair",
+ "solana-message",
+ "solana-program-pack",
+ "solana-program-runtime",
+ "solana-sdk-ids",
+ "solana-signer",
+ "solana-svm-callback",
+ "solana-svm-log-collector",
+ "solana-svm-timings",
+ "solana-svm-transaction",
+ "solana-syscalls",
+ "solana-system-program",
+ "solana-transaction",
+ "solana-transaction-context",
 ]
 
 [[package]]
@@ -1588,6 +1661,7 @@ dependencies = [
  "anchor-lang",
  "anchor-spl",
  "eros-engine",
+ "eros-native",
  "eros-oracle-core",
  "eros-venue",
  "solana-instructions-sysvar 3.0.1",
@@ -1613,10 +1687,12 @@ dependencies = [
  "agave-reserved-account-keys",
  "anchor-lang",
  "anchor-spl",
+ "base64 0.22.1",
  "bincode",
  "bytemuck",
  "eros-engine",
  "eros-keeper-client",
+ "eros-native",
  "eros-oracle",
  "eros-oracle-core",
  "eros-venue",

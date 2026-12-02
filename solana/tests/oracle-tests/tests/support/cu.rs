@@ -3,7 +3,8 @@ use litesvm::types::TransactionMetadata;
 use std::{path::PathBuf, sync::OnceLock};
 
 pub fn record(meta: &TransactionMetadata) {
-    if std::env::var_os("EROS_ORACLE_CU_CHECK").is_none() {
+    let native_mode = std::env::var_os("EROS_NATIVE_CU_CHECK").is_some();
+    if !native_mode && std::env::var_os("EROS_ORACLE_CU_CHECK").is_none() {
         return;
     }
     // Include the complete transaction, including any forwarder and signature verification.
@@ -14,22 +15,31 @@ pub fn record(meta: &TransactionMetadata) {
     );
     let oracle = eros_oracle::ID.to_string();
     let venue = eros_venue::ID.to_string();
-    let mut stack: Vec<(String, Option<String>, Option<u64>)> = Vec::new();
+    let native = eros_native::ID.to_string();
+    let mut stack: Vec<(String, Option<String>, Option<u64>, bool)> = Vec::new();
     let mut measured = false;
     for log in &meta.logs {
         if let Some(rest) = log.strip_prefix("Program ") {
             if let Some((program, _)) = rest.split_once(" invoke [") {
-                stack.push((program.into(), None, None));
+                stack.push((program.into(), None, None, program == native));
             } else if let Some((program, units)) = rest.split_once(" consumed ") {
                 if let Some(frame) = stack.last_mut().filter(|f| f.0 == program) {
                     frame.2 = units.split_whitespace().next().and_then(|s| s.parse().ok());
                 }
             } else if let Some(program) = rest.strip_suffix(" success") {
-                if let Some((program, name, units)) = stack.pop_if(|f| f.0 == program) {
+                if let Some((program, name, units, native_path)) = stack.pop_if(|f| f.0 == program)
+                {
+                    if native_path {
+                        if let Some(parent) = stack.last_mut() {
+                            parent.3 = true;
+                        }
+                    }
                     if let (Some(name), Some(units)) = (name, units) {
-                        let prefix = if program == oracle {
+                        let prefix = if native_mode && program == native {
+                            "eros_native"
+                        } else if program == oracle && (!native_mode || native_path) {
                             "eros_oracle"
-                        } else if program == venue {
+                        } else if program == venue && !native_mode {
                             "eros_venue"
                         } else {
                             continue;
@@ -41,12 +51,23 @@ pub fn record(meta: &TransactionMetadata) {
                             }
                             snake.push(c.to_ascii_lowercase());
                         }
-                        let key = format!("{prefix}::{snake}");
-                        if std::env::var_os("EROS_CU_WRITE").is_none() {
+                        let key = if native_mode && program == oracle {
+                            format!("{prefix}::{snake}_spot")
+                        } else {
+                            format!("{prefix}::{snake}")
+                        };
+                        if std::env::var_os("EROS_CU_WRITE").is_none()
+                            && std::env::var_os("EROS_CU_REPORT").is_none()
+                        {
                             static SNAPSHOT: OnceLock<serde_json::Value> = OnceLock::new();
                             let snapshot = SNAPSHOT.get_or_init(|| {
-                                let path = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-                                    .join("../../snapshots/oracle-cu.json");
+                                let path = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join(
+                                    if native_mode {
+                                        "../../snapshots/native-cu.json"
+                                    } else {
+                                        "../../snapshots/oracle-cu.json"
+                                    },
+                                );
                                 serde_json::from_slice(
                                     &std::fs::read(path)
                                         .expect("run cu-check.sh with EROS_CU_WRITE=1"),
@@ -61,7 +82,14 @@ pub fn record(meta: &TransactionMetadata) {
                                 "{key}: {units} CU exceeds snapshot {pinned} + 5%"
                             );
                         }
-                        println!("EROS_ORACLE_CU {key} {units}");
+                        println!(
+                            "{} {key} {units}",
+                            if native_mode {
+                                "EROS_NATIVE_CU"
+                            } else {
+                                "EROS_ORACLE_CU"
+                            }
+                        );
                         measured = true;
                     }
                 }
@@ -74,6 +102,14 @@ pub fn record(meta: &TransactionMetadata) {
         }
     }
     if measured {
-        println!("EROS_ORACLE_TX_CU {}", meta.compute_units_consumed);
+        println!(
+            "{} {}",
+            if native_mode {
+                "EROS_NATIVE_TX_CU"
+            } else {
+                "EROS_ORACLE_TX_CU"
+            },
+            meta.compute_units_consumed
+        );
     }
 }

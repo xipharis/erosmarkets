@@ -17,7 +17,7 @@ cpi = ["no-entrypoint"]
 no-entrypoint = []
 no-idl = []
 no-log-ix-name = []
-idl-build = ["anchor-lang/idl-build", "anchor-spl/idl-build"]
+idl-build = ["anchor-lang/idl-build", "anchor-spl/idl-build", "eros-native/idl-build"]
 anchor-debug = []
 custom-heap = []
 custom-panic = []
@@ -27,6 +27,7 @@ anchor-lang = { workspace = true, features = ["event-cpi", "init-if-needed"] }
 anchor-spl = { workspace = true, features = ["token"] }
 eros-oracle-core = { path = "../../crates/eros-oracle-core" }
 eros-venue = { path = "../eros-venue", features = ["cpi"] }
+eros-native = { path = "../eros-native", features = ["cpi"] }
 eros-engine = { path = "../eros-engine", features = ["cpi"] }
 solana-keccak-hasher = "=3.1.0"
 solana-sha256-hasher.workspace = true

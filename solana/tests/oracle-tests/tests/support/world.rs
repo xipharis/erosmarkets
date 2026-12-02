@@ -292,10 +292,10 @@ impl World {
         );
         env.ok("initialize_treasury", &[i], &[&gov]);
         let funder = kp();
-        env.svm.airdrop(&funder.pubkey(), 10_000_000_000).unwrap();
+        env.fund(funder.pubkey(), 10_000_000_000);
         let funder_token = env.token_account(&usdc, &funder.pubkey(), 1_000_000_000);
         let monitor = kp();
-        env.svm.airdrop(&monitor.pubkey(), 10_000_000_000).unwrap();
+        env.fund(monitor.pubkey(), 10_000_000_000);
         // The listings' category, validated now for their gate (before any halt).
         let ai = listing([0; 32], 0).listing.ai;
         let gate = eros_oracle_core::registry::gate_hash(
@@ -329,7 +329,7 @@ impl World {
         );
         env.ok("set_category", &[i], &[&gov]);
         for k in [&watchdog, &arbiter] {
-            env.svm.airdrop(&k.pubkey(), 10_000_000_000).unwrap();
+            env.fund(k.pubkey(), 10_000_000_000);
         }
         World {
             env,
@@ -541,9 +541,9 @@ impl World {
         eros_oracle::accounts::EngineMarket {
             global: engine_pda(&[eros_engine::state::GLOBAL_SEED]),
             market: l.market,
-            traders: l.traders,
-            observations: l.observations,
-            reserve: l.reserve,
+            traders: Some(l.traders),
+            observations: Some(l.observations),
+            reserve: Some(l.reserve),
             event_authority: engine_pda(&[b"__event_authority"]),
             program: eros_engine::ID,
         }

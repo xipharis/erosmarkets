@@ -1,8 +1,8 @@
 [workspace]
 resolver = "2"
 members = ["crates/*", "programs/*", "tests/*"]
-# CP06 scenario files (JSON), not a crate.
-exclude = ["tests/scenarios"]
+# Scenario and real-DEX fixture directories are data, not crates.
+exclude = ["tests/scenarios", "tests/fixtures"]
 
 [workspace.package]
 version = "0.1.0"

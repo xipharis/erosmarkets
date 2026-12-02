@@ -1,0 +1,27 @@
+{
+  "limit": 1400000,
+  "minimum_headroom_pct": 10,
+  "tolerance_pct": 5,
+  "max_transaction": 130870,
+  "units": {
+    "eros_native::bind_market": 35142,
+    "eros_native::create_outcome_vault": 44612,
+    "eros_native::create_spot_market": 35872,
+    "eros_native::halt": 6245,
+    "eros_native::initialize_native": 11598,
+    "eros_native::materialize_scheduled_halt": 6079,
+    "eros_native::merge": 29714,
+    "eros_native::redeem": 31233,
+    "eros_native::register_dex_markets": 17173,
+    "eros_native::settle": 6064,
+    "eros_native::settle_invalid": 6057,
+    "eros_native::split": 33442,
+    "eros_native::sync_resolution": 16768,
+    "eros_native::view_issuance_open": 12263,
+    "eros_native::view_redeem_value": 5462,
+    "eros_oracle::create_market_spot": 130720,
+    "eros_oracle::finalize_market_spot": 69389,
+    "eros_oracle::halt_scheduled_spot": 34887,
+    "eros_oracle::void_market_spot": 49639
+  }
+}

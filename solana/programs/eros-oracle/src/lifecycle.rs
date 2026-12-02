@@ -1,8 +1,8 @@
 //! `ResolutionOracle` lifecycle before any proposal (CP07 piece 2b): the early check, the
 //! scheduled halt, the Layer 1 request, escalation to Layer 2 and the open deadline. Keeper steps
 //! never fail on a state or time they do not act in: they return false (return data `[0]`), as
-//! the EVM functions do. The halt is the engine's, by CPI with the `["resolution_signer"]` PDA as
-//! the engine's resolution authority; its snapshot is read back through the engine's view.
+//! the EVM functions do. The resolution signer halts the listed perp engine or spot anchor by
+//! CPI. Both supply the same halt snapshot interface.
 
 use crate::listing::*;
 use crate::state::*;
@@ -67,26 +67,27 @@ fn returned(b: bool) {
     set_return_data(&[u8::from(b)]);
 }
 
-/// The engine market's accounts, as `eros-engine` `MarketCore`, and the engine itself.
+/// Perp callers supply the engine accounts. Spot callers supply the anchor and its program,
+/// with the read-only oracle program ID in each unused position (Anchor's optional sentinel).
 #[derive(Accounts)]
 pub struct EngineMarket<'info> {
-    /// CHECK: the engine's `Global`; the engine checks it.
+    /// CHECK: the engine checks its Global; a spot listing requires the oracle program ID.
     pub global: UncheckedAccount<'info>,
-    /// CHECK: the market the oracle's core names (checked in the handler); the engine checks the rest.
+    /// CHECK: bound to the oracle core; the target program checks its market's PDA and contents.
     #[account(mut)]
     pub market: UncheckedAccount<'info>,
-    /// CHECK: checked by the engine against its market.
+    /// CHECK: checked by the perp engine against its market; absent for spot.
     #[account(mut)]
-    pub traders: UncheckedAccount<'info>,
-    /// CHECK: checked by the engine against its market.
+    pub traders: Option<UncheckedAccount<'info>>,
+    /// CHECK: checked by the perp engine against its market; absent for spot.
     #[account(mut)]
-    pub observations: UncheckedAccount<'info>,
-    /// CHECK: checked by the engine against its market.
+    pub observations: Option<UncheckedAccount<'info>>,
+    /// CHECK: checked by the perp engine against its market; absent for spot.
     #[account(mut)]
-    pub reserve: UncheckedAccount<'info>,
-    /// CHECK: the engine's event authority; the engine checks it.
+    pub reserve: Option<UncheckedAccount<'info>>,
+    /// CHECK: the engine checks its event authority; spot requires the oracle program ID.
     pub event_authority: UncheckedAccount<'info>,
-    /// CHECK: the engine program the market was listed through (checked in the handler).
+    /// CHECK: must match the program recorded when the oracle listed this market.
     pub program: UncheckedAccount<'info>,
 }
 
@@ -95,46 +96,107 @@ impl<'info> EngineMarket<'info> {
         if self.market.key() != core.engine || self.program.key() != core.engine_program {
             return err!(OracleError::BadArgument);
         }
+        if self.program.key() == eros_native::ID {
+            require!(
+                self.traders.is_none()
+                    && self.observations.is_none()
+                    && self.reserve.is_none()
+                    && self.global.key() == crate::ID
+                    && self.event_authority.key() == crate::ID
+                    && !self.global.is_writable
+                    && self.program.executable
+                    && self.market.owner == &eros_native::ID
+                    && self
+                        .market
+                        .try_borrow_data()?
+                        .starts_with(eros_native::SpotAnchor::DISCRIMINATOR),
+                OracleError::BadArgument
+            );
+        } else {
+            require!(
+                self.traders.is_some() && self.observations.is_some() && self.reserve.is_some(),
+                OracleError::BadArgument
+            );
+        }
         Ok(())
     }
 
-    fn core(&self) -> eros_engine::cpi::accounts::MarketCore<'info> {
-        eros_engine::cpi::accounts::MarketCore {
+    fn core(&self) -> Result<eros_engine::cpi::accounts::MarketCore<'info>> {
+        Ok(eros_engine::cpi::accounts::MarketCore {
             market: self.market.to_account_info(),
-            traders: self.traders.to_account_info(),
-            observations: self.observations.to_account_info(),
-            reserve: self.reserve.to_account_info(),
+            traders: self
+                .traders
+                .as_ref()
+                .ok_or(OracleError::BadArgument)?
+                .to_account_info(),
+            observations: self
+                .observations
+                .as_ref()
+                .ok_or(OracleError::BadArgument)?
+                .to_account_info(),
+            reserve: self
+                .reserve
+                .as_ref()
+                .ok_or(OracleError::BadArgument)?
+                .to_account_info(),
+        })
+    }
+
+    fn read_core(&self) -> Result<eros_engine::cpi::accounts::ReadCore<'info>> {
+        let core = self.core()?;
+        Ok(eros_engine::cpi::accounts::ReadCore {
+            market: core.market,
+            traders: core.traders,
+            observations: core.observations,
+            reserve: core.reserve,
+        })
+    }
+
+    fn perp_resolve(
+        &self,
+        signer: &AccountInfo<'info>,
+    ) -> Result<eros_engine::cpi::accounts::Resolve<'info>> {
+        Ok(eros_engine::cpi::accounts::Resolve {
+            resolution_authority: signer.clone(),
+            global: self.global.to_account_info(),
+            core: self.core()?,
+            event_authority: self.event_authority.to_account_info(),
+            program: self.program.to_account_info(),
+        })
+    }
+
+    fn spot_resolve(
+        &self,
+        signer: &AccountInfo<'info>,
+    ) -> eros_native::cpi::accounts::ResolveAnchor<'info> {
+        eros_native::cpi::accounts::ResolveAnchor {
+            resolution_authority: signer.clone(),
+            anchor: self.market.to_account_info(),
         }
     }
 
-    fn read_core(&self) -> eros_engine::cpi::accounts::ReadCore<'info> {
-        eros_engine::cpi::accounts::ReadCore {
-            market: self.market.to_account_info(),
-            traders: self.traders.to_account_info(),
-            observations: self.observations.to_account_info(),
-            reserve: self.reserve.to_account_info(),
-        }
-    }
-
-    /// `IResolutionEngine.halt()` then `getHaltSnapshot()`: (halted, economicHaltAt, oiHaltLots).
+    /// The native halt returns its snapshot directly. The perp snapshot comes from its view.
     fn halt(&self, signer: &AccountInfo<'info>, bump: u8) -> Result<(bool, u64, u64)> {
-        eros_engine::cpi::halt(CpiContext::new_with_signer(
-            self.program.key(),
-            eros_engine::cpi::accounts::Resolve {
-                resolution_authority: signer.clone(),
-                global: self.global.to_account_info(),
-                core: self.core(),
-                event_authority: self.event_authority.to_account_info(),
-                program: self.program.to_account_info(),
-            },
-            &[&[RESOLUTION_SIGNER_SEED, &[bump]]],
-        ))?;
-        eros_engine::cpi::view_halt_snapshot(CpiContext::new(
-            self.program.key(),
-            eros_engine::cpi::accounts::Read {
-                core: self.read_core(),
-            },
-        ))?;
+        let seeds: &[&[&[u8]]] = &[&[RESOLUTION_SIGNER_SEED, &[bump]]];
+        if self.program.key() == eros_native::ID {
+            eros_native::cpi::halt(CpiContext::new_with_signer(
+                self.program.key(),
+                self.spot_resolve(signer),
+                seeds,
+            ))?;
+        } else {
+            eros_engine::cpi::halt(CpiContext::new_with_signer(
+                self.program.key(),
+                self.perp_resolve(signer)?,
+                seeds,
+            ))?;
+            eros_engine::cpi::view_halt_snapshot(CpiContext::new(
+                self.program.key(),
+                eros_engine::cpi::accounts::Read {
+                    core: self.read_core()?,
+                },
+            ))?;
+        }
         let (from, data) = get_return_data().ok_or(OracleError::EngineCallFailed)?;
         if from != self.program.key() {
             return err!(OracleError::EngineCallFailed);
@@ -153,12 +215,43 @@ impl<'info> EngineMarket<'info> {
         Ok((h.halted, h.economic_halt_at, oi))
     }
 
+    /// The oracle encodes YES/NO/INVALID as 1/2/3. Both resolution programs accept binary
+    /// Y = 1/0 or a separate settle_invalid instruction.
+    pub fn settle(&self, signer: &AccountInfo<'info>, bump: u8, outcome: u8) -> Result<()> {
+        let y = match outcome {
+            1 => Some(1),
+            2 => Some(0),
+            3 => None,
+            _ => return err!(OracleError::BadArgument),
+        };
+        let seeds: &[&[&[u8]]] = &[&[RESOLUTION_SIGNER_SEED, &[bump]]];
+        if self.program.key() == eros_native::ID {
+            let cpi =
+                CpiContext::new_with_signer(self.program.key(), self.spot_resolve(signer), seeds);
+            match y {
+                Some(y) => eros_native::cpi::settle(cpi, y)?,
+                None => eros_native::cpi::settle_invalid(cpi)?,
+            };
+        } else {
+            let cpi =
+                CpiContext::new_with_signer(self.program.key(), self.perp_resolve(signer)?, seeds);
+            match y {
+                Some(y) => eros_engine::cpi::settle(cpi, y)?,
+                None => eros_engine::cpi::settle_invalid(cpi)?,
+            }
+        }
+        Ok(())
+    }
+
     /// `IEngineMonitorView.marketRiskView().monitorRestricted`.
     fn monitor_restricted(&self) -> Result<bool> {
+        if self.program.key() == eros_native::ID {
+            return Ok(false);
+        }
         eros_engine::cpi::view_market_risk(CpiContext::new(
             self.program.key(),
             eros_engine::cpi::accounts::Read {
-                core: self.read_core(),
+                core: self.read_core()?,
             },
         ))?;
         let (from, data) = get_return_data().ok_or(OracleError::EngineCallFailed)?;

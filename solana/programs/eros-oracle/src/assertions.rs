@@ -667,26 +667,8 @@ impl<'info> Outcome<'info> {
             reason,
         }));
         self.engine.check(&self.core)?;
-        let e = &self.engine;
-        let accounts = eros_engine::cpi::accounts::Resolve {
-            resolution_authority: self.resolution_signer.to_account_info(),
-            global: e.global.to_account_info(),
-            core: eros_engine::cpi::accounts::MarketCore {
-                market: e.market.to_account_info(),
-                traders: e.traders.to_account_info(),
-                observations: e.observations.to_account_info(),
-                reserve: e.reserve.to_account_info(),
-            },
-            event_authority: e.event_authority.to_account_info(),
-            program: e.program.to_account_info(),
-        };
-        let seeds: &[&[&[u8]]] = &[&[RESOLUTION_SIGNER_SEED, &[bump]]];
-        let cpi = CpiContext::new_with_signer(e.program.key(), accounts, seeds);
-        match o {
-            1 => eros_engine::cpi::settle(cpi, 1)?,
-            2 => eros_engine::cpi::settle(cpi, 0)?,
-            _ => eros_engine::cpi::settle_invalid(cpi)?,
-        }
+        self.engine
+            .settle(&self.resolution_signer.to_account_info(), bump, o)?;
         if reason == ASSERTED_TRUE {
             if self.resolution.path == PATH_PERMISSIONLESS {
                 self.pay_reward(ev)?;

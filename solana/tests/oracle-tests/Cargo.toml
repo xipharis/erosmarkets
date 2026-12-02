@@ -11,6 +11,8 @@ description = "CP07: LiteSVM workflow tests of the eros-oracle and eros-venue SB
 testnet = ["eros-oracle/testnet"]
 
 [dev-dependencies]
+base64 = "=0.22.1"
+eros-native = { path = "../../programs/eros-native", features = ["no-entrypoint"] }
 eros-keeper-client = { path = "../../crates/eros-keeper-client" }
 eros-oracle = { path = "../../programs/eros-oracle", features = ["no-entrypoint"] }
 eros-venue = { path = "../../programs/eros-venue", features = ["no-entrypoint"] }

@@ -1,0 +1,16 @@
+{
+  "source": "reference.a.ledger.fill and reference.a.settlement.payout",
+  "allocation_atoms": 100000,
+  "lots": 10,
+  "tick": 500,
+  "payouts": {
+    "YES": [
+      105000,
+      95000
+    ],
+    "INVALID": [
+      100000,
+      100000
+    ]
+  }
+}

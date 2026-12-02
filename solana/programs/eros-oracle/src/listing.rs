@@ -331,6 +331,11 @@ pub struct AbandonListing<'info> {
 
 pub fn run_abandon_listing(mut ctx: Context<AbandonListing>, market_id: [u8; 32]) -> Result<()> {
     let a = &mut ctx.accounts;
+    require_keys_eq!(
+        a.engine_program.key(),
+        eros_engine::ID,
+        OracleError::BadArgument
+    );
     let amount = a.commitment.amount;
     a.treasury.total_committed = a
         .treasury
@@ -528,6 +533,26 @@ pub fn run_create_market<'info>(
     if code != 0 {
         return Err(coded_err("BadFeed", OracleError::BadFeed, code));
     }
+    // Native listing adds exactly its event authority after the authenticated provider accounts.
+    // Existing perp listing account order is unchanged.
+    let native_event = if ctx.accounts.engine_program.key() == eros_native::ID {
+        let providers = m.allow_list.len();
+        require!(
+            hosts.len() == providers.saturating_add(1),
+            OracleError::BadArgument
+        );
+        let event = hosts.last().ok_or(OracleError::BadArgument)?;
+        let expected = Pubkey::find_program_address(&[b"__event_authority"], &eros_native::ID).0;
+        require_keys_eq!(*event.key, expected, OracleError::BadArgument);
+        Some(event)
+    } else {
+        require_keys_eq!(
+            ctx.accounts.engine_program.key(),
+            eros_engine::ID,
+            OracleError::NoFactory
+        );
+        None
+    };
     // Host i of the allow-list is checked against remaining account i.
     let code = rules::allow_list_code(&m.allow_list, |h| {
         let i = m.allow_list.iter().position(|x| x.as_slice() == h);
@@ -586,22 +611,42 @@ pub fn run_create_market<'info>(
     l.void_secs = u64::from(a.void_secs);
     let listing_hash = eros_engine::instructions::factory::listing_hash(&l.to_pod());
     let bump = ctx.bumps.registry_signer;
-    eros_engine::cpi::create_market(
-        CpiContext::new_with_signer(
-            ctx.accounts.engine_program.key(),
-            eros_engine::cpi::accounts::CreateMarket {
-                payer: ctx.accounts.lister.to_account_info(),
-                registry: ctx.accounts.registry_signer.to_account_info(),
-                global: ctx.accounts.engine_global.to_account_info(),
-                market: ctx.accounts.engine_market.to_account_info(),
-                system_program: ctx.accounts.system_program.to_account_info(),
-            },
-            &[&[REGISTRY_SIGNER_SEED, &[bump]]],
-        ),
-        l,
-        listing_hash,
-        book_capacity,
-    )?;
+    if let Some(event_authority) = native_event {
+        eros_native::cpi::create_spot_market(
+            CpiContext::new_with_signer(
+                eros_native::ID,
+                eros_native::cpi::accounts::CreateSpotMarket {
+                    payer: ctx.accounts.lister.to_account_info(),
+                    registry: ctx.accounts.registry_signer.to_account_info(),
+                    config: ctx.accounts.engine_global.to_account_info(),
+                    anchor: ctx.accounts.engine_market.to_account_info(),
+                    system_program: ctx.accounts.system_program.to_account_info(),
+                    event_authority: event_authority.clone(),
+                    program: ctx.accounts.engine_program.to_account_info(),
+                },
+                &[&[REGISTRY_SIGNER_SEED, &[bump]]],
+            ),
+            l,
+            Vec::new(),
+        )?;
+    } else {
+        eros_engine::cpi::create_market(
+            CpiContext::new_with_signer(
+                ctx.accounts.engine_program.key(),
+                eros_engine::cpi::accounts::CreateMarket {
+                    payer: ctx.accounts.lister.to_account_info(),
+                    registry: ctx.accounts.registry_signer.to_account_info(),
+                    global: ctx.accounts.engine_global.to_account_info(),
+                    market: ctx.accounts.engine_market.to_account_info(),
+                    system_program: ctx.accounts.system_program.to_account_info(),
+                },
+                &[&[REGISTRY_SIGNER_SEED, &[bump]]],
+            ),
+            l,
+            listing_hash,
+            book_capacity,
+        )?;
+    }
 
     // Step 9: the market's core; the text is consumed.
     let gate_hash = rules::gate_hash(&m.ai, crate::keccak);
