@@ -11,6 +11,9 @@
 )]
 
 pub mod leverage;
+/// CP11: the real-validator transport (CP08's driver), shared with oracle-tests.
+#[path = "../../../oracle-tests/tests/support/validator.rs"]
+pub mod validator;
 pub mod tour;
 
 use anchor_lang::{
@@ -125,6 +128,9 @@ pub struct Env {
     pub cluster_tag: [u8; 32],
     /// Account-substitution mode (see `substitution.rs`).
     pub attack: Option<Attack>,
+    /// CP11: with `EROS_NATIVE_VALIDATOR`, every transaction also lands on a private Agave validator and the
+    /// LiteSVM mirror is refreshed from its accounts (as oracle-tests' validator mode).
+    pub validator: Option<validator::Validator>,
 }
 
 /// Account-substitution attacks: the first time each program instruction is sent, every
@@ -199,18 +205,27 @@ impl Env {
             events: BTreeSet::new(),
             cluster_tag: CLUSTER_A,
             attack: None,
+            validator: None,
         };
         env.set_upgrade_authority(&env.upgrade.pubkey());
-        for k in [
-            &env.payer,
-            &env.upgrade,
-            &env.governance,
-            &env.registry,
-            &env.resolution,
-        ] {
-            env.svm.airdrop(&k.pubkey(), 1_000_000_000_000).unwrap();
+        if std::env::var_os("EROS_NATIVE_VALIDATOR").is_some() {
+            let (driver, response) =
+                validator::Validator::start(env.payer.pubkey(), env.upgrade.pubkey());
+            env.validator = Some(driver);
+            validator::clock(&mut env, &response);
         }
-        env.set_time(T0);
+        for k in [
+            env.payer.pubkey(),
+            env.upgrade.pubkey(),
+            env.governance.pubkey(),
+            env.registry.pubkey(),
+            env.resolution.pubkey(),
+        ] {
+            env.fund(k, 1_000_000_000_000);
+        }
+        if env.validator.is_none() {
+            env.set_time(T0);
+        }
         env.mint = env.new_mint(DECIMALS);
         env
     }
@@ -240,10 +255,26 @@ impl Env {
     }
 
     pub fn set_time(&mut self, unix: i64) {
+        if let Some(driver) = self.validator.as_mut() {
+            let response = driver.call(serde_json::json!({"op":"advance", "unixTimestamp":unix}));
+            validator::clock(self, &response);
+            return;
+        }
         let mut c: anchor_lang::solana_program::clock::Clock = self.svm.get_sysvar();
         c.unix_timestamp = unix;
         c.slot += 1;
         self.svm.set_sysvar(&c);
+    }
+
+    /// SOL for `address`: a LiteSVM airdrop, or a real airdrop mirrored back on a validator.
+    pub fn fund(&mut self, address: Pk, lamports: u64) {
+        if let Some(driver) = self.validator.as_mut() {
+            let response = driver.call(serde_json::json!({"op":"fund", "address":address.to_string(), "lamports":lamports}));
+            validator::account(self, address, &response["account"]);
+            validator::clock(self, &response);
+        } else {
+            self.svm.airdrop(&address, lamports).unwrap();
+        }
     }
 
     pub fn now(&self) -> i64 {
@@ -254,6 +285,12 @@ impl Env {
 
     /// Next slot, same time (expires nothing; makes repeated transactions distinct).
     pub fn next_slot(&mut self) {
+        if let Some(driver) = self.validator.as_mut() {
+            // A fresh confirmed blockhash: the validator has moved past the previous transaction's slot.
+            let response = driver.call(serde_json::json!({"op":"context"}));
+            validator::clock(self, &response);
+            return;
+        }
         let mut c: anchor_lang::solana_program::clock::Clock = self.svm.get_sysvar();
         c.slot += 1;
         self.svm.set_sysvar(&c);
@@ -295,8 +332,40 @@ impl Env {
                 keys.push(s);
             }
         }
-        let tx = Transaction::new(&keys, msg, self.svm.latest_blockhash());
-        let out = self.svm.send_transaction(tx);
+        let context = self
+            .validator
+            .as_mut()
+            .map(|driver| driver.call(serde_json::json!({"op":"context"})));
+        if let Some(context) = &context {
+            validator::clock(self, context);
+        }
+        let tx = Transaction::new(&keys, msg.clone(), self.svm.latest_blockhash());
+        let mut out = self.svm.send_transaction(tx);
+        if let Some(context) = context {
+            // The same message, signed for the validator's blockhash; its writable accounts are copied back.
+            use base64::{engine::general_purpose::STANDARD, Engine as _};
+            let blockhash = context["blockhash"].as_str().unwrap().parse().unwrap();
+            let real = Transaction::new(&keys, msg.clone(), blockhash);
+            let writable: Vec<Pk> = msg
+                .account_keys
+                .iter()
+                .enumerate()
+                .filter(|(i, _)| msg.is_maybe_writable_with_reserved_addresses(*i, None::<&std::collections::HashSet<Pk>>))
+                .map(|(_, k)| *k)
+                .collect();
+            let response = self.validator.as_mut().unwrap().call(serde_json::json!({
+                "op":"send", "transaction":STANDARD.encode(bincode::serialize(&real).unwrap()),
+                "accounts":writable.iter().map(ToString::to_string).collect::<Vec<_>>()
+            }));
+            for (key, value) in writable.iter().zip(response["accounts"].as_array().unwrap()) {
+                validator::account(self, *key, value);
+            }
+            validator::clock(self, &response);
+            if let Ok(meta) = out.as_mut() {
+                meta.logs = serde_json::from_value(response["logs"].clone()).unwrap();
+                meta.compute_units_consumed = response["computeUnitsConsumed"].as_u64().unwrap();
+            }
+        }
         if let Ok(meta) = &out {
             self.events.extend(engine_events(meta).iter().map(|e| {
                 let mut bytes = Vec::new();
@@ -931,7 +1000,7 @@ impl Env {
     /// A funded wallet with a token account holding `usdc` whole USDC.
     pub fn wallet(&mut self, usdc: u64) -> (Keypair, Pk) {
         let w = kp();
-        self.svm.airdrop(&w.pubkey(), 100_000_000_000).unwrap();
+        self.fund(w.pubkey(), 100_000_000_000);
         let mint = self.mint;
         let t = self.token_account(&mint, &w.pubkey(), usdc * USDC);
         (w, t)
@@ -1114,6 +1183,7 @@ impl Env {
     /// A wallet whose token account is written directly (no SPL transactions): for tests that
     /// need many traders. The vault's own balances still move only by real transfers.
     pub fn fast_wallet(&mut self, usdc: u64) -> (Keypair, Pk) {
+        assert!(self.validator.is_none(), "fast_wallet writes accounts directly; use wallet() on a validator");
         let w = kp();
         self.svm.airdrop(&w.pubkey(), 10_000_000_000).unwrap();
         let t = kp().pubkey();

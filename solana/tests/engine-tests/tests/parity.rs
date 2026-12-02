@@ -38,6 +38,8 @@ struct Run {
     actors: BTreeMap<u64, Actor>,
     ids: Vec<u32>,
     lines: Vec<String>,
+    /// Scenario time 0: EVM_T0 on LiteSVM; the validator's clock at start in CP11's validator mode.
+    t0: i64,
 }
 
 fn u(v: &Value, f: &str) -> u64 {
@@ -46,6 +48,11 @@ fn u(v: &Value, f: &str) -> u64 {
 
 impl Run {
     fn set_clock(&mut self, t: i64, slot: u64) {
+        if self.env.validator.is_some() {
+            // A real validator's clock only moves forward: advance to t (slots follow on their own).
+            self.env.set_time(t);
+            return;
+        }
         let mut c: anchor_lang::solana_program::clock::Clock = self.env.svm.get_sysvar();
         c.unix_timestamp = t;
         c.slot = slot;
@@ -56,7 +63,7 @@ impl Run {
     /// The actor's keypair and token account (created on first use, empty).
     fn actor(&mut self, w: u64) -> (Keypair, Pk) {
         if !self.actors.contains_key(&w) {
-            let (kp, token) = self.env.fast_wallet(0);
+            let (kp, token) = if self.env.validator.is_some() { self.env.wallet(0) } else { self.env.fast_wallet(0) };
             self.actors.insert(w, Actor { kp, token });
         }
         let a = &self.actors[&w];
@@ -65,6 +72,14 @@ impl Run {
 
     /// `MockUSDC.mint(owner, atoms)`: credit the actor's token account and the mint supply.
     fn mint(&mut self, token: &Pk, atoms: u64) {
+        if self.env.validator.is_some() {
+            // A real mint_to by the mint authority (no direct account writes on a validator).
+            let mint = self.env.mint;
+            let auth = self.env.mint_auth.insecure_clone();
+            let ix = anchor_spl::token::spl_token::instruction::mint_to(&anchor_spl::token::spl_token::ID, &mint, token, &auth.pubkey(), &[], atoms).unwrap();
+            self.env.ok("spl:mint_to", &[ix], &[&auth]);
+            return;
+        }
         let mut acc = self.env.svm.get_account(token).unwrap();
         let mut ta = anchor_spl::token::spl_token::state::Account::unpack(&acc.data).unwrap();
         ta.amount += atoms;
@@ -294,17 +309,38 @@ fn ret_capture(d: &[u8]) -> String {
 
 /// Run one scenario on the program; returns the canonical lines.
 pub fn run_scenario(sc: &Value) -> Vec<String> {
+    run_scenario_with(sc, &mut |_, _| {})
+}
+
+/// Where a validator-mode run is between steps, for CP11's indexer hook.
+pub enum Phase {
+    /// Before a clock jump longer than the driver's ordinary wait (a warp discards older RPC history).
+    BeforeWarp,
+    /// After that warp.
+    AfterWarp,
+    /// After the last step.
+    End,
+}
+
+/// `run_scenario`, calling `hook` around long warps and at the end (CP11). On LiteSVM the hook is never called
+/// and the run is byte-for-byte the parity run.
+pub fn run_scenario_with(sc: &Value, hook: &mut dyn FnMut(&mut Env, Phase)) -> Vec<String> {
     let mut env = Env::new();
-    // The EVM harness's clock: T0 at block 1.
-    let mut c: anchor_lang::solana_program::clock::Clock = env.svm.get_sysvar();
-    c.unix_timestamp = EVM_T0;
-    c.slot = 1;
-    env.svm.set_sysvar(&c);
+    let t0 = if env.validator.is_some() {
+        env.now()
+    } else {
+        // The EVM harness's clock: T0 at block 1.
+        let mut c: anchor_lang::solana_program::clock::Clock = env.svm.get_sysvar();
+        c.unix_timestamp = EVM_T0;
+        c.slot = 1;
+        env.svm.set_sysvar(&c);
+        EVM_T0
+    };
     env.init_global();
     let horizon = sc["listing"]["scheduled_t_secs"].as_i64().unwrap_or(86_400);
     let k = env.new_market_with(1, 1024, |l| {
-        l.listed_at = EVM_T0 as u64;
-        l.scheduled_t = (EVM_T0 + horizon) as u64;
+        l.listed_at = t0 as u64;
+        l.scheduled_t = (t0 + horizon) as u64;
         l.deployment_cap_x = le(5);
         l.funding_enabled = 0;
     });
@@ -314,6 +350,7 @@ pub fn run_scenario(sc: &Value) -> Vec<String> {
         actors: BTreeMap::new(),
         ids: Vec::new(),
         lines: Vec::new(),
+        t0,
     };
     let mut seq = 0u64;
     let gov = r.env.governance.insecure_clone();
@@ -326,7 +363,15 @@ pub fn run_scenario(sc: &Value) -> Vec<String> {
         let k = &r.k;
         match op {
             "warp" => {
-                r.set_clock(EVM_T0 + s["t"].as_i64().unwrap(), u(s, "slot"));
+                let target = r.t0 + s["t"].as_i64().unwrap();
+                let long = r.env.validator.is_some() && target - r.env.now() > 60;
+                if long {
+                    hook(&mut r.env, Phase::BeforeWarp);
+                }
+                r.set_clock(target, u(s, "slot"));
+                if long {
+                    hook(&mut r.env, Phase::AfterWarp);
+                }
                 r.lines.push(format!("R|{i}|ok|0"));
             }
             "feed" => {
@@ -604,6 +649,9 @@ pub fn run_scenario(sc: &Value) -> Vec<String> {
         }
     }
     r.final_state();
+    if r.env.validator.is_some() {
+        hook(&mut r.env, Phase::End);
+    }
     r.lines
 }
 

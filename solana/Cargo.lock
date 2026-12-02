@@ -1494,6 +1494,8 @@ dependencies = [
  "agave-reserved-account-keys",
  "anchor-lang",
  "anchor-spl",
+ "base64 0.22.1",
+ "bincode",
  "bytemuck",
  "eros-book",
  "eros-engine",

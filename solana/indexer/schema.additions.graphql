@@ -40,6 +40,7 @@ extend type Assertion {
   finalized: Boolean
   venueBase58: String
   asserterBase58: String
+  oov3AsserterBase58: String
   disputerBase58: String
   bondRecipientBase58: String
   currencyBase58: String
