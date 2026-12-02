@@ -4,6 +4,7 @@ import { publicManifest as currentManifest, deploymentManifests } from "@/config
 import { engineAbi } from "@/abi/engine";
 import { isSpotOnly, SPOT_MARKET_FACTORY } from "@/config/native";
 import { client } from "./public-client";
+export { ensureSolanaDeployment } from "./deployment-check-solana";
 
 const bindings = parseAbi([
   "function registry() view returns(address)", "function factory() view returns(address)",

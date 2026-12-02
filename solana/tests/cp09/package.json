@@ -1,0 +1,20 @@
+{
+  "name": "@eros/cp09-workflows", "private": true, "type": "module",
+  "scripts": {
+    "test": "node --import tsx --test workflows.test.ts",
+    "typecheck": "tsc --noEmit",
+    "test:evm": "node --import tsx --test --test-name-pattern=evm_adapter workflows.test.ts"
+  },
+  "dependencies": {
+    "@eros/chain": "file:../../../packages/chain",
+    "@eros/risk-sdk": "file:../../../packages/risk-sdk",
+    "@eros/solana-clients": "file:../../clients",
+    "@eros-oracle/oracle-sdk": "file:../../../oracle/packages/oracle-sdk",
+    "@solana/kit": "8.6.0",
+    "@solana-program/token": "0.18.0",
+    "@solana-program/loader-v3": "0.8.0",
+    "@solana-program/address-lookup-table": "0.16.0",
+    "viem": "2.57.2"
+  },
+  "devDependencies": { "tsx": "4.23.15", "typescript": "5.9.3", "@types/node": "24.19.1" }
+}

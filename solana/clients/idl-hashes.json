@@ -1,0 +1,29 @@
+{
+  "algorithm": "sha256",
+  "idls": {
+    "engine": {
+      "source": "../idl/eros_engine.json",
+      "programAddress": "H2GrtAMYgZvZGFdK6N5j12f4eAGGegmzb6Z3cxF5fofZ",
+      "sha256": "d0f886578f94b04d673f5fb5d2c1e218003ef53e1fdb431756786c1049f73df9"
+    },
+    "oracle": {
+      "source": "../idl/eros_oracle.json",
+      "programAddress": "8F6cBj6Zi3okNKK1bo2hn6AAsVyxegwdbdjj4RTojy6v",
+      "sha256": "ef6215394fa292f37c9092d7d30ccdfc3ea754a4451184fd8bd43f15586706e8"
+    },
+    "venue": {
+      "source": "../idl/eros_venue.json",
+      "programAddress": "4Jeoq1iswqxDMBARhpb7EUSbrtATx7XATQ5NRYpLiecz",
+      "sha256": "2bb0343c60c8439792914af88fff7fee3d8d220b280e58d8d04e9af40b49d406"
+    },
+    "native": {
+      "source": "../idl/eros_native.json",
+      "programAddress": "9d4sfzyVrx6DkunS8K5uTFpzPiNdrR5r6xGuxvVGdZQ6",
+      "sha256": "128292c9a1d31824626421662f0bebf6246c211923c7c0a2c46dadb8550fdafa"
+    }
+  },
+  "canonicalLayouts": {
+    "source": "layouts.json",
+    "sha256": "6344223328c5245422b981560c9e4ef5b5f68535b7a07d96a8c87a20944ee3e4"
+  }
+}

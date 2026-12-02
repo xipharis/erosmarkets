@@ -8,10 +8,14 @@
     "oracle-cli": "src/cli.ts"
   },
   "scripts": {
-    "test": "bun test"
+    "test": "bun test",
+    "typecheck": "tsc --noEmit -p tsconfig.json"
   },
   "dependencies": {
     "@eros-oracle/feedspec": "workspace:*",
+    "@eros/chain": "file:../../../packages/chain",
+    "@eros/solana-clients": "file:../../../solana/clients",
+    "@solana/kit": "8.6.0",
     "@eros-oracle/oracle-sdk": "workspace:*",
     "viem": "2.57.2",
     "zod": "4.6.5"

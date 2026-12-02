@@ -2,10 +2,13 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { createRequire } from 'node:module';
 import { revertMessage } from '../src/lib/transaction-errors.ts';
+import { EROS_ENGINE_PROGRAM_ADDRESS } from '@eros/solana-clients/engine';
+import { EROS_NATIVE_PROGRAM_ADDRESS } from '@eros/solana-clients/native';
 
 // tsx loads this package's .ts modules through CommonJS. Use the same viem
 // constructor instances here so instanceof exercises the application's path.
 const { BaseError, ContractFunctionRevertedError, UserRejectedRequestError, encodeErrorResult, parseAbi } = createRequire(import.meta.url)('viem');
+const { SolanaTransactionError } = createRequire(import.meta.url)('@eros/solana-clients/errors');
 
 const vaultErrors = parseAbi(['error Unauthorized()', 'error BadUnits()', 'error Reentrant()', 'error TransferFailed()']);
 const engineErrors = parseAbi(['error BadState()', 'error Coverage()', 'error Rejected()', 'error Stale()']);
@@ -79,5 +82,21 @@ test('a crossing Post only order gets a plain explanation, decoded or raw', () =
     const message = revertMessage(nested(error));
     assert.match(message, /Post only order must rest in the book/);
     assert.match(message, /Choose Limit or IOC/);
+  }
+});
+
+test('Solana errors reuse established messages only with a verified program-scoped identity', () => {
+  const failure = (program, code) => new SolanaTransactionError({
+    error: { InstructionError: [0, { Custom: code }] }, programAddresses: [program],
+    logs: [`Program ${program} invoke [1]`, `Program ${program} failed: custom program error: 0x${code.toString(16)}`],
+  });
+  const unauthorized = failure(EROS_ENGINE_PROGRAM_ADDRESS, 6000);
+  const evm = nested(reverted(encodeErrorResult({ abi: vaultErrors, errorName: 'Unauthorized' })));
+  assert.equal(revertMessage(unauthorized), revertMessage(evm));
+  for (const error of [failure(EROS_NATIVE_PROGRAM_ADDRESS, 6000), failure(EROS_ENGINE_PROGRAM_ADDRESS, 9999),
+    new SolanaTransactionError({ error: { InstructionError: [0, 'ComputationalBudgetExceeded'] } }),
+    new SolanaTransactionError({ error: { InstructionError: [0, { Custom: 6000 }] } })]) {
+    assert.equal(revertMessage(error), error.message);
+    assert.notEqual(revertMessage(error), revertMessage(unauthorized));
   }
 });

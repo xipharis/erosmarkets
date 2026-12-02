@@ -115,6 +115,7 @@ Status values: `proposed` (chosen by the agent, conservative, no approval needed
 - **Approval:** **yes**, the owner chose option A on 2026-11-30. **Status:** approved.
 
 ### SD-04 · Code-store factory and code hashes → one program, verifiable builds, upgrade authority
+- **CP09 verification:** manifest v2 requires independent cluster/genesis, canonical program IDs, exact ELF SHA-256/lengths, upgrade authorities and ALT addresses. It checks program/ProgramData loader owners, variants and PDA, including the fixed 45-byte header's reserved optional-authority field. Hash the complete pinned ELF including trailing zeroes; separately allocated tail bytes must all be zero. Account owners/discriminators, PDA/mint/configuration/ALT identities and finalized slot/blockhash are reread. The live fixture extends native ProgramData through the official loader to exercise padding. Local build receipts are not public reproducible-build attestations; CP14 retains that obligation. `manifest_verifier_rejects_program_hash_mismatch` is this SD-04 obligation (called SD-03 in the CP09 owner checklist).
 - **EVM:** each market is a new contract created from code split across `EngineCodeStore` + `EngineCodeStoreTail` (Monad's 128 KiB limit). `MarketFactory` checks the creation-code hash; the manifest pins each contract's `codehash`.
 - **Solana:** one deployed `eros-engine` program serves every market. `create_market` creates accounts, not code. The manifest pins each program's **verifiable-build hash** and **upgrade authority** instead of a `codehash`.
 - **Trust difference:** an EVM market's code can never change. A Solana program can be upgraded by its upgrade authority. **Chosen:** upgradeable on devnet, with the authority recorded in the manifest and moved to the owner's multisig (CP14). Freezing (`--final`) or a timelocked upgrade policy is an owner decision before any mainnet discussion (CP15).
@@ -157,6 +158,7 @@ Status values: `proposed` (chosen by the agent, conservative, no approval needed
 - **Approval:** no. **Status:** proposed.
 
 ### SD-08 · EIP-712 + ECDSA → ed25519 over a domain-separated digest
+- **CP09 SDK:** panel, reviewed-proposal and observation digests use canonical generated Borsh codecs and match the existing CP07 vectors. Kit message signers produce ed25519 signatures; the SDK builds the same-instruction shared-digest precompile layout, sorts raw public keys and refuses duplicate keys/different digests. Real validator transactions consume these SDK signatures. FeedSpec hashing/encoding remains ABI + Keccak; Solana signing and base58 claim rendering do not change that algorithm.
 - **EVM:** price observations (`submitObservation`), panel results, panel proposals, reviewed proposals and committee signatures are EIP-712 typed data signed with secp256k1 and recovered with `ecrecover`. The domain includes `chainId`; CRE reports carry `monadChainSelector`.
 - **Solana:**
   - Signers hold **ed25519** keys.
@@ -254,6 +256,7 @@ Status values: `proposed` (chosen by the agent, conservative, no approval needed
 - **Approval:** no. **Status:** proposed.
 
 ### SD-14 · 1232-byte transactions: batches, signature bundles and account lists
+- **CP09 adapter:** v0 wire size is checked after signing. Oversized bundles require an ALT or shorter valid URI/signature bundle. The live SDK workflow creates/extends an ALT, waits for activation and submits three reviewed signatures with a 256-byte URI; the no-ALT packet is refused. Existing six-signature/69-byte URI and on-chain bounds are unchanged.
 - **EVM:** `batch(cancels, places)`, `KeeperRouter.finalizeMany/assertMany(ids[])` and `submitReviewedProposal(sigs[])` take unbounded calldata.
 - **Solana:**
   - A transaction is at most 1232 bytes: signatures, account keys and instruction data together.
@@ -300,6 +303,7 @@ Status values: `proposed` (chosen by the agent, conservative, no approval needed
 - **Approval:** no. **Status:** proposed.
 
 ### SD-18 · Events through `emit_cpi!`; errors collapse by name
+- **CP09 consumers:** confirmed inner instructions are decoded using the canonical event-CPI tag, event-authority PDA and generated event decoders; engine batches are flattened in order. WebSocket logs locate transactions, not event payloads. Known error identity is `(programAddress, code)` from actual runtime invocation/failure records, including Kit preflight context. Numeric codes are never mapped globally; unknown/runtime failures retain their details. EVM uses its unchanged event ABI and error messages.
 - **EVM:** events are logs indexed by topic. Libraries define same-named errors (`BadUnits` ×7, `Domain` ×3).
 - **Solana:** events are emitted through the event-CPI mechanism (a self-CPI with data, not plain logs that can be truncated), keeping names and field order. Same-named errors become one variant per program, and the failing module is logged with `msg!`.
   - **Exception to "every event through `emit_cpi!`" (owner decision D1, 2026-11-29),** approved on two conditions, both tested:
@@ -325,6 +329,7 @@ Status values: `proposed` (chosen by the agent, conservative, no approval needed
 - **Approval:** no. **Status:** proposed.
 
 ### SD-20 · Preview math: the same kernel compiled to WebAssembly
+- **CP09 SDK:** `/solana` settlement preview invokes CP02 WASM and converts decimal strings to bigint. Accounting adapts generated events, preserving 256-bit signs/widths and base58 case; EVM default key normalization stays lowercase. No duplicate TypeScript kernel or new rounding is introduced.
 - **EVM:** the frontend gets previews from on-chain views (`previewOrder`, `previewAccount`, `MarginLens`) over RPC.
 - **Solana:** computed views become `view_*` instructions run through `simulateTransaction` (MAPPING.md). For offline and instant UI previews there is also `@eros/preview-math`: **`eros-math` compiled to wasm32**, not a TypeScript re-implementation, so the UI and the programs run identical code.
 - **Alternatives:** a TS port (rejected: a second implementation that can drift, as the CP02 Solidity sample showed is easy to get subtly wrong).

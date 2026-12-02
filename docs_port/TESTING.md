@@ -40,6 +40,51 @@ Run it from the repo root at the end of every checkpoint. Record each command an
 
 If a row's tool is missing, that row is `unverified`, not passed.
 
+## CP09 reproducible package and live workflows
+
+Use the existing pinned Node **24.21.0**, Bun **1.3.13**, Foundry **1.8.3**, Rust **1.96.0**, Anchor **1.2.2** and Agave **4.1.2**. Build the SBF programs and the approved OpenBook fixture with the R7/R9b commands first. Serialize Cargo/Anchor commands sharing `solana/target`; the TypeScript harness explicitly selects Rust 1.96.0. No public RPC, wallet or deployment is used by these workflows.
+
+From the repository root, prepare local compiled dependencies before npm packs the frontend's file dependencies:
+
+```sh
+npm ci --prefix solana/clients
+npm run build --prefix solana/clients
+npm ci --prefix packages/chain
+npm run build --prefix packages/chain
+sh solana/clients/preview-math/build.sh
+npm ci --prefix packages/risk-sdk
+(cd oracle && bun install --frozen-lockfile)
+npm ci --prefix packages/pricefeed
+npm run build --prefix packages/pricefeed
+npm ci --prefix frontend
+npm ci --prefix solana/tests/cp09
+npm run typecheck --prefix solana/tests/cp09
+npm test --prefix solana/clients
+npm run check:generated --prefix solana/clients
+npm run check:manifest-schema --prefix solana/clients
+for p in oracle-sdk feedspec oracle-cli; do
+  (cd "oracle/packages/$p" && bun run typecheck && bun test)
+done
+npm test --prefix packages/risk-sdk
+forge build --root contracts
+npm test --prefix packages/chain
+```
+
+`packages/chain` tests call `solana/tests/cp09/workflows.test.ts`: one owned Anvil journey and one real private-validator workflow, each deposit → allocate → place → decode order → cancel → release → withdraw, with hand-calculated balances, confirmed events, return values and subscription cleanup. The Anvil path uses existing EVM ABI files and its full INDEX window. The Solana path uses generated instructions/decoders, a signed historical sample covering the existing 60-second INDEX requirement, view return decoding and an actual failing preflight. Rust helpers only deploy/configure/fund the fixture. Trading, signing and verification run through shipped TypeScript clients, SDKs and adapter. Temporary keys travel over stdin; no keys or build binaries are tracked.
+
+The same validator workflow signs observation/panel/reviewed payloads through the SDK, creates and activates a real ALT, refuses an oversized no-ALT packet, and accepts three reviewed signatures with a 256-byte URI. It initializes a linked native vault and extends native ProgramData by the loader's minimum 10,240 bytes to test real padding. Manifest generation and verification run through the shipped CLI and frontend verifier. One compact tamper table covers program ID/hash/authority, PDA, mint decimals, genesis/cluster, verification block/deploy slot, configuration, market binding and replaced/omitted ALTs. `manifest_verifier_rejects_program_hash_mismatch` is included. The CLI reads the resulting on-chain resolution through the SDK.
+
+The workflow writes `frontend/src/config/public-manifest.solana.json` from that actual **localnet** deployment. Its validator is intentionally removed on cleanup; regenerate for a new local deployment. The EVM manifest and ABI files stay unchanged. The manifest CLI is also directly usable:
+
+```sh
+node solana/scripts/manifest.ts generate --rpc "$CP09_RPC" --trust "$CP09_TRUST" --selection "$CP09_SELECTION" --artifacts solana/target/deploy --out "$CP09_MANIFEST"
+node solana/scripts/manifest.ts verify --rpc "$CP09_RPC" --trust "$CP09_TRUST" --manifest "$CP09_MANIFEST"
+```
+
+Trust input contains independently recorded cluster/genesis, canonical program addresses, whole-ELF SHA-256/lengths, upgrade authorities and selected ALT addresses. Selection contains actual market IDs (32-byte hex) and ALT addresses. Do not derive trust pins from the candidate manifest. Generation checks the trusted hashes against local artifacts and executable chain bytes; verification checks the chain directly. `generate.mjs --check` regenerates into a temporary directory and compares exact file sets and contents; its test table proves refusal of modified, missing, unexpected generated files and hash drift. `cargo +1.96.0 test --manifest-path solana/Cargo.toml -p eros-engine-tests --test client_layouts` checks the necessary opaque-layout bridge against canonical Rust definitions. These checks are wired into `solana-port.yml`.
+
+Passing automated workflows does not replace R12.
+
 ## Browser check protocol (R12)
 
 The agent uses the **`browser-skill`** skill (the `bsk` CLI driving a Chromium browser) to click through the app like a user. Load the skill first and follow its instructions. Playwright specs (`frontend/e2e`, `npm run test:e2e:browser`) are an additional automated layer, not a substitute for this hands-on pass.

@@ -20,6 +20,8 @@
     "test:e2e:browser": "playwright test"
   },
   "dependencies": {
+    "@eros/solana-clients": "file:../solana/clients",
+    "@solana/kit": "8.6.0",
     "@eros-oracle/oracle-sdk": "file:../oracle/packages/oracle-sdk",
     "@privy-io/node": "0.35.0",
     "@privy-io/react-auth": "3.47.0",

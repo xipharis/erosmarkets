@@ -32,6 +32,8 @@ Exact versions only. Each was checked on 2026-11-29 against the source listed. C
 
 ## Existing EVM tools (unchanged; needed for R1, R2 and the CP06 parity harness)
 
+CP09 uses Kit **8.6.0**, Codama **1.11.0**, JS renderer **2.9.1**, and the compatible Anchor-IDL converter `@codama/nodes-from-anchor` **1.5.6**. `@anchor-lang/core` is unnecessary and is not installed. Direct codegen formatting is pinned to Prettier **3.10.1**. Official Kit-compatible clients are `@solana-program/compute-budget` **0.20.0**, `token` **0.18.0**, `loader-v3` **0.8.0**, and `address-lookup-table` **0.16.0**. TypeScript **5.9.3**, Node types **24.19.1**, Zod **4.6.5** and existing tsx **4.23.15** are pinned in package manifests/locks. No Rust, Anchor, Agave or OpenBook pin changed. The frontend explicitly pins Kit **8.6.0** to satisfy official program-client peers under its existing `legacy-peer-deps` configuration; Privy remains **3.47.0**. Build local client/chain packages before npm packs them for frontend installation (`files: ["dist"]`).
+
 | Tool | Repo pin | Local machine on 2026-11-29 | Effect |
 |---|---|---|---|
 | Foundry | **1.8.3** (README, Dockerfile) | 1.8.3 (upgraded from 1.5.1 on 2026-11-29) | On 1.5.1, `forge build --sizes` applied the 24 KiB EIP-170 limit and 8 `BookGasTest` tests failed on an unknown cheatcode. On 1.8.3, run the engine tests with `FOUNDRY_PROFILE=ci` (see `docs_port/TESTING.md` R1). |

@@ -1,0 +1,171 @@
+{
+  "accounts": {
+    "bookFixedBytes": 48320,
+    "headerBytes": 48,
+    "observationBytes": 344352,
+    "orderBytes": 88,
+    "reserveBytes": 45152,
+    "rowBytes": 928
+  },
+  "engineBytes": 9248,
+  "eventCpiTag": [
+    228,
+    69,
+    165,
+    46,
+    81,
+    203,
+    154,
+    29
+  ],
+  "fields": [
+    {
+      "kind": "bytes32",
+      "name": "marketId",
+      "offset": 0
+    },
+    {
+      "kind": "address",
+      "name": "token",
+      "offset": 32
+    },
+    {
+      "kind": "address",
+      "name": "registry",
+      "offset": 64
+    },
+    {
+      "kind": "address",
+      "name": "resolutionAuthority",
+      "offset": 96
+    },
+    {
+      "kind": "address",
+      "name": "monitor",
+      "offset": 128
+    },
+    {
+      "kind": "address",
+      "name": "governance",
+      "offset": 160
+    },
+    {
+      "kind": "bytes32",
+      "name": "sourceHash",
+      "offset": 192
+    },
+    {
+      "kind": "bytes32",
+      "name": "rulesHash",
+      "offset": 224
+    },
+    {
+      "kind": "bytes32",
+      "name": "indexSourceId",
+      "offset": 256
+    },
+    {
+      "kind": "address",
+      "name": "indexSigner",
+      "offset": 288
+    },
+    {
+      "kind": "bytes32",
+      "name": "indexRulesHash",
+      "offset": 320
+    },
+    {
+      "kind": "u64",
+      "name": "scheduledT",
+      "offset": 352
+    },
+    {
+      "kind": "u64",
+      "name": "listedAt",
+      "offset": 360
+    },
+    {
+      "kind": "u64",
+      "name": "captureGraceSecs",
+      "offset": 368
+    },
+    {
+      "kind": "u64",
+      "name": "voidSecs",
+      "offset": 376
+    },
+    {
+      "kind": "u64",
+      "name": "minOrderLots",
+      "offset": 384
+    },
+    {
+      "kind": "u64",
+      "name": "maxOrderLots",
+      "offset": 392
+    },
+    {
+      "kind": "u64",
+      "name": "maxLiqLotsPerSlot",
+      "offset": 400
+    },
+    {
+      "kind": "u256",
+      "name": "fallbackPriceWad",
+      "offset": 408
+    },
+    {
+      "kind": "u256",
+      "name": "deploymentCapX",
+      "offset": 440
+    },
+    {
+      "kind": "u256",
+      "name": "depthNLots",
+      "offset": 472
+    },
+    {
+      "kind": "u256",
+      "name": "maxSpreadWad",
+      "offset": 504
+    },
+    {
+      "kind": "u256",
+      "name": "bootstrapBandWad",
+      "offset": 536
+    },
+    {
+      "kind": "u32",
+      "name": "maxTraders",
+      "offset": 568
+    },
+    {
+      "kind": "u8",
+      "name": "fallbackListed",
+      "offset": 572
+    },
+    {
+      "kind": "u8",
+      "name": "template",
+      "offset": 573
+    },
+    {
+      "kind": "u8",
+      "name": "fundingEnabled",
+      "offset": 574
+    }
+  ],
+  "listingBytes": 576,
+  "listingOffset": 1832,
+  "order": {
+    "buyFlag": 1,
+    "flags": 14,
+    "generation": 15,
+    "liveFlag": 4,
+    "owner": 0,
+    "size": 16,
+    "slotBits": 24,
+    "slotMask": 16777215,
+    "tick": 12
+  }
+}

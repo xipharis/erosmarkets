@@ -7,7 +7,15 @@ import { dryRun } from './dryrun'
 import { list, ListError } from './list'
 import { ModelError } from './models'
 
-const USAGE = `usage: oracle-cli list --input <listing.json> [options]
+const USAGE = `usage: oracle-cli solana-sign --input <digest-payload.json> --keypair <keypair.json>
+usage: oracle-cli solana-claim --input <claim.json>
+usage: oracle-cli solana-read --input <public-manifest.solana.json> --rpc <url> [--market-id <hex>]
+
+  solana-sign accepts purpose panel/reviewed/observation, programAddress, clusterTag and canonical
+  Borsh payload hex. It writes a public signature and precompile instruction; the key stays local.
+  solana-read reads oracle configuration, or the selected market's resolution, through @eros/chain.
+
+usage: oracle-cli list --input <listing.json> [options]
 
   --network <name>         params.<name>.json and deployments/<name>.json (default monad-testnet)
   --reference <file>       use this captured response instead of fetching the reference URL
@@ -53,15 +61,22 @@ async function main(argv: string[]): Promise<number> {
       force: { type: 'boolean' },
       nodes: { type: 'string' },
       triage: { type: 'string' },
+      keypair: { type: 'string' },
+      rpc: { type: 'string' },
+      'market-id': { type: 'string' },
       help: { type: 'boolean', short: 'h' },
     },
   })
   const command = positionals[0]
-  if (values.help || !['list', 'dryrun', 'ambiguity'].includes(command) || !values.input) {
+  if (values.help || !['list', 'dryrun', 'ambiguity', 'solana-sign', 'solana-claim', 'solana-read'].includes(command) || !values.input) {
     console.error(USAGE)
     return values.help ? 0 : 2
   }
   try {
+    if (command.startsWith('solana-')) {
+      const { solanaCommand } = await import('./solana')
+      return solanaCommand(command, { input: values.input, keypair: values.keypair, rpc: values.rpc, marketId: values['market-id'] })
+    }
     if (command === 'dryrun') {
       const r = await dryRun({ input: values.input, nodes: Number(values.nodes), network: values.network, out: values.out })
       process.stdout.write(r.log)

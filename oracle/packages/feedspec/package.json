@@ -6,10 +6,12 @@
   "type": "module",
   "main": "src/index.ts",
   "types": "src/index.ts",
+  "bin": { "feedspec": "src/cli.ts" },
   "scripts": {
-    "test": "bun test"
+    "test": "bun test",
+    "typecheck": "tsc --noEmit -p tsconfig.json"
   },
-  "devDependencies": {
+  "dependencies": {
     "viem": "2.57.2"
   }
 }

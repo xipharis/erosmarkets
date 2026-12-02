@@ -21,8 +21,9 @@ export function markedEquityQ(account: AccountBalance, priceWad: bigint): bigint
 export class AccountingReplay {
   readonly accounts = new Map<string, AccountBalance>();
   market: MarketBalance | undefined;
+  constructor(private readonly ownerKey: (owner: string) => string = owner => owner.toLowerCase()) {}
   apply(event: AccountingEvent): void {
-    if (event.name === "AccountBalance") this.accounts.set(event.owner.toLowerCase(), { ...event.value });
+    if (event.name === "AccountBalance") this.accounts.set(this.ownerKey(event.owner), { ...event.value });
     else this.market = { ...event.value };
   }
   /** Check only after all logs of a successful transaction, before frozen payout allocation.

@@ -1,0 +1,40 @@
+{
+  "name": "@eros/solana-clients",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "files": ["dist"],
+  "exports": {
+    "./engine": { "types": "./dist/engine/index.d.ts", "default": "./dist/engine/index.js" },
+    "./oracle": { "types": "./dist/oracle/index.d.ts", "default": "./dist/oracle/index.js" },
+    "./venue": { "types": "./dist/venue/index.d.ts", "default": "./dist/venue/index.js" },
+    "./native": { "types": "./dist/native/index.d.ts", "default": "./dist/native/index.js" },
+    "./layouts": { "types": "./dist/layouts.d.ts", "default": "./dist/layouts.js" },
+    "./events": { "types": "./dist/events.d.ts", "default": "./dist/events.js" },
+    "./errors": { "types": "./dist/errors.d.ts", "default": "./dist/errors.js" },
+    "./manifest": { "types": "./dist/manifest/index.d.ts", "default": "./dist/manifest/index.js" }
+  },
+  "scripts": {
+    "generate": "node scripts/generate.mjs",
+    "check:generated": "node scripts/generate.mjs --check",
+    "check:manifest-schema": "node ../scripts/manifest.ts schema --check",
+    "build": "tsc -p tsconfig.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "node --experimental-strip-types --test test/*.test.ts"
+  },
+  "dependencies": {
+    "@solana/kit": "8.6.0",
+    "@solana-program/loader-v3": "0.8.0",
+    "@solana-program/token": "0.18.0",
+    "@solana-program/address-lookup-table": "0.16.0",
+    "zod": "4.6.5"
+  },
+  "devDependencies": {
+    "codama": "1.11.0",
+    "@codama/renderers-js": "2.9.1",
+    "@codama/nodes-from-anchor": "1.5.6",
+    "typescript": "5.9.3",
+    "prettier": "3.10.1",
+    "@types/node": "24.19.1"
+  }
+}

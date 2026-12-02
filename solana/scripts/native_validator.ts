@@ -18,6 +18,7 @@ type Service = { op: 'service'; command: string; args: string[]; payer: number[]
   binding: { engine: string; vault: string; registration: string; marketId: string } };
 type Input =
   | Service
+  | { op: 'cp09'; fixture: Record<string, unknown> }
   | { op: 'start'; payer: string; upgrade: string }
   | { op: 'fund'; address: string; lamports: number | bigint }
   | { op: 'send'; transaction: string; accounts: string[]; label?: string }
@@ -341,6 +342,35 @@ async function handle(req: Input) {
     return result;
   }
   if (!child) throw new Error('validator is not running');
+  if (req.op === 'cp09') {
+    // Reuse the owned validator and established deployment helpers, then hand off
+    // tested operations to the shipped TS packages. Keys travel only over stdin.
+    const runnerEnv = { ...process.env };
+    // The outer node:test process uses a binary IPC reporter. This separately
+    // executed runner reports ordinary TAP and its public JSON result on stdout.
+    delete runnerEnv.NODE_TEST_CONTEXT;
+    const runner = spawn(process.execPath, [
+      '--import', join(solana, 'tests/cp09/node_modules/tsx/dist/loader.mjs'),
+      join(solana, 'tests/cp09/runner.ts'),
+    ], { cwd: solana, env: runnerEnv, stdio: ['pipe', 'pipe', 'pipe'] });
+    let output = '';
+    runner.stdout.on('data', data => {
+      output += data.toString(); appendFileSync(join(evidence, 'cp09.log'), data);
+    });
+    runner.stderr.on('data', data => {
+      process.stderr.write(data); appendFileSync(join(evidence, 'cp09.log'), data);
+    });
+    runner.stdin.end(json({ ...req.fixture, rpcUrl, genesisHash,
+      artifact: evidence, clock: await clock() }));
+    const code = await new Promise<number | null>((ok, bad) => {
+      runner.once('error', bad); runner.once('close', ok);
+    });
+    const result = output.split('\n').find(line => line.startsWith('CP09_RESULT:'));
+    if (code !== 0 || !result) throw new Error(`CP09 TypeScript workflows exited ${code}: ${output}`);
+    const value = parse(result.slice('CP09_RESULT:'.length));
+    record({ op: 'cp09', ...value });
+    return value;
+  }
   if (req.op === 'service') return service(req);
   if (req.op === 'advance') return { clock: await advance(req.unixTimestamp), genesisHash };
   if (req.op === 'context') {

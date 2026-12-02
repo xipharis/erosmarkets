@@ -4,7 +4,7 @@ import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { keccak256, toBytes } from 'viem'
+import { keccak256, toBytes, type Hex } from 'viem'
 import { ambiguity, ambiguityPrompt, ANSWER_RETRIES, applyTriage, parseUndecided, PROMPT_PATH } from '../src/ambiguity'
 import { list } from '../src/list'
 import { type CallModel, httpModelClient, type ModelCall, modelRequest, responseText, retryDelayMs, temperatureFor } from '../src/models'
@@ -12,7 +12,7 @@ import { type CallModel, httpModelClient, type ModelCall, modelRequest, response
 const FIX = fileURLToPath(new URL('./fixtures/', import.meta.url))
 const sample = JSON.parse(readFileSync(join(FIX, 'sample-listing.json'), 'utf8'))
 const MODELS = ['anthropic:claude-test@2026-01-01', 'openai:gpt-test@2026-01-01', 'google:gemini-test@2026-01-01']
-const ZERO32 = `0x${'00'.repeat(32)}`
+const ZERO32: Hex = `0x${'00'.repeat(32)}`
 const FORGE = 120_000
 const NONE = '{"undecided": []}'
 

@@ -5,7 +5,7 @@ export { type CallModel, ModelError, type ModelCall, modelRequest, parseModel, r
 const PROVIDERS = Object.keys(KEYS).join(', ')
 
 /** Retries 429 and 5xx up to 3 times with back-off; free tiers throttle hard. */
-export function httpModelClient(env: Record<string, string | undefined> = process.env, fetchImpl: typeof fetch = fetch, sleep = Bun.sleep): CallModel {
+export function httpModelClient(env: Record<string, string | undefined> = process.env, fetchImpl: typeof fetch = fetch, sleep: (milliseconds: number) => Promise<void> = Bun.sleep): CallModel {
   return async (model, call) => {
     const { provider } = parseModel(model)
     const keyName = KEYS[provider]

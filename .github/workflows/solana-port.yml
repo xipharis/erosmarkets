@@ -95,6 +95,9 @@ jobs:
           node-version: "24.21.0"
           cache: npm
           cache-dependency-path: frontend/package-lock.json
+      # Local packed dependencies must contain their compiled entry points.
+      - run: npm ci --prefix solana/clients --no-audit --no-fund && npm run build --prefix solana/clients
+      - run: npm ci --prefix packages/chain --no-audit --no-fund && npm run build --prefix packages/chain
       - run: npm ci --prefix frontend --no-audit --no-fund
       - run: npm test --prefix frontend
       - run: npm run typecheck --prefix frontend
@@ -148,7 +151,7 @@ jobs:
   solana-sbf:
     name: Solana on-chain build + CU benchmark (Agave 4.1.2, platform-tools v1.57) + R7/R8
     runs-on: ubuntu-24.04
-    timeout-minutes: 40
+    timeout-minutes: 60
     env:
       # Keep host tests on the same build profile as cu-check.sh.
       CARGO_PROFILE_DEV_DEBUG: "0"
@@ -163,6 +166,12 @@ jobs:
       - uses: foundry-rs/foundry-toolchain@v1
         with:
           version: v1.8.3
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24.21.0"
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: "1.3.13"
       - name: Cache Agave CLI and platform-tools
         id: agave-cache
         uses: actions/cache@v4
@@ -222,3 +231,39 @@ jobs:
             echo "SBF stack frame overflow"; exit 1
           fi
           EROS_MEMO_SBF="$PWD/target/deploy-memo/eros_engine.so" cargo test -p eros-engine-tests
+      - name: CP09 generated clients and schema (modified, missing and unexpected drift)
+        working-directory: .
+        run: |
+          npm ci --prefix solana/clients --no-audit --no-fund
+          npm run check:generated --prefix solana/clients
+          npm run build --prefix solana/clients
+          npm run check:manifest-schema --prefix solana/clients
+          npm test --prefix solana/clients
+          cargo +1.96.0 test --manifest-path solana/Cargo.toml -p eros-engine-tests --test client_layouts
+      - name: CP09 preview math and SDK prerequisites
+        run: rustup target add wasm32-unknown-unknown
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: wasm-bindgen@0.2.130
+      - name: CP09 package builds, types and SDK regressions
+        working-directory: .
+        run: |
+          sh solana/clients/preview-math/build.sh
+          npm ci --prefix packages/chain --no-audit --no-fund
+          npm run build --prefix packages/chain
+          npm ci --prefix packages/risk-sdk --no-audit --no-fund
+          (cd oracle && bun install --frozen-lockfile)
+          for p in oracle-sdk feedspec oracle-cli; do
+            (cd "oracle/packages/$p" && bun run typecheck && bun test)
+          done
+          npm test --prefix packages/risk-sdk
+          npm ci --prefix packages/pricefeed --no-audit --no-fund
+          npm run build --prefix packages/pricefeed
+          npm ci --prefix frontend --no-audit --no-fund
+          npm ci --prefix solana/tests/cp09 --no-audit --no-fund
+          npm run typecheck --prefix solana/tests/cp09
+      - name: CP09 real validator manifest, SDK signatures and both adapter journeys
+        working-directory: .
+        run: |
+          forge build --root contracts
+          npm test --prefix packages/chain

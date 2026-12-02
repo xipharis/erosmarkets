@@ -1,0 +1,8 @@
+{
+  "compilerOptions": {
+    "target": "ES2022", "module": "NodeNext", "moduleResolution": "NodeNext",
+    "strict": true, "skipLibCheck": true, "declaration": true,
+    "rootDir": ".", "outDir": "dist", "verbatimModuleSyntax": true
+  },
+  "include": ["engine/**/*.ts", "oracle/**/*.ts", "venue/**/*.ts", "native/**/*.ts", "manifest/**/*.ts", "*.ts"]
+}

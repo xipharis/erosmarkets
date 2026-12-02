@@ -1,8 +1,8 @@
 [workspace]
 resolver = "2"
 members = ["crates/*", "programs/*", "tests/*"]
-# Scenario and real-DEX fixture directories are data, not crates.
-exclude = ["tests/scenarios", "tests/fixtures"]
+# Scenario/DEX fixtures and the TypeScript adapter journeys are not crates.
+exclude = ["tests/scenarios", "tests/fixtures", "tests/cp09"]
 
 [workspace.package]
 version = "0.1.0"

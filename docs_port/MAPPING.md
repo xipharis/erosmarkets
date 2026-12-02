@@ -137,6 +137,16 @@ Large zero-copy accounts use **keypair addresses**: a PDA can't be created above
 
 ## 6. Open items carried into later checkpoints
 
+### CP09 client and verification boundaries
+
+`@eros/solana-clients/{engine,oracle,venue,native}` are the canonical Codama entry points generated from `solana/idl/eros_*.json`; `idl-hashes.json` pins those sources. The opaque engine listing and book slab bridges come from compiler-derived `layouts.json`, checked by `client_layouts.rs` against Rust sizes/offsets and Anchor's event-CPI tag.
+
+`@eros/chain/{evm,solana}` expose `reads`, `buildTx`, `send`, `confirm` and `subscribeEvents`. EVM retains viem requests, confirmation counts and the caller's complete event ABI. Solana uses Kit v0 transactions, typed account/view decoders, program-identified return data and confirmed inner event-CPIs, including ordered engine batches. Cleanup aborts pending metadata reads. Known Anchor errors carry program/code identity before sharing frontend messages; unknown failures preserve details.
+
+Oracle and risk SDK default exports remain EVM; additive `/solana` entries use these clients and the adapter. Oracle signatures retain CP07 domains; FeedSpec retains ABI/Keccak. Risk previews call CP02 WASM; accounting preserves base58 case. `feedspec solana-hash` and oracle-cli `solana-claim`, `solana-sign`, `solana-read` call the shipped SDKs.
+
+Manifest v2 authenticates all four programs using independent artifact hashes, genesis/cluster/upgrade-authority pins and ALT selection. It records canonical registry/global/vault/mint identities and selected perpetual markets with linked native outcome vaults. ProgramData verification hashes the complete pinned ELF and separately requires zero allocation padding. Owners/discriminators/PDA derivations/configuration and a finalized slot/blockhash are checked against RPC. The candidate cannot authenticate itself. The frontend deployment-check module exposes the additive verifier; EVM ABIs/manifest remain unchanged. Screens, services, indexer and spot-terminal migration remain later checkpoints.
+
 | Item | Owner checkpoint |
 |---|---|
 | Production CRE DON delivery and credentials; the real CLI local-validator broadcast passed with a 259-byte raw report and default limits enabled (SD-10). | CP10/CP14 production workflow and deployment |
