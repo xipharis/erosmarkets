@@ -13,7 +13,11 @@ import { homedir } from 'node:os'
 import { join } from 'node:path'
 import { before, test } from 'node:test'
 import { promisify } from 'node:util'
+import type { OperationDefinitionNode } from 'graphql'
 import { ROOT } from '../src/schema.ts'
+import { createApi } from '../src/api.ts'
+import { allQueries } from './support/queries.ts'
+import { entities, evmFixture, merge, metaRow, nonEmptyRoots, shapeOf, storeFromEntities, storeFromTables, variablesFor } from './support/compat.ts'
 
 type Row = Record<string, unknown>
 type Tables = Record<string, Row[]>
@@ -130,7 +134,7 @@ test('indexer_projection_matches_scenario (CP07 disputed resolution)', { skip },
     [10, 3, 3, 3, 1, 1, 2])
   // Resolution stages: the panel result, the proposal, the assertion and its dispute.
   const panel = t.PanelResult!.filter((r) => r.market_id === d.marketId)
-  assert.deepEqual(panel.map((r) => [r.phase, String(r.labels), String(r.calibratedBps), r.routedToName, r.evidenceURI]),
+  assert.deepEqual(panel.map((r) => [r.phase, String(JSON.parse(String(r.labels))), String(JSON.parse(String(r.calibratedBps))), r.routedToName, r.evidenceURI]),
     [[2, '1,1,1', '9500,9500,9500', 'Proposed', 'ipfs://bafy-evidence']])
   const proposals = t.Proposal!.filter((r) => r.market_id === d.marketId)
   assert.deepEqual(proposals.map((r) => [r.outcome, r.pathName, r.attempt, r.evidenceURI]), [[1, 'L2_AUTO', 0, 'ipfs://bafy-evidence']])
@@ -168,4 +172,60 @@ test('indexer_projection_matches_scenario (CP07 disputed resolution)', { skip },
   assert.equal(ledger.find((r) => r.kind === 'DisputeClosed')!.assertionId, d.assertionId)
   // Everything indexed is final.
   for (const [name, rows] of Object.entries(t)) for (const r of rows) assert.ok(r.finalized === 1 || r.finalized === true, `${name} ${r.id} finalized`)
+})
+
+test('consumer_queries_match_evm_fixture_shapes', { skip }, async () => {
+  // Every query the frontend and services send (extracted from source), run against the EVM indexer fixture (Envio's
+  // real handlers over the recorded testnet events) and against the Solana indexer's rows from both validator runs.
+  // Variables come from each dataset's own rows so that queries return data; both responses must have the same shape.
+  const roots = new Set<string>(['_meta']); for (const e of entities) { roots.add(e.name); roots.add(`${e.name}_by_pk`) }
+  const evm = evmFixture()
+  const sol: Record<string, Row[]> = {}
+  for (const t of [final.tables, dispute.tables]) for (const [k, v] of Object.entries(t)) sol[k] = [...(sol[k] ?? []), ...v]
+  const maxBlock = (rows: Record<string, Row[]>) => Math.max(...Object.values(rows).flat().map((r) => Number(r.block ?? r.assertedBlock ?? 0)))
+  const datasets = [
+    { name: 'EVM fixture', chainId: evm.chainId, rows: evm.rows as Record<string, Row[]>, store: await storeFromEntities(evm.rows, metaRow(evm.chainId, evm.afterReplayBlock)) },
+    { name: 'Solana validator', chainId: 1, rows: sol, store: await storeFromTables(sol, metaRow(1, maxBlock(sol))) },
+  ]
+  const picks = datasets.map(({ chainId, rows }) => {
+    const reg = rows.TradingRegistration?.[0]
+    const engineRow = rows.TradingEvent?.find((r) => r.engine && r.kind === 'OrderPlaced') ?? rows.TradingEvent?.find((r) => r.engine)
+    const vaultRow = rows.TradingEvent?.find((r) => r.engine === '' && r.owner === reg?.owner)
+    const market = rows.Market?.find((m) => rows.Assertion?.some((a) => a.market_id === m.id)) ?? rows.Market?.[0]
+    return {
+      chain: chainId, chainId, id: market?.id, market: market?.id, now: '99999999999', from: 0, to: 2_147_483_647, block: 2_147_483_647,
+      engine: engineRow?.engine, owner: reg?.owner, trader: reg ? String(BigInt(String(reg.trader))) : '0', vault: vaultRow?.source ?? 'x',
+      token: rows.CollateralTransfer?.[0]?.token ?? 'x',
+      ids: [...new Set((rows.TradingEvent ?? []).filter((r) => r.orderId !== null && r.orderId !== undefined).map((r) => String(BigInt(String(r.orderId)))))],
+    }
+  })
+  const queries = allQueries(roots)
+  assert.ok(queries.length >= 16, `extracted ${queries.length} consumer queries`)
+  const coverage: Record<string, [string[], string[]]> = {}
+  for (const qy of queries) {
+    const op = qy.document.definitions.find((d): d is OperationDefinitionNode => d.kind === 'OperationDefinition')!
+    const results: Row[] = []
+    for (const [i, d] of datasets.entries()) {
+      const r = await createApi(d.store, entities).execute(qy.text, variablesFor(op, picks[i]!))
+      assert.equal(r.errors?.length ?? 0, 0, `${qy.name} on ${d.name}: ${r.errors?.map((e) => e.message).join('; ')}`)
+      results.push(JSON.parse(JSON.stringify(r.data)) as Row)
+    }
+    assert.doesNotThrow(() => merge(shapeOf(results[0]), shapeOf(results[1]), qy.name), `${qy.name}: same shape`)
+    coverage[qy.name] = [nonEmptyRoots(results[0]!), nonEmptyRoots(results[1]!)]
+  }
+  // The comparison is only meaningful where both sides returned rows. Roots empty on one side, by dataset content:
+  // the EVM fixture has no vault deposits or collateral transfers (the recorded oracle scenario plus trading.test.ts's
+  // order lifecycle); neither run has a failed CRE report (the Solana validator driver deploys no CRE forwarder; the
+  // EVM fixture's only report succeeded).
+  const allowedEmpty: Record<string, string[]> = { 'EVM fixture': ['CollateralTransfer'], 'Solana validator': [] }
+  for (const [name, [e, s]] of Object.entries(coverage)) {
+    const op = queries.find((x) => x.name === name)!.document.definitions[0] as OperationDefinitionNode
+    const asked = op.selectionSet.selections.map((x) => (x.kind === 'Field' ? (x.alias?.value ?? x.name.value) : '')).filter(Boolean)
+    for (const root of asked) {
+      if (name === 'oracle-sdk:FAILED_REPORTS') continue
+      if (!e.includes(root) && !allowedEmpty['EVM fixture']!.includes(root) && !(root === 'TradingEvent' && name.endsWith('#2'))) assert.fail(`${name}: ${root} returned no EVM rows`)
+      if (!s.includes(root) && !allowedEmpty['Solana validator']!.includes(root)) assert.fail(`${name}: ${root} returned no Solana rows`)
+    }
+  }
+  for (const d of datasets) await d.store.close()
 })

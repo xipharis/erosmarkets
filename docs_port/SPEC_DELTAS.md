@@ -549,4 +549,4 @@ Status values: `proposed` (chosen by the agent, conservative, no approval needed
 - **Alternatives:** Envio HyperIndex (rejected: no local-validator source); Hasura over Postgres (rejected: CP11 requires SQLite locally, which Hasura cannot serve); a three-part id (rejected: not unique for batched events).
 - **Spec:** none (indexing only); oracle/indexer/schema.graphql (unchanged).
 - **Tests:** `fork_skipped_confirmed_slot_leaves_no_rows` (CP11), `indexer_projection_matches_scenario` (CP11), `indexer_restart_and_replay_are_identical` (CP11), `consumer_queries_match_evm_fixture_shapes` (CP11).
-- **Approval:** needed for the four-part event id (a change to CP11's stated id form). **Status:** proposed.
+- **Approval:** approved by the repository owner on 2026-12-02 (the four-part event id, a change to CP11's stated id form). **Status:** approved.

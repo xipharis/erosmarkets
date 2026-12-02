@@ -58,7 +58,7 @@ const resolution: Record<string, Handler> = {
     const m = await market(ctx, hex(p.marketId), ev)
     const routedTo = num(p.routedTo)
     await ctx.w.set('PanelResult', {
-      id: ev.id, market_id: m.id, phase: num(p.phase), labels: (p.labels as number[]).map(num), calibratedBps: (p.calibratedBps as number[]).map(num),
+      id: ev.id, market_id: m.id, phase: num(p.phase), labels: Array.from(p.labels as ArrayLike<number>, num), calibratedBps: Array.from(p.calibratedBps as ArrayLike<number>, num),
       evidenceHash: hex(p.evidenceHash), evidenceURI: utf8(p.evidenceUri), routedTo, routedToName: STATE[routedTo] ?? String(routedTo), ...base(ev),
     })
     await save(ctx, m, ev)

@@ -396,6 +396,7 @@ EVENTS: dict[tuple[str, str], tuple[str, str]] = {
     ("BondTreasury", "BondLost"): ("`eros-oracle` event `BondBooked`", "`how` = 1 (SD-18)."),
     ("BondTreasury", "BondStuck"): ("`eros-oracle` event `BondBooked`", "`how` = 2 (SD-18)."),
     ("BondTreasury", "RewardOwed"): ("`eros-oracle` event `RewardPaid`", "`owed` = true (SD-18)."),
+    ("CollateralVault", "FeesReclassified"): ("`eros-engine` event `VaultFeesReclassified`", "The vault is the engine program (SD-09); renamed from the engine's own `FeesReclassified` (SD-43)."),
     ("BondTreasury", "AssertionFunded"): ("`eros-oracle` event `AssertionFunded`", "No `venue` field: one pinned venue (SD-18)."),
     ("UmaAdapter", "VenueAsserted"): ("`eros-venue` event `AssertionMade`", "SD-11."),
     ("UmaAdapter", "VenueDisputed"): ("`eros-venue` event `AssertionDisputed`", "SD-11."),
@@ -517,6 +518,8 @@ def classify(contract: str, project: str, kind: str, name: str, item: dict) -> t
         return "`eros-native` error `MarketExists`", "", "Atomic factory initialization (SD-36)."
     if contract == "OutcomeToken" and name in {"InvalidPermit", "PermitExpired", "Permit2AllowanceIsFixedAtInfinity"}:
         return "dropped with EVM permit mechanisms", "", "SD-13/36."
+    if (contract, name) == ("CollateralVault", "Reentrant"):
+        return "Solana runtime: a program cannot be re-entered through another program's CPI (`ReentrancyNotAllowed`)", "", "No custom variant; the vault is the engine program (SD-09)."
     if (contract, name) == ("BondTreasury", "AlreadyCommitted"):
         return "Anchor initialization constraint on the unique market commitment", "", "SD-18; the internal function only receives fresh accounts."
     if contract == "ErosSandboxOracle":

@@ -135,3 +135,17 @@ test('collateral transfers and forwarder reports are recorded with owners and lo
   assert.deepEqual([r!.result, r!.reportId, r!.receiverBase58], [true, '0x0001', env.programs.oracle])
   await store.close()
 })
+
+test('panel results: u8 labels (decoded as bytes) are stored and served as lists, as Envio serves uint8[3]', async () => {
+  const { store, w } = await world()
+  const m = id32(7)
+  await applyTransaction(tx(300, [
+    { program: 'oracle', name: 'ResolutionInitialized', data: { marketId: m } },
+    { program: 'oracle', name: 'PanelResultAccepted', data: { marketId: m, phase: 2, labels: new Uint8Array([1, 1, 2]), calibratedBps: [9500, 9400, 9300],
+      evidenceHash: id32(8), evidenceUri: new TextEncoder().encode('ipfs://e'), routedTo: 7 } },
+  ]), { w, env })
+  const { createApi } = await import('../src/api.ts')
+  const r = await createApi(store, entities).execute('{ PanelResult { labels calibratedBps routedToName evidenceURI } }', {})
+  assert.deepEqual(JSON.parse(JSON.stringify(r)), { data: { PanelResult: [{ labels: [1, 1, 2], calibratedBps: [9500, 9400, 9300], routedToName: 'Proposed', evidenceURI: 'ipfs://e' }] } })
+  await store.close()
+})

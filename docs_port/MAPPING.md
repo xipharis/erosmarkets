@@ -529,12 +529,12 @@ Source: `contracts/src/vaults/CollateralVault.sol` → **eros-engine**
 | `event CollateralVault.Deposit` Deposit(address,uint256) | `eros-engine` event `Deposit` (`emit_cpi!`) | | |
 | `event CollateralVault.Escrowed` Escrowed(address,address,uint256) | `eros-engine` event `Escrowed` (`emit_cpi!`) | | |
 | `event CollateralVault.FeesPaid` FeesPaid(address,uint256) | `eros-engine` event `FeesPaid` (`emit_cpi!`) | | |
-| `event CollateralVault.FeesReclassified` FeesReclassified(address,address,uint256,uint256) | `eros-engine` event `FeesReclassified` (`emit_cpi!`) | | |
+| `event CollateralVault.FeesReclassified` FeesReclassified(address,address,uint256,uint256) | `eros-engine` event `VaultFeesReclassified` (`emit_cpi!`) | | The vault is the engine program (SD-09); renamed from the engine's own `FeesReclassified` (SD-43). |
 | `event CollateralVault.KeeperFeeAssigned` KeeperFeeAssigned(address,address,uint256) | `eros-engine` event `KeeperFeeAssigned` (`emit_cpi!`) | | |
 | `event CollateralVault.Paid` Paid(address,address,uint256) | `eros-engine` event `Paid` (`emit_cpi!`) | | |
 | `event CollateralVault.Released` Released(address,address,uint256) | `eros-engine` event `Released` (`emit_cpi!`) | | |
 | `error CollateralVault.BadUnits` | `eros-engine` error `BadUnits` | | |
-| `error CollateralVault.Reentrant` | `eros-engine` error `Reentrant` | | |
+| `error CollateralVault.Reentrant` | Solana runtime: a program cannot be re-entered through another program's CPI (`ReentrancyNotAllowed`) | | No custom variant; the vault is the engine program (SD-09). |
 | `error CollateralVault.TransferFailed` | `eros-engine` error `TransferFailed` | | |
 | `error CollateralVault.Unauthorized` | `eros-engine` error `Unauthorized` | | |
 
