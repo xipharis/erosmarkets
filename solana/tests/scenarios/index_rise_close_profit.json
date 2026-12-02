@@ -159,6 +159,12 @@
    "expiry": 0
   },
   {
+   "op": "request_reduce_only"
+  },
+  {
+   "op": "clear_reduce_only"
+  },
+  {
    "op": "warp",
    "t": 80,
    "slot": 9
@@ -565,7 +571,7 @@
  ],
  "expect": [
   {
-   "step": 128,
+   "step": 130,
    "ret": "0"
   },
   {

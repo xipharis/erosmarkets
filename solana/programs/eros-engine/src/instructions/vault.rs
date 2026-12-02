@@ -79,7 +79,7 @@ pub fn run_deposit(ctx: Context<Deposit>, atoms: u64) -> Result<()> {
         &a.event_authority.to_account_info(),
         &a.program.to_account_info(),
         a.custody.collateral_vault.key(),
-        &events,
+        &mut events,
     )
 }
 
@@ -151,7 +151,7 @@ pub fn run_withdraw_fees(ctx: Context<WithdrawFees>) -> Result<()> {
         &a.event_authority.to_account_info(),
         &a.program.to_account_info(),
         a.collateral_vault.key(),
-        &events,
+        &mut events,
     )?;
     anchor_lang::solana_program::program::set_return_data(&atoms.to_le_bytes());
     Ok(())
@@ -226,8 +226,6 @@ pub fn run_allocate(ctx: Context<Allocate>, atoms: u64) -> Result<()> {
     let id = a.trader_index.id;
     if id == 0 {
         grow_table(&a.core.traders, &a.owner, &a.system_program)?;
-    } else if a.trader_index.owner != owner || a.trader_index.market != market {
-        return err!(EngineError::BadAccount);
     }
     let mut va = a.vault_account.load_mut()?;
     let ev_auth = a.event_authority.to_account_info();
@@ -238,7 +236,7 @@ pub fn run_allocate(ctx: Context<Allocate>, atoms: u64) -> Result<()> {
         e.vault_allocate(&owner.to_bytes(), U256::from(atoms), false)?;
         Ok(e.row_of(&owner.to_bytes()))
     })?;
-    let events = core::mem::take(&mut host.events);
+    let mut events = core::mem::take(&mut host.events);
     drop(host);
     drop(va);
     if id == 0 {
@@ -253,7 +251,7 @@ pub fn run_allocate(ctx: Context<Allocate>, atoms: u64) -> Result<()> {
         &ctx.accounts.event_authority.to_account_info(),
         &ctx.accounts.program.to_account_info(),
         market,
-        &events,
+        &mut events,
     )
 }
 
@@ -285,14 +283,14 @@ pub fn run_allocate_reserve(ctx: Context<AllocateReserve>, atoms: u64) -> Result
     run(&a.core, None, &mut host, &[], |e, _| {
         e.vault_allocate(&owner.to_bytes(), U256::from(atoms), true)
     })?;
-    let events = core::mem::take(&mut host.events);
+    let mut events = core::mem::take(&mut host.events);
     drop(host);
     drop(va);
     emit_events(
         &a.event_authority.to_account_info(),
         &a.program.to_account_info(),
         a.core.market.key(),
-        &events,
+        &mut events,
     )
 }
 
@@ -332,13 +330,13 @@ pub fn run_release(ctx: Context<Release>, atoms: u64) -> Result<()> {
         &[(owner, a.trader_index.id)],
         |e, _| e.release(&owner.to_bytes(), U256::from(atoms)),
     )?;
-    let events = core::mem::take(&mut host.events);
+    let mut events = core::mem::take(&mut host.events);
     drop(host);
     drop(va);
     emit_events(
         &a.event_authority.to_account_info(),
         &a.program.to_account_info(),
         a.core.market.key(),
-        &events,
+        &mut events,
     )
 }

@@ -18,6 +18,27 @@ fn pair(atk: &mut Attack, a: Pk, b: Pk) {
 
 pub fn tour(env: &mut Env) {
     env.init_global();
+    let abandoned = Env::new_market_keys(3);
+    let listing = env.listing(abandoned.id);
+    let registry = env.registry.insecure_clone();
+    let i = env.ix_create_market(
+        &registry.pubkey(),
+        &abandoned.market,
+        listing.clone(),
+        listing_hash(&listing),
+        64,
+    );
+    env.ok("create_market", &[i], &[&registry]);
+    let i = ix(
+        eros_engine::accounts::CloseCreatedMarket {
+            authority: registry.pubkey(),
+            global: global_pda(),
+            market: abandoned.market,
+            rent_receiver: env.payer.pubkey(),
+        },
+        ixn::CloseCreatedMarket {},
+    );
+    env.ok("close_created_market", &[i], &[&registry]);
     let t0 = env.now();
     let t = t0 + DAY;
     let short = |l: &mut eros_engine::ListingArgs| {
@@ -122,11 +143,10 @@ pub fn tour(env: &mut Env) {
     let i = env.ix_trade(&b.pubkey(), &k, ixn::CancelAll {});
     env.ok("cancel_all", &[i], &[&b]);
     let i = env.ix_keep(&k, ixn::Touch { trader: 1 });
-    let base = env.probe_or_ok("touch", &[i], &[]);
-    println!("touch: {base}");
-    let i = env.ix_keep(&k, ixn::ViewStatus {});
+    env.ok("touch", &[i], &[]);
+    let i = env.ix_read(&k, ixn::ViewStatus {});
     env.ok("view_status", &[i], &[]);
-    let i = env.ix_keep(&k, ixn::ViewClaimAtoms { owner: a.pubkey() });
+    let i = env.ix_read(&k, ixn::ViewClaimAtoms { owner: a.pubkey() });
     env.ok("view_claim_atoms", &[i], &[]);
     let i = env.ix_release(&a.pubkey(), &k, 10 * USDC);
     env.ok("release", &[i], &[&a]);
@@ -243,20 +263,12 @@ pub fn tour(env: &mut Env) {
         ),
     ];
     for (name, data) in views {
-        let mut i = env.ix_keep(&k, ixn::ViewStatus {});
+        let mut i = env.ix_read(&k, ixn::ViewStatus {});
         i.data = data;
         let base = env.probe_or_ok(name, &[i], &[]);
         assert_eq!(base, "success", "{name}");
     }
-    let i = ix(
-        eros_engine::accounts::KeepBook {
-            core: Env::core(&k),
-            book: k.book.pubkey(),
-            event_authority: event_authority(),
-            program: id(),
-        },
-        ixn::ViewBookDepth {},
-    );
+    let i = env.ix_read_book(&k, ixn::ViewBookDepth {});
     let base = env.probe_or_ok("view_book_depth", &[i], &[]);
     assert_eq!(base, "success", "view_book_depth");
 

@@ -143,20 +143,55 @@ fn run(seed: u64, steps: usize) -> (usize, usize) {
     let mut price: u16 = 500;
     let (mut ok, mut failed) = (0, 0);
     for n in 0..steps {
+        // Cross a live epoch and later enter the backing floor, so the random keeper paths
+        // execute after real lifecycle transitions as well as testing refusals before them.
+        if n == steps / 2 || n == 3 * steps / 4 {
+            let e = env.engine(&w.lev.k.market);
+            let at = if n == steps / 2 {
+                e.acct.epoch.end
+            } else {
+                e.acct.scheduled_t - 43_200
+            };
+            env.advance(&w.lev.k, at as i64);
+            check(&env, &w, &format!("seed {seed:#x} step {n} (epoch/floor)"));
+        }
         let r = rng.below(100);
         let who = rng.below(w.traders.len() as u64) as usize;
         let (kp_, tok) = (w.traders[who].0.insecure_clone(), w.traders[who].1);
         let k = &w.lev.k;
         let (name, ixs, signer): (&str, Vec<solana_instruction::Instruction>, Option<Keypair>) =
-            if r < 45 {
+            if r < 40 {
                 let buy = rng.below(2) == 1;
                 let off = rng.below(41) as i64 - 20;
                 let tick = (i64::from(price) + if buy { off } else { -off }).clamp(1, 999) as u16;
                 let size = rng.pick(&[1u64, 50, 1_000, 20_000, 400_000, 2_000_000]);
                 let mut p = place(rng.pick(&[0u8, 1, 1, 2]), buy, tick, size);
                 p.reduce_only = rng.below(5) == 0;
-                p.max_fills = 1 + rng.below(4) as u8;
+                p.max_fills = 1 + rng.below(8) as u8;
                 ("place", vec![env.ix_place(&kp_.pubkey(), k, p)], Some(kp_))
+            } else if r < 48 {
+                let places = (0..1 + rng.below(3))
+                    .map(|_| {
+                        let buy = rng.below(2) == 1;
+                        let mut p = place(
+                            rng.pick(&[1u8, 2]),
+                            buy,
+                            price,
+                            rng.pick(&[50, 1_000, 400_000]),
+                        );
+                        p.max_fills = 1 + rng.below(2) as u8;
+                        p
+                    })
+                    .collect();
+                let cancels = w
+                    .ids
+                    .iter()
+                    .filter(|(owner, _)| *owner == who)
+                    .take(5)
+                    .map(|(_, id)| *id)
+                    .collect();
+                let i = env.ix_trade(&kp_.pubkey(), k, ixn::Batch { cancels, places });
+                ("batch", vec![i], Some(kp_))
             } else if r < 55 && !w.ids.is_empty() {
                 let (owner, id) = w.ids[rng.below(w.ids.len() as u64) as usize];
                 let o = w.traders[owner].0.insecure_clone();
@@ -197,8 +232,22 @@ fn run(seed: u64, steps: usize) -> (usize, usize) {
                 } else {
                     0
                 };
-                let i = ix_liquidate(k, &keeper.pubkey(), trader, 1, partner);
+                let i = ix_liquidate(
+                    k,
+                    &keeper.pubkey(),
+                    trader,
+                    1 + rng.below(3) as u16,
+                    partner,
+                );
                 ("liquidate", vec![i], Some(keeper.insecure_clone()))
+            } else if r < 91 {
+                let i = env.ix_keep(
+                    k,
+                    ixn::FloorSweep {
+                        max_accounts: 1 + rng.below(32),
+                    },
+                );
+                ("floor_sweep", vec![i], None)
             } else {
                 // Time moves on: the index walks, the book is sampled, the maker requotes.
                 if rng.below(2) == 0 {

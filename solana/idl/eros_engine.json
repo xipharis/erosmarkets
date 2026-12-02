@@ -1431,6 +1431,74 @@
       ]
     },
     {
+      "name": "close_created_market",
+      "docs": [
+        "Close an uninitialized market and refund its creator, so the registry can retry."
+      ],
+      "discriminator": [
+        217,
+        66,
+        165,
+        157,
+        202,
+        189,
+        187,
+        248
+      ],
+      "accounts": [
+        {
+          "name": "authority",
+          "signer": true
+        },
+        {
+          "name": "global",
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  103,
+                  108,
+                  111,
+                  98,
+                  97,
+                  108
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "name": "market",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  109,
+                  97,
+                  114,
+                  107,
+                  101,
+                  116
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "market"
+              }
+            ]
+          }
+        },
+        {
+          "name": "rent_receiver",
+          "writable": true
+        }
+      ],
+      "args": []
+    },
+    {
       "name": "create_market",
       "docs": [
         "`MarketFactory.deployMarket` (registry only; listing-hash check)."
@@ -3839,24 +3907,6 @@
       ],
       "accounts": [
         {
-          "name": "global",
-          "pda": {
-            "seeds": [
-              {
-                "kind": "const",
-                "value": [
-                  103,
-                  108,
-                  111,
-                  98,
-                  97,
-                  108
-                ]
-              }
-            ]
-          }
-        },
-        {
           "name": "core",
           "accounts": [
             {
@@ -4006,7 +4056,6 @@
           "accounts": [
             {
               "name": "market",
-              "writable": true,
               "pda": {
                 "seeds": [
                   {
@@ -4028,24 +4077,15 @@
               }
             },
             {
-              "name": "traders",
-              "writable": true
+              "name": "traders"
             },
             {
-              "name": "observations",
-              "writable": true
+              "name": "observations"
             },
             {
-              "name": "reserve",
-              "writable": true
+              "name": "reserve"
             }
           ]
-        },
-        {
-          "name": "event_authority"
-        },
-        {
-          "name": "program"
         }
       ],
       "args": [
@@ -4081,7 +4121,6 @@
           "accounts": [
             {
               "name": "market",
-              "writable": true,
               "pda": {
                 "seeds": [
                   {
@@ -4103,24 +4142,15 @@
               }
             },
             {
-              "name": "traders",
-              "writable": true
+              "name": "traders"
             },
             {
-              "name": "observations",
-              "writable": true
+              "name": "observations"
             },
             {
-              "name": "reserve",
-              "writable": true
+              "name": "reserve"
             }
           ]
-        },
-        {
-          "name": "event_authority"
-        },
-        {
-          "name": "program"
         }
       ],
       "args": [],
@@ -4147,7 +4177,6 @@
           "accounts": [
             {
               "name": "market",
-              "writable": true,
               "pda": {
                 "seeds": [
                   {
@@ -4169,24 +4198,15 @@
               }
             },
             {
-              "name": "traders",
-              "writable": true
+              "name": "traders"
             },
             {
-              "name": "observations",
-              "writable": true
+              "name": "observations"
             },
             {
-              "name": "reserve",
-              "writable": true
+              "name": "reserve"
             }
           ]
-        },
-        {
-          "name": "event_authority"
-        },
-        {
-          "name": "program"
         }
       ],
       "args": [],
@@ -4217,7 +4237,6 @@
           "accounts": [
             {
               "name": "market",
-              "writable": true,
               "pda": {
                 "seeds": [
                   {
@@ -4239,24 +4258,15 @@
               }
             },
             {
-              "name": "traders",
-              "writable": true
+              "name": "traders"
             },
             {
-              "name": "observations",
-              "writable": true
+              "name": "observations"
             },
             {
-              "name": "reserve",
-              "writable": true
+              "name": "reserve"
             }
           ]
-        },
-        {
-          "name": "event_authority"
-        },
-        {
-          "name": "program"
         }
       ],
       "args": [],
@@ -4283,7 +4293,6 @@
           "accounts": [
             {
               "name": "market",
-              "writable": true,
               "pda": {
                 "seeds": [
                   {
@@ -4305,24 +4314,15 @@
               }
             },
             {
-              "name": "traders",
-              "writable": true
+              "name": "traders"
             },
             {
-              "name": "observations",
-              "writable": true
+              "name": "observations"
             },
             {
-              "name": "reserve",
-              "writable": true
+              "name": "reserve"
             }
           ]
-        },
-        {
-          "name": "event_authority"
-        },
-        {
-          "name": "program"
         }
       ],
       "args": [
@@ -4358,7 +4358,6 @@
           "accounts": [
             {
               "name": "market",
-              "writable": true,
               "pda": {
                 "seeds": [
                   {
@@ -4380,28 +4379,18 @@
               }
             },
             {
-              "name": "traders",
-              "writable": true
+              "name": "traders"
             },
             {
-              "name": "observations",
-              "writable": true
+              "name": "observations"
             },
             {
-              "name": "reserve",
-              "writable": true
+              "name": "reserve"
             }
           ]
         },
         {
-          "name": "book",
-          "writable": true
-        },
-        {
-          "name": "event_authority"
-        },
-        {
-          "name": "program"
+          "name": "book"
         }
       ],
       "args": [],
@@ -4432,7 +4421,6 @@
           "accounts": [
             {
               "name": "market",
-              "writable": true,
               "pda": {
                 "seeds": [
                   {
@@ -4454,24 +4442,15 @@
               }
             },
             {
-              "name": "traders",
-              "writable": true
+              "name": "traders"
             },
             {
-              "name": "observations",
-              "writable": true
+              "name": "observations"
             },
             {
-              "name": "reserve",
-              "writable": true
+              "name": "reserve"
             }
           ]
-        },
-        {
-          "name": "event_authority"
-        },
-        {
-          "name": "program"
         }
       ],
       "args": [
@@ -4479,7 +4458,13 @@
           "name": "owner",
           "type": "pubkey"
         }
-      ]
+      ],
+      "returns": {
+        "array": [
+          "u8",
+          32
+        ]
+      }
     },
     {
       "name": "view_claimable_atoms",
@@ -4502,7 +4487,6 @@
           "accounts": [
             {
               "name": "market",
-              "writable": true,
               "pda": {
                 "seeds": [
                   {
@@ -4524,24 +4508,15 @@
               }
             },
             {
-              "name": "traders",
-              "writable": true
+              "name": "traders"
             },
             {
-              "name": "observations",
-              "writable": true
+              "name": "observations"
             },
             {
-              "name": "reserve",
-              "writable": true
+              "name": "reserve"
             }
           ]
-        },
-        {
-          "name": "event_authority"
-        },
-        {
-          "name": "program"
         }
       ],
       "args": [
@@ -4578,7 +4553,6 @@
           "accounts": [
             {
               "name": "market",
-              "writable": true,
               "pda": {
                 "seeds": [
                   {
@@ -4600,24 +4574,15 @@
               }
             },
             {
-              "name": "traders",
-              "writable": true
+              "name": "traders"
             },
             {
-              "name": "observations",
-              "writable": true
+              "name": "observations"
             },
             {
-              "name": "reserve",
-              "writable": true
+              "name": "reserve"
             }
           ]
-        },
-        {
-          "name": "event_authority"
-        },
-        {
-          "name": "program"
         }
       ],
       "args": [],
@@ -4644,7 +4609,6 @@
           "accounts": [
             {
               "name": "market",
-              "writable": true,
               "pda": {
                 "seeds": [
                   {
@@ -4666,24 +4630,15 @@
               }
             },
             {
-              "name": "traders",
-              "writable": true
+              "name": "traders"
             },
             {
-              "name": "observations",
-              "writable": true
+              "name": "observations"
             },
             {
-              "name": "reserve",
-              "writable": true
+              "name": "reserve"
             }
           ]
-        },
-        {
-          "name": "event_authority"
-        },
-        {
-          "name": "program"
         }
       ],
       "args": [],
@@ -4710,7 +4665,6 @@
           "accounts": [
             {
               "name": "market",
-              "writable": true,
               "pda": {
                 "seeds": [
                   {
@@ -4732,24 +4686,15 @@
               }
             },
             {
-              "name": "traders",
-              "writable": true
+              "name": "traders"
             },
             {
-              "name": "observations",
-              "writable": true
+              "name": "observations"
             },
             {
-              "name": "reserve",
-              "writable": true
+              "name": "reserve"
             }
           ]
-        },
-        {
-          "name": "event_authority"
-        },
-        {
-          "name": "program"
         }
       ],
       "args": [],
@@ -4780,7 +4725,6 @@
           "accounts": [
             {
               "name": "market",
-              "writable": true,
               "pda": {
                 "seeds": [
                   {
@@ -4802,24 +4746,15 @@
               }
             },
             {
-              "name": "traders",
-              "writable": true
+              "name": "traders"
             },
             {
-              "name": "observations",
-              "writable": true
+              "name": "observations"
             },
             {
-              "name": "reserve",
-              "writable": true
+              "name": "reserve"
             }
           ]
-        },
-        {
-          "name": "event_authority"
-        },
-        {
-          "name": "program"
         }
       ],
       "args": [],
@@ -4846,7 +4781,6 @@
           "accounts": [
             {
               "name": "market",
-              "writable": true,
               "pda": {
                 "seeds": [
                   {
@@ -4868,24 +4802,15 @@
               }
             },
             {
-              "name": "traders",
-              "writable": true
+              "name": "traders"
             },
             {
-              "name": "observations",
-              "writable": true
+              "name": "observations"
             },
             {
-              "name": "reserve",
-              "writable": true
+              "name": "reserve"
             }
           ]
-        },
-        {
-          "name": "event_authority"
-        },
-        {
-          "name": "program"
         }
       ],
       "args": [],
@@ -4916,7 +4841,6 @@
           "accounts": [
             {
               "name": "market",
-              "writable": true,
               "pda": {
                 "seeds": [
                   {
@@ -4938,24 +4862,15 @@
               }
             },
             {
-              "name": "traders",
-              "writable": true
+              "name": "traders"
             },
             {
-              "name": "observations",
-              "writable": true
+              "name": "observations"
             },
             {
-              "name": "reserve",
-              "writable": true
+              "name": "reserve"
             }
           ]
-        },
-        {
-          "name": "event_authority"
-        },
-        {
-          "name": "program"
         }
       ],
       "args": [],
@@ -4986,7 +4901,6 @@
           "accounts": [
             {
               "name": "market",
-              "writable": true,
               "pda": {
                 "seeds": [
                   {
@@ -5008,24 +4922,15 @@
               }
             },
             {
-              "name": "traders",
-              "writable": true
+              "name": "traders"
             },
             {
-              "name": "observations",
-              "writable": true
+              "name": "observations"
             },
             {
-              "name": "reserve",
-              "writable": true
+              "name": "reserve"
             }
           ]
-        },
-        {
-          "name": "event_authority"
-        },
-        {
-          "name": "program"
         }
       ],
       "args": [
@@ -5061,7 +4966,6 @@
           "accounts": [
             {
               "name": "market",
-              "writable": true,
               "pda": {
                 "seeds": [
                   {
@@ -5083,24 +4987,15 @@
               }
             },
             {
-              "name": "traders",
-              "writable": true
+              "name": "traders"
             },
             {
-              "name": "observations",
-              "writable": true
+              "name": "observations"
             },
             {
-              "name": "reserve",
-              "writable": true
+              "name": "reserve"
             }
           ]
-        },
-        {
-          "name": "event_authority"
-        },
-        {
-          "name": "program"
         }
       ],
       "args": [],
@@ -5131,7 +5026,6 @@
           "accounts": [
             {
               "name": "market",
-              "writable": true,
               "pda": {
                 "seeds": [
                   {
@@ -5153,24 +5047,15 @@
               }
             },
             {
-              "name": "traders",
-              "writable": true
+              "name": "traders"
             },
             {
-              "name": "observations",
-              "writable": true
+              "name": "observations"
             },
             {
-              "name": "reserve",
-              "writable": true
+              "name": "reserve"
             }
           ]
-        },
-        {
-          "name": "event_authority"
-        },
-        {
-          "name": "program"
         }
       ],
       "args": [
@@ -5206,7 +5091,6 @@
           "accounts": [
             {
               "name": "market",
-              "writable": true,
               "pda": {
                 "seeds": [
                   {
@@ -5228,24 +5112,15 @@
               }
             },
             {
-              "name": "traders",
-              "writable": true
+              "name": "traders"
             },
             {
-              "name": "observations",
-              "writable": true
+              "name": "observations"
             },
             {
-              "name": "reserve",
-              "writable": true
+              "name": "reserve"
             }
           ]
-        },
-        {
-          "name": "event_authority"
-        },
-        {
-          "name": "program"
         }
       ],
       "args": [],
@@ -5276,7 +5151,6 @@
           "accounts": [
             {
               "name": "market",
-              "writable": true,
               "pda": {
                 "seeds": [
                   {
@@ -5298,24 +5172,15 @@
               }
             },
             {
-              "name": "traders",
-              "writable": true
+              "name": "traders"
             },
             {
-              "name": "observations",
-              "writable": true
+              "name": "observations"
             },
             {
-              "name": "reserve",
-              "writable": true
+              "name": "reserve"
             }
           ]
-        },
-        {
-          "name": "event_authority"
-        },
-        {
-          "name": "program"
         }
       ],
       "args": [],
@@ -5346,7 +5211,6 @@
           "accounts": [
             {
               "name": "market",
-              "writable": true,
               "pda": {
                 "seeds": [
                   {
@@ -5368,24 +5232,15 @@
               }
             },
             {
-              "name": "traders",
-              "writable": true
+              "name": "traders"
             },
             {
-              "name": "observations",
-              "writable": true
+              "name": "observations"
             },
             {
-              "name": "reserve",
-              "writable": true
+              "name": "reserve"
             }
           ]
-        },
-        {
-          "name": "event_authority"
-        },
-        {
-          "name": "program"
         }
       ],
       "args": [],
@@ -5416,7 +5271,6 @@
           "accounts": [
             {
               "name": "market",
-              "writable": true,
               "pda": {
                 "seeds": [
                   {
@@ -5438,24 +5292,15 @@
               }
             },
             {
-              "name": "traders",
-              "writable": true
+              "name": "traders"
             },
             {
-              "name": "observations",
-              "writable": true
+              "name": "observations"
             },
             {
-              "name": "reserve",
-              "writable": true
+              "name": "reserve"
             }
           ]
-        },
-        {
-          "name": "event_authority"
-        },
-        {
-          "name": "program"
         }
       ],
       "args": [],
@@ -5486,7 +5331,6 @@
           "accounts": [
             {
               "name": "market",
-              "writable": true,
               "pda": {
                 "seeds": [
                   {
@@ -5508,24 +5352,15 @@
               }
             },
             {
-              "name": "traders",
-              "writable": true
+              "name": "traders"
             },
             {
-              "name": "observations",
-              "writable": true
+              "name": "observations"
             },
             {
-              "name": "reserve",
-              "writable": true
+              "name": "reserve"
             }
           ]
-        },
-        {
-          "name": "event_authority"
-        },
-        {
-          "name": "program"
         }
       ],
       "args": [
@@ -5562,7 +5397,6 @@
           "accounts": [
             {
               "name": "market",
-              "writable": true,
               "pda": {
                 "seeds": [
                   {
@@ -5584,24 +5418,15 @@
               }
             },
             {
-              "name": "traders",
-              "writable": true
+              "name": "traders"
             },
             {
-              "name": "observations",
-              "writable": true
+              "name": "observations"
             },
             {
-              "name": "reserve",
-              "writable": true
+              "name": "reserve"
             }
           ]
-        },
-        {
-          "name": "event_authority"
-        },
-        {
-          "name": "program"
         }
       ],
       "args": [
@@ -5637,7 +5462,6 @@
           "accounts": [
             {
               "name": "market",
-              "writable": true,
               "pda": {
                 "seeds": [
                   {
@@ -5659,24 +5483,15 @@
               }
             },
             {
-              "name": "traders",
-              "writable": true
+              "name": "traders"
             },
             {
-              "name": "observations",
-              "writable": true
+              "name": "observations"
             },
             {
-              "name": "reserve",
-              "writable": true
+              "name": "reserve"
             }
           ]
-        },
-        {
-          "name": "event_authority"
-        },
-        {
-          "name": "program"
         }
       ],
       "args": [
@@ -5712,7 +5527,6 @@
           "accounts": [
             {
               "name": "market",
-              "writable": true,
               "pda": {
                 "seeds": [
                   {
@@ -5734,24 +5548,15 @@
               }
             },
             {
-              "name": "traders",
-              "writable": true
+              "name": "traders"
             },
             {
-              "name": "observations",
-              "writable": true
+              "name": "observations"
             },
             {
-              "name": "reserve",
-              "writable": true
+              "name": "reserve"
             }
           ]
-        },
-        {
-          "name": "event_authority"
-        },
-        {
-          "name": "program"
         }
       ],
       "args": [
@@ -5803,7 +5608,6 @@
           "accounts": [
             {
               "name": "market",
-              "writable": true,
               "pda": {
                 "seeds": [
                   {
@@ -5825,24 +5629,15 @@
               }
             },
             {
-              "name": "traders",
-              "writable": true
+              "name": "traders"
             },
             {
-              "name": "observations",
-              "writable": true
+              "name": "observations"
             },
             {
-              "name": "reserve",
-              "writable": true
+              "name": "reserve"
             }
           ]
-        },
-        {
-          "name": "event_authority"
-        },
-        {
-          "name": "program"
         }
       ],
       "args": [
@@ -5882,7 +5677,6 @@
           "accounts": [
             {
               "name": "market",
-              "writable": true,
               "pda": {
                 "seeds": [
                   {
@@ -5904,24 +5698,15 @@
               }
             },
             {
-              "name": "traders",
-              "writable": true
+              "name": "traders"
             },
             {
-              "name": "observations",
-              "writable": true
+              "name": "observations"
             },
             {
-              "name": "reserve",
-              "writable": true
+              "name": "reserve"
             }
           ]
-        },
-        {
-          "name": "event_authority"
-        },
-        {
-          "name": "program"
         }
       ],
       "args": [],
@@ -5948,7 +5733,6 @@
           "accounts": [
             {
               "name": "market",
-              "writable": true,
               "pda": {
                 "seeds": [
                   {
@@ -5970,24 +5754,15 @@
               }
             },
             {
-              "name": "traders",
-              "writable": true
+              "name": "traders"
             },
             {
-              "name": "observations",
-              "writable": true
+              "name": "observations"
             },
             {
-              "name": "reserve",
-              "writable": true
+              "name": "reserve"
             }
           ]
-        },
-        {
-          "name": "event_authority"
-        },
-        {
-          "name": "program"
         }
       ],
       "args": [],
@@ -6018,7 +5793,6 @@
           "accounts": [
             {
               "name": "market",
-              "writable": true,
               "pda": {
                 "seeds": [
                   {
@@ -6040,24 +5814,15 @@
               }
             },
             {
-              "name": "traders",
-              "writable": true
+              "name": "traders"
             },
             {
-              "name": "observations",
-              "writable": true
+              "name": "observations"
             },
             {
-              "name": "reserve",
-              "writable": true
+              "name": "reserve"
             }
           ]
-        },
-        {
-          "name": "event_authority"
-        },
-        {
-          "name": "program"
         }
       ],
       "args": [],
@@ -6088,7 +5853,6 @@
           "accounts": [
             {
               "name": "market",
-              "writable": true,
               "pda": {
                 "seeds": [
                   {
@@ -6110,27 +5874,24 @@
               }
             },
             {
-              "name": "traders",
-              "writable": true
+              "name": "traders"
             },
             {
-              "name": "observations",
-              "writable": true
+              "name": "observations"
             },
             {
-              "name": "reserve",
-              "writable": true
+              "name": "reserve"
             }
           ]
-        },
-        {
-          "name": "event_authority"
-        },
-        {
-          "name": "program"
         }
       ],
-      "args": []
+      "args": [],
+      "returns": {
+        "array": [
+          "u8",
+          2
+        ]
+      }
     },
     {
       "name": "view_warmup_index",
@@ -6153,7 +5914,6 @@
           "accounts": [
             {
               "name": "market",
-              "writable": true,
               "pda": {
                 "seeds": [
                   {
@@ -6175,24 +5935,15 @@
               }
             },
             {
-              "name": "traders",
-              "writable": true
+              "name": "traders"
             },
             {
-              "name": "observations",
-              "writable": true
+              "name": "observations"
             },
             {
-              "name": "reserve",
-              "writable": true
+              "name": "reserve"
             }
           ]
-        },
-        {
-          "name": "event_authority"
-        },
-        {
-          "name": "program"
         }
       ],
       "args": [],
@@ -7759,7 +7510,7 @@
     {
       "name": "BackstopLedger",
       "docs": [
-        "`BackstopPool.earmarkedAtoms[engine]` / `spentAtoms[engine]` of one market, PDA",
+        "`BackstopPool.earmarkedAtoms[engine]` of one market, PDA",
         "`[\"backstop\", market]`. The atoms sit in the backstop token account (`[\"backstop\", \"token\"]`,",
         "owned by the `[\"backstop\"]` PDA), outside the collateral vault's recognized custody."
       ],
@@ -7776,10 +7527,6 @@
           },
           {
             "name": "earmarked_atoms",
-            "type": "u64"
-          },
-          {
-            "name": "spent_atoms",
             "type": "u64"
           },
           {
@@ -10516,10 +10263,6 @@
             "type": "pubkey"
           },
           {
-            "name": "written",
-            "type": "u32"
-          },
-          {
             "name": "bump",
             "type": "u8"
           },
@@ -10528,7 +10271,7 @@
             "type": {
               "array": [
                 "u8",
-                3
+                7
               ]
             }
           }

@@ -55,6 +55,7 @@ jobs:
           python3 solana/scripts/check_mapping.py
           python3 -m unittest solana/scripts/test_check_mapping.py
           python3 solana/scripts/check_deltas.py
+          python3 -m unittest solana/scripts/test_check_deltas.py
       - name: R6b Solidity samples still match the committed comparison data (kernel CP02, book CP03, engine CP04)
         run: |
           python3 solana/scripts/sample_solidity_kernel.py --check
@@ -193,9 +194,17 @@ jobs:
           if grep -E "overflows the maximum allowed frame space|overwrites values in the frame" cp07-testnet-build.log cp07-forwarder-build.log; then
             echo "SBF stack frame overflow"; exit 1
           fi
-      - name: R7 engine program workflow tests + CU snapshot (CP05; LiteSVM over the SBF build, committed IDL)
-        run: cargo test -p eros-engine-tests
+      - name: R7 engine program workflows (CU snapshot runs once in the next step)
+        run: cargo test -p eros-engine-tests -- --skip every_instruction_fits_and_matches_the_snapshot
       - name: R7 + R9 CU regression and oracle journeys (snapshot + 5%, at least 10% headroom)
         run: bash scripts/cu-check.sh
       - name: R8 EVM <-> Solana parity (CP06; every scenario identical on the unchanged BookRiskEngine and the program)
         run: bash scripts/parity.sh
+      - name: R7 pricing memo assertions in the SBF program
+        shell: bash
+        run: |
+          cargo-build-sbf --tools-version v1.57 --manifest-path programs/eros-engine/Cargo.toml --sbf-out-dir target/deploy-memo -- --config 'profile.release.package.eros-risk.debug-assertions=true' 2>&1 | tee memo-assertions-build.log
+          if grep -E "overflows the maximum allowed frame space|overwrites values in the frame" memo-assertions-build.log; then
+            echo "SBF stack frame overflow"; exit 1
+          fi
+          EROS_MEMO_SBF="$PWD/target/deploy-memo/eros_engine.so" cargo test -p eros-engine-tests -- --skip every_instruction_fits_and_matches_the_snapshot

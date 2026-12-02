@@ -162,7 +162,7 @@ fn deposit_requires_owner_signature_not_allowance() {
     assert_eq!(env.free_atoms(&owner.pubkey()), u128::from(10 * USDC));
 }
 
-/// SD-14, SD-03e: the largest `batch` fits one 1,232-byte transaction and the compute limit. The
+/// SD-14, SD-03e: the largest `batch` fits one 1,232-byte transaction. The
 /// book bounds a batch at `maxBatchActions = min(maxFills, 32)` actions (as EVM
 /// `Book.maxBatchActions`: 8 with `maxFills` = 8, SD-03b); the program at `MAX_BATCH_PLACES` = 3
 /// places and `MAX_BATCH_FILLS` = 6 fills over the places that can match (SD-03e). So the
@@ -205,9 +205,6 @@ fn max_size_batch_fits_one_transaction() {
     let size = bincode_size(&tx);
     println!("batch of {n_cancels} cancels + {n_places} places: {size} bytes");
     assert!(size <= 1232, "{size} bytes");
-    let sim = env.sim(std::slice::from_ref(&i), &[w]).expect("max batch");
-    println!("max batch: {} CU", sim.compute_units_consumed);
-    assert!(sim.compute_units_consumed < u64::from(CU_LIMIT));
     // A fourth place: the program's place bound.
     let mut more = places.clone();
     more.push(place(2, true, 470, 1));

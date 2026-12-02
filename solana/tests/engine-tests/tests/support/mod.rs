@@ -13,7 +13,9 @@
 pub mod leverage;
 pub mod tour;
 
-use anchor_lang::{AnchorDeserialize, Discriminator, InstructionData, ToAccountMetas};
+use anchor_lang::{
+    AnchorDeserialize, AnchorSerialize, Discriminator, InstructionData, ToAccountMetas,
+};
 use anchor_spl::token::spl_token;
 use eros_engine::generated::EngineEvent;
 use eros_engine::{GlobalArgs, ListingArgs};
@@ -26,7 +28,7 @@ use solana_message::Message;
 use solana_program_pack::Pack;
 use solana_signer::Signer;
 use solana_transaction::Transaction;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
 
 pub type Pk = Address;
@@ -117,6 +119,8 @@ pub struct Env {
     pub mint: Pk,
     /// Highest CU seen per instruction name.
     pub cu: BTreeMap<String, u64>,
+    /// EngineEvent variant discriminants observed in successful workflow transactions.
+    pub events: BTreeSet<u8>,
     /// SD-08 cluster tag this deployment's `Global` is initialised with.
     pub cluster_tag: [u8; 32],
     /// Account-substitution mode (see `substitution.rs`).
@@ -141,7 +145,11 @@ pub struct Attack {
 }
 
 fn so_path() -> PathBuf {
-    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../target/deploy/eros_engine.so")
+    std::env::var_os("EROS_MEMO_SBF")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| {
+            PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../target/deploy/eros_engine.so")
+        })
 }
 
 /// The committed IDL (solana/idl/eros_engine.json; R7 checks it equals `anchor build`'s).
@@ -160,6 +168,19 @@ impl Env {
             )
         });
         let mut svm = LiteSVM::new();
+        if std::env::var_os("EROS_MEMO_SBF").is_some() {
+            // Recomputing every memo hit is instrumentation cost. Release workflows and
+            // their snapshot still enforce the real 1.4M limit without this override.
+            let marker = b"pricing memo is stale";
+            assert!(bytes.windows(marker.len()).any(|w| w == marker));
+            let mut budget =
+                solana_compute_budget::compute_budget::ComputeBudget::new_with_defaults(
+                    LiteSVM::mainnet_feature_set()
+                        .is_active(&agave_feature_set::raise_cpi_nesting_limit_to_8::ID),
+                );
+            budget.compute_unit_limit = 4 * u64::from(CU_LIMIT);
+            svm = svm.with_compute_budget(budget);
+        }
         svm.add_program(id(), &bytes).expect("load eros_engine.so");
         KEY_SEED.with(|c| c.set(0));
         let mut env = Env {
@@ -175,6 +196,7 @@ impl Env {
             mint_auth: kp(),
             mint: Pk::default(),
             cu: BTreeMap::new(),
+            events: BTreeSet::new(),
             cluster_tag: CLUSTER_A,
             attack: None,
         };
@@ -275,6 +297,13 @@ impl Env {
         }
         let tx = Transaction::new(&keys, msg, self.svm.latest_blockhash());
         let out = self.svm.send_transaction(tx);
+        if let Ok(meta) = &out {
+            self.events.extend(engine_events(meta).iter().map(|e| {
+                let mut bytes = Vec::new();
+                e.serialize(&mut bytes).unwrap();
+                bytes[0]
+            }));
+        }
         self.svm.expire_blockhash();
         out
     }
@@ -1153,6 +1182,34 @@ impl Env {
         )
     }
 
+    pub fn read_core(k: &MarketKeys) -> eros_engine::accounts::ReadCore {
+        eros_engine::accounts::ReadCore {
+            market: k.market,
+            traders: k.traders.pubkey(),
+            observations: k.observations.pubkey(),
+            reserve: k.reserve.pubkey(),
+        }
+    }
+
+    pub fn ix_read(&self, k: &MarketKeys, data: impl InstructionData) -> Instruction {
+        ix(
+            eros_engine::accounts::Read {
+                core: Self::read_core(k),
+            },
+            data,
+        )
+    }
+
+    pub fn ix_read_book(&self, k: &MarketKeys, data: impl InstructionData) -> Instruction {
+        ix(
+            eros_engine::accounts::ReadBook {
+                core: Self::read_core(k),
+                book: k.book.pubkey(),
+            },
+            data,
+        )
+    }
+
     pub fn ix_sample_perp(&self, k: &MarketKeys) -> Instruction {
         ix(
             eros_engine::accounts::KeepBook {
@@ -1207,7 +1264,6 @@ impl Env {
         );
         let submit = ix(
             eros_engine::accounts::SubmitObservation {
-                global: global_pda(),
                 core: Self::core(k),
                 instructions: solana_sdk_ids::sysvar::instructions::ID,
                 event_authority: event_authority(),

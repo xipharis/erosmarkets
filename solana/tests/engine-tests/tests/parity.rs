@@ -17,7 +17,7 @@ use solana_program_pack::Pack;
 use solana_signer::Signer;
 use std::collections::BTreeMap;
 use std::path::PathBuf;
-use support::leverage::calibrated_5x;
+use support::leverage::{calibrated_5x, native};
 use support::*;
 
 /// The EVM harness clock (`sample_solidity_engine.py`): T0 and the first block.
@@ -95,7 +95,21 @@ impl Run {
                 }
                 format!("R|{i}|ok|{}", ret(&m.return_data.data))
             }
-            Err(e) => format!("R|{i}|revert|{}", err_name(&e)),
+            Err(e) => {
+                assert!(
+                    !matches!(
+                        e.err,
+                        solana_transaction::TransactionError::InstructionError(
+                            _,
+                            solana_transaction::InstructionError::ProgramFailedToComplete
+                        )
+                    ),
+                    "step {i}: {:?}\n{:?}",
+                    e.err,
+                    e.meta.logs
+                );
+                format!("R|{i}|revert|{}", err_name(&e))
+            }
         };
         self.lines.push(line);
     }
@@ -144,12 +158,91 @@ impl Run {
         let v: CollateralVault = self.env.zc(&vault_pda());
         let w = |x: [u64; 4]| eros_math::U256::from_le_bytes(bytemuck::cast(x));
         self.lines.push(format!(
-            "S|Vault|{}|{}|{}|{}",
+            "S|Vault|{}|{}|{}|{}|{}",
             e.custody.market_atoms.get(),
             e.custody.market_debit_q.get(),
             w(v.recognized_atoms),
-            w(v.total_fee_escrow_q)
+            w(v.total_fee_escrow_q),
+            e.custody.keeper_pool_q.get()
         ));
+        let stage = native(&self.env, &self.k, |e| e.phase_and_stage().unwrap().1 as u8);
+        self.lines.push(format!("S|Stage|{stage}"));
+        let rd = self.env.data(&self.k.reserve.pubkey());
+        let rv: Vec<eros_risk::state::ReserveVaultS> =
+            bytemuck::pod_collect_to_vec(&rd[HEADER_BYTES..]);
+        let rv = &rv[0];
+        self.lines
+            .push(format!("S|Reserve|{}", rv.total_shares.get()));
+        let mut bd = self.env.data(&self.k.book.pubkey());
+        let bp = eros_engine::views::book_parts(&mut bd).unwrap();
+        let book = eros_book::Book::new(bp.hdr, bp.levels, bp.orders);
+        for id in &self.ids {
+            if let Some(o) = book.get_order(*id) {
+                self.lines.push(format!(
+                    "S|Order|{id}|{}|{}|{}|{}|{}|{}|{}|{}|{}",
+                    o.owner,
+                    o.tick,
+                    o.size,
+                    o.flags,
+                    o.reduce_version,
+                    o.market_epoch,
+                    o.account_epoch,
+                    o.expiry_slot,
+                    o.fee_cap()
+                ));
+            }
+        }
+        let funds = |owner: &Pk| {
+            if self.env.data(&vault_account_pda(owner)).is_empty() {
+                (eros_math::U256::ZERO, eros_math::U256::ZERO)
+            } else {
+                let f: VaultAccount = self.env.zc(&vault_account_pda(owner));
+                (w(f.free_atoms), w(f.fee_escrow_q))
+            }
+        };
+        let (free, fees) = funds(&self.env.treasury.pubkey());
+        self.lines.push(format!(
+            "S|Treasury|{}|{free}|{fees}",
+            e.settle.treasury_claim_atoms.get()
+        ));
+        for (who, actor) in &self.actors {
+            let owner = actor.kp.pubkey();
+            let row = rows
+                .iter()
+                .find(|r| r.acct.owner == owner.to_bytes())
+                .copied()
+                .unwrap_or_default();
+            let holder = rv
+                .holders
+                .iter()
+                .find(|h| h.owner == owner.to_bytes())
+                .copied()
+                .unwrap_or_default();
+            let (free, fees) = funds(&owner);
+            self.lines.push(format!(
+                "S|Owner|{who}|{}|{}|{}|{}|{free}|{fees}",
+                row.settle.raw_claim_q.get(),
+                row.settle.trader_atoms.get(),
+                row.settle.claim_atoms.get() + holder.claim_atoms.get(),
+                row.settle.trader_claimed
+            ));
+            self.lines.push(format!(
+                "S|Holder|{who}|{}|{}|{}|{}|{}",
+                holder.shares.get(),
+                holder.noticed_shares.get(),
+                holder.notice_at,
+                holder.prepared_atoms.get(),
+                holder.redeemed
+            ));
+            let kd = self.env.data(&keeper_pda(&self.k.market, &owner));
+            let keeper_q = if kd.is_empty() {
+                eros_math::U256::ZERO
+            } else {
+                let ledger: KeeperLedger = self.env.zc(&keeper_pda(&self.k.market, &owner));
+                w(ledger.keeper_q)
+            };
+            self.lines.push(format!("S|Keeper|{who}|{keeper_q}"));
+        }
     }
 }
 
@@ -168,6 +261,23 @@ fn ret_amount(d: &[u8]) -> String {
     let n = d.len().min(16);
     b[..n].copy_from_slice(&d[..n]);
     u128::from_le_bytes(b).to_string()
+}
+fn ret_batch(d: &[u8]) -> String {
+    d.chunks_exact(4)
+        .map(|x| u32::from_le_bytes(x.try_into().unwrap()).to_string())
+        .collect::<Vec<_>>()
+        .join(",")
+}
+fn place_args(s: &Value) -> eros_engine::PlaceArgs {
+    eros_engine::PlaceArgs {
+        kind: u(s, "kind") as u8,
+        is_buy: u(s, "buy") == 1,
+        reduce_only: u(s, "reduce") == 1,
+        tick: u(s, "tick") as u16,
+        size: u(s, "size"),
+        max_fills: u(s, "max_fills") as u8,
+        expiry_slot: u(s, "expiry"),
+    }
 }
 fn ret_liq(d: &[u8]) -> String {
     let paired = u64::from_le_bytes(d[2..10].try_into().unwrap());
@@ -236,17 +346,28 @@ pub fn run_scenario(sc: &Value) -> Vec<String> {
             }
             "place" => {
                 let (w, _) = r.actor(u(s, "who"));
-                let p = eros_engine::PlaceArgs {
-                    kind: u(s, "kind") as u8,
-                    is_buy: u(s, "buy") == 1,
-                    reduce_only: u(s, "reduce") == 1,
-                    tick: u(s, "tick") as u16,
-                    size: u(s, "size"),
-                    max_fills: u(s, "max_fills") as u8,
-                    expiry_slot: u(s, "expiry"),
-                };
+                let p = place_args(s);
                 let ix = r.env.ix_place(&w.pubkey(), &r.k, p);
                 r.step(i, &[ix], &[&w], ret_id);
+            }
+            "batch" => {
+                let (w, _) = r.actor(u(s, "who"));
+                let cancels = s["cancels"]
+                    .as_array()
+                    .into_iter()
+                    .flatten()
+                    .map(|n| r.id_at(n.as_u64().unwrap()))
+                    .collect();
+                let places = s["places"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .map(place_args)
+                    .collect();
+                let ix = r
+                    .env
+                    .ix_trade(&w.pubkey(), &r.k, ixn::Batch { cancels, places });
+                r.step(i, &[ix], &[&w], ret_batch);
             }
             "cancel" => {
                 let (w, _) = r.actor(u(s, "who"));
@@ -313,7 +434,11 @@ pub fn run_scenario(sc: &Value) -> Vec<String> {
             }
             "stage_profile" => {
                 // Write the profile into the params buffer (SD-22), then stage it: one step.
-                let params = bytemuck::bytes_of(&calibrated_5x()).to_vec();
+                let mut profile = calibrated_5x();
+                if u(s, "h0_secs") != 0 {
+                    profile.h0_secs.set(u(s, "h0_secs").into());
+                }
+                let params = bytemuck::bytes_of(&profile).to_vec();
                 let pp = pda(&[b"params", k.market.as_ref()]);
                 for (n, chunk) in params.chunks(800).enumerate() {
                     let ix = ix(
@@ -371,7 +496,7 @@ pub fn run_scenario(sc: &Value) -> Vec<String> {
                 );
                 r.step(i, &[ix], &[], ret_bool);
             }
-            "request_reduce_only" | "clear_reduce_only" => {
+            "request_reduce_only" | "clear_reduce_only" | "raise_hazards" => {
                 let mut ix = ix(
                     eros_engine::accounts::Monitor {
                         caller: mon.pubkey(),
@@ -384,6 +509,12 @@ pub fn run_scenario(sc: &Value) -> Vec<String> {
                 if op == "clear_reduce_only" {
                     ix.data =
                         anchor_lang::InstructionData::data(&ixn::ClearReduceOnly { reason: le(8) });
+                }
+                if op == "raise_hazards" {
+                    ix.data = anchor_lang::InstructionData::data(&ixn::RaiseHazards {
+                        h0: le(u128::from(u(s, "h0")) * 100_000_000_000),
+                        h1: le(u128::from(u(s, "h1")) * 100_000_000_000),
+                    });
                 }
                 r.step(i, &[ix], &[&mon], ret_unit);
             }
@@ -430,10 +561,12 @@ pub fn run_scenario(sc: &Value) -> Vec<String> {
                 let ix = r.env.ix_keep(k, ixn::FinishPreparation {});
                 r.step(i, &[ix], &[], ret_bool);
             }
-            "claim" => {
+            "claim" | "claim_trader" => {
                 let (w, t) = r.actor(u(s, "who"));
                 let mut ix = r.env.ix_claim(&w.pubkey(), &t, &r.k);
-                ix.data = anchor_lang::InstructionData::data(&ixn::ClaimTrader {});
+                if op == "claim_trader" {
+                    ix.data = anchor_lang::InstructionData::data(&ixn::ClaimTrader {});
+                }
                 r.step(i, &[ix], &[], ret_amount);
             }
             "notice" => {

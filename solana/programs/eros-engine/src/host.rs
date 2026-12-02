@@ -22,7 +22,6 @@ pub struct ProgramHost<'a, 'info> {
     pub sends: Vec<(Addr, U256)>,
     /// Where full event batches go mid-instruction: (event authority, emitting market).
     emitter: Option<(&'a AccountInfo<'info>, Pubkey)>,
-    cpi: Vec<u8>,
     /// A mid-instruction event CPI failed.
     pub emit_failed: bool,
     /// An effect touched an owner or keeper whose account was not supplied.
@@ -35,13 +34,12 @@ impl<'a, 'info> ProgramHost<'a, 'info> {
         Ok(Self {
             now: u64::try_from(c.unix_timestamp).unwrap_or(0),
             slot: c.slot,
-            events: EventBuf::new(),
+            events: EventBuf::default(),
             vault: None,
             users: Vec::new(),
             keepers: Vec::new(),
             sends: Vec::new(),
             emitter: None,
-            cpi: Vec::new(),
             emit_failed: false,
             missing: core::cell::Cell::new(false),
         })
@@ -51,7 +49,7 @@ impl<'a, 'info> ProgramHost<'a, 'info> {
     /// produces); the instruction emits the rest at the end.
     pub fn with_emitter(mut self, event_authority: &'a AccountInfo<'info>, market: Pubkey) -> Self {
         self.emitter = Some((event_authority, market));
-        self.cpi = Vec::with_capacity(crate::views::cpi_capacity());
+        self.events = EventBuf::new();
         self
     }
 
@@ -133,11 +131,7 @@ impl Host for ProgramHost<'_, '_> {
     fn emit(&mut self, e: Event) {
         self.events.push(&e);
         if let Some((auth, market)) = self.emitter {
-            if self
-                .events
-                .flush_complete(auth, market, &mut self.cpi)
-                .is_err()
-            {
+            if self.events.flush_complete(auth, market).is_err() {
                 self.emit_failed = true;
             }
         }

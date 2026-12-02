@@ -2,7 +2,6 @@
 //! controls, claims and reserve redemption, and read-only views.
 
 use super::common::*;
-use super::trade::open_keeper_ledger;
 use crate::generated::EngineError;
 use crate::host::ProgramHost;
 use crate::state::*;
@@ -14,15 +13,6 @@ use eros_math::U256;
 use eros_risk::pricing::Observation;
 use eros_risk::state::ParamsS;
 use eros_risk::RiskError;
-
-fn emit<'info>(
-    core: &MarketCore<'info>,
-    auth: &AccountInfo<'info>,
-    program: &AccountInfo<'info>,
-    host: &ProgramHost,
-) -> Result<()> {
-    emit_events(auth, program, core.market.key(), &host.events)
-}
 
 /// Any caller; the market's state alone gates the operation.
 #[event_cpi]
@@ -51,11 +41,11 @@ fn keep<T>(
     let ev_auth = a.event_authority.to_account_info();
     let mut host = ProgramHost::new()?.with_emitter(&ev_auth, a.core.market.key());
     let out = run(&a.core, None, &mut host, &[], |e, _| f(e))?;
-    emit(
-        &a.core,
+    emit_events(
         &a.event_authority.to_account_info(),
         &a.program.to_account_info(),
-        &host,
+        a.core.market.key(),
+        &mut host.events,
     )?;
     Ok(out)
 }
@@ -64,7 +54,10 @@ pub fn run_activate_pricing(ctx: Context<Keep>) -> Result<()> {
     keep(&ctx, |e| e.activate_pricing())
 }
 pub fn run_touch(ctx: Context<Keep>, trader: u32) -> Result<()> {
-    keep(&ctx, |e| e.touch(trader))
+    keep(&ctx, |e| {
+        e.risk_begin_action()?;
+        e.touch(trader)
+    })
 }
 pub fn run_begin_rollover(ctx: Context<Keep>) -> Result<()> {
     keep(&ctx, |e| e.begin_rollover())
@@ -327,11 +320,11 @@ pub fn run_sample_perp(ctx: Context<KeepBook>) -> Result<()> {
     let sealed = run(&a.core, Some(a.book.as_ref()), &mut host, &[], |e, b| {
         e.sample_perp(b.ok_or(RiskError::BadState)?)
     })?;
-    emit(
-        &a.core,
+    emit_events(
         &a.event_authority.to_account_info(),
         &a.program.to_account_info(),
-        &host,
+        a.core.market.key(),
+        &mut host.events,
     )?;
     set_return_data(&[u8::from(sealed)]);
     Ok(())
@@ -368,13 +361,13 @@ pub fn run_prepare_payout_chunk(ctx: Context<PreparePayout>, max_accounts: u64) 
     let p = run(&a.core, None, &mut host, &[], |e, _| {
         e.prepare_payout_chunk(max_accounts)
     })?;
-    let events = core::mem::take(&mut host.events);
+    let mut events = core::mem::take(&mut host.events);
     drop(host);
     emit_events(
         &a.event_authority.to_account_info(),
         &a.program.to_account_info(),
         a.core.market.key(),
-        &events,
+        &mut events,
     )?;
     progress(&p);
     Ok(())
@@ -417,17 +410,10 @@ impl ObservationArgs {
     }
 }
 
-/// The message the index source signs (SD-08): `sha256(domain || encoding)` with
-/// `domain = sha256("eros:" || "observation" || program_id || cluster_tag || version)`, the
-/// cluster tag read from `Global`. The engine refuses any other digest.
-pub fn observation_digest(cluster_tag: &[u8; 32], o: &Observation) -> [u8; 32] {
-    let domain = crate::host::observation_domain(cluster_tag);
-    eros_risk::pricing::observation_message(&crate::host::sha256, &domain, o)
-}
-
 /// The ed25519 precompile instruction just before this one verified one signature over
-/// `digest`; returns its public key. Every offset must point into that instruction itself.
-pub fn verified_signer(ix_sysvar: &AccountInfo, digest: &[u8; 32]) -> Result<Pubkey> {
+/// its 32-byte message; returns that message and the public key. The engine checks the
+/// message against the observation and its stored domain. Every offset points into this ix.
+pub fn verified_signer(ix_sysvar: &AccountInfo) -> Result<(Pubkey, [u8; 32])> {
     use solana_instructions_sysvar::{load_current_index_checked, load_instruction_at_checked};
     let bad = || error!(EngineError::BadSignatureInstruction);
     let cur = load_current_index_checked(ix_sysvar)?;
@@ -455,17 +441,16 @@ pub fn verified_signer(ix_sysvar: &AccountInfo, digest: &[u8; 32]) -> Result<Pub
     let get = |off: usize, n: usize| d.get(off..off.checked_add(n)?);
     get(sig, 64).ok_or_else(bad)?;
     let key = get(pk, 32).ok_or_else(bad)?;
-    if get(msg, 32).ok_or_else(bad)? != digest {
-        return Err(bad());
-    }
-    Pubkey::try_from(key).map_err(|_| bad())
+    let digest = get(msg, 32)
+        .ok_or_else(bad)?
+        .try_into()
+        .map_err(|_| bad())?;
+    Ok((Pubkey::try_from(key).map_err(|_| bad())?, digest))
 }
 
 #[event_cpi]
 #[derive(Accounts)]
 pub struct SubmitObservation<'info> {
-    #[account(seeds = [GLOBAL_SEED], bump = global.bump)]
-    pub global: Box<Account<'info, Global>>,
     pub core: MarketCore<'info>,
     /// CHECK: the instructions sysvar (address-checked).
     #[account(address = solana_sdk_ids::sysvar::instructions::ID @ EngineError::BadAccount)]
@@ -476,18 +461,17 @@ pub struct SubmitObservation<'info> {
 pub fn run_submit_observation(ctx: Context<SubmitObservation>, obs: ObservationArgs) -> Result<()> {
     let a = &ctx.accounts;
     let o = obs.to_observation();
-    let digest = observation_digest(&a.global.cluster_tag, &o);
-    let signer = verified_signer(&a.instructions.to_account_info(), &digest)?;
+    let (signer, digest) = verified_signer(&a.instructions.to_account_info())?;
     let ev_auth = a.event_authority.to_account_info();
     let mut host = ProgramHost::new()?.with_emitter(&ev_auth, a.core.market.key());
     run(&a.core, None, &mut host, &[], |e, _| {
         e.submit_observation(&o, &signer.to_bytes(), digest)
     })?;
-    emit(
-        &a.core,
+    emit_events(
         &a.event_authority.to_account_info(),
         &a.program.to_account_info(),
-        &host,
+        a.core.market.key(),
+        &mut host.events,
     )
 }
 
@@ -515,11 +499,11 @@ fn resolve<T>(
     let ev_auth = a.event_authority.to_account_info();
     let mut host = ProgramHost::new()?.with_emitter(&ev_auth, a.core.market.key());
     let out = run(&a.core, None, &mut host, &[], |e, _| f(e, &caller))?;
-    emit(
-        &a.core,
+    emit_events(
         &a.event_authority.to_account_info(),
         &a.program.to_account_info(),
-        &host,
+        a.core.market.key(),
+        &mut host.events,
     )?;
     Ok(out)
 }
@@ -561,11 +545,11 @@ fn monitor<T>(
     let ev_auth = a.event_authority.to_account_info();
     let mut host = ProgramHost::new()?.with_emitter(&ev_auth, a.core.market.key());
     let out = run(&a.core, None, &mut host, &[], |e, _| f(e, &caller))?;
-    emit(
-        &a.core,
+    emit_events(
         &a.event_authority.to_account_info(),
         &a.program.to_account_info(),
-        &host,
+        a.core.market.key(),
+        &mut host.events,
     )?;
     Ok(out)
 }
@@ -594,9 +578,8 @@ pub const PARAMS_SPACE: usize = PARAMS_HEADER + PARAMS_BYTES;
 #[repr(C)]
 pub struct ParamsBuffer {
     pub market: Pubkey,
-    pub written: u32,
     pub bump: u8,
-    pub _pad: [u8; 3],
+    pub _pad: [u8; 7],
 }
 
 #[derive(Accounts)]
@@ -678,11 +661,11 @@ pub fn run_stage_risk_params(ctx: Context<StageRiskParams>) -> Result<()> {
     run(&a.core, None, &mut host, &[], |e, _| {
         e.stage_risk_params(&gov, p)
     })?;
-    emit(
-        &a.core,
+    emit_events(
         &a.event_authority.to_account_info(),
         &a.program.to_account_info(),
-        &host,
+        a.core.market.key(),
+        &mut host.events,
     )
 }
 
@@ -718,7 +701,7 @@ pub fn run_claim(ctx: Context<Claim>, trader: bool) -> Result<()> {
             e.custody_claim(&owner.to_bytes())
         }
     })?;
-    let (events, sends) = (
+    let (mut events, sends) = (
         core::mem::take(&mut host.events),
         core::mem::take(&mut host.sends),
     );
@@ -736,7 +719,7 @@ pub fn run_claim(ctx: Context<Claim>, trader: bool) -> Result<()> {
         &a.event_authority.to_account_info(),
         &a.program.to_account_info(),
         a.core.market.key(),
-        &events,
+        &mut events,
     )?;
     set_return_data(&atoms.to_le_bytes());
     Ok(())
@@ -758,11 +741,11 @@ pub fn run_reserve_notice(ctx: Context<ReserveHolder>) -> Result<()> {
     let ev_auth = a.event_authority.to_account_info();
     let mut host = ProgramHost::new()?.with_emitter(&ev_auth, a.core.market.key());
     run(&a.core, None, &mut host, &[], |e, _| e.rv_notice(&owner))?;
-    emit(
-        &a.core,
+    emit_events(
         &a.event_authority.to_account_info(),
         &a.program.to_account_info(),
-        &host,
+        a.core.market.key(),
+        &mut host.events,
     )
 }
 
@@ -785,11 +768,11 @@ pub fn run_redeem_reserve(ctx: Context<RedeemReserve>) -> Result<()> {
     let atoms = run(&a.core, None, &mut host, &[], |e, _| {
         e.redeem_reserve(&owner)
     })?;
-    emit(
-        &a.core,
+    emit_events(
         &a.event_authority.to_account_info(),
         &a.program.to_account_info(),
-        &host,
+        a.core.market.key(),
+        &mut host.events,
     )?;
     set_return_data(&atoms.to_le_bytes());
     Ok(())
@@ -831,7 +814,7 @@ pub fn run_withdraw_keeper(ctx: Context<WithdrawKeeper>) -> Result<()> {
     let a = &ctx.accounts;
     let keeper = a.keeper.key();
     let market = a.core.market.key();
-    let mut ledger = open_keeper_ledger(&a.keeper_ledger, &market, &keeper, 0)?;
+    let mut ledger = a.keeper_ledger.load_mut()?;
     let mut kv =
         super::vault::open_vault_account(&a.keeper_vault, &keeper, ctx.bumps.keeper_vault)?;
     let mut cv = a.collateral_vault.load_mut()?;
@@ -845,42 +828,14 @@ pub fn run_withdraw_keeper(ctx: Context<WithdrawKeeper>) -> Result<()> {
     let atoms = run(&a.core, None, &mut host, &[], |e, _| {
         e.withdraw_keeper(&keeper.to_bytes())
     })?;
-    let events = core::mem::take(&mut host.events);
+    let mut events = core::mem::take(&mut host.events);
     drop(host);
     emit_events(
         &a.event_authority.to_account_info(),
         &a.program.to_account_info(),
         market,
-        &events,
+        &mut events,
     )?;
-    set_return_data(&atoms.to_le_bytes());
-    Ok(())
-}
-
-// ------------------------------------------------------------------------- views
-
-/// Read-only results through `set_return_data` (simulate the transaction to read them).
-pub fn run_view_status(ctx: Context<Keep>) -> Result<()> {
-    let a = &ctx.accounts;
-    check_program(&a.program.to_account_info())?;
-    let ev_auth = a.event_authority.to_account_info();
-    let mut host = ProgramHost::new()?.with_emitter(&ev_auth, a.core.market.key());
-    let out = run(&a.core, None, &mut host, &[], |e, _| {
-        Ok([e.phase() as u8, e.claims_status() as u8])
-    })?;
-    set_return_data(&out);
-    Ok(())
-}
-
-/// `claimAtoms(engine, owner)`.
-pub fn run_view_claim_atoms(ctx: Context<Keep>, owner: Pubkey) -> Result<()> {
-    let a = &ctx.accounts;
-    check_program(&a.program.to_account_info())?;
-    let ev_auth = a.event_authority.to_account_info();
-    let mut host = ProgramHost::new()?.with_emitter(&ev_auth, a.core.market.key());
-    let atoms = run(&a.core, None, &mut host, &[], |e, _| {
-        e.claim_atoms(&owner.to_bytes())
-    })?;
     set_return_data(&atoms.to_le_bytes());
     Ok(())
 }

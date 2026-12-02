@@ -15,9 +15,9 @@ use solana_keypair::Keypair;
 use solana_signer::Signer;
 use support::*;
 
-fn earmarked(env: &Env, k: &MarketKeys) -> (u64, u64) {
+fn earmarked(env: &Env, k: &MarketKeys) -> u64 {
     let l: BackstopLedger = env.zc(&pda(&[BACKSTOP_SEED, k.market.as_ref()]));
-    (l.earmarked_atoms, l.spent_atoms)
+    l.earmarked_atoms
 }
 
 #[test]
@@ -39,8 +39,8 @@ fn backstop_fund_earmarks_atoms_per_market_outside_custody() {
     env.ok("backstop_fund", &[i], &[&alloc]);
     let i = env.ix_backstop_fund(&alloc.pubkey(), &from, &k2, 50 * USDC);
     env.ok("backstop_fund", &[i], &[&alloc]);
-    assert_eq!(earmarked(&env, &k1), (500 * USDC, 0));
-    assert_eq!(earmarked(&env, &k2), (50 * USDC, 0));
+    assert_eq!(earmarked(&env, &k1), 500 * USDC);
+    assert_eq!(earmarked(&env, &k2), 50 * USDC);
     assert_eq!(env.token_balance(&from), 450 * USDC);
     let bt = pda(&[BACKSTOP_SEED, VAULT_TOKEN_SEED]);
     assert_eq!(
@@ -73,11 +73,7 @@ fn backstop_fund_earmarks_atoms_per_market_outside_custody() {
         .is_err());
     let i = env.ix_backstop_fund(&alloc.pubkey(), &from, &k1, 0);
     env.fails("backstop_fund (0)", &[i], &[&alloc], "BadArgument");
-    assert_eq!(
-        earmarked(&env, &k1),
-        (500 * USDC, 0),
-        "nothing else changed"
-    );
+    assert_eq!(earmarked(&env, &k1), 500 * USDC, "nothing else changed");
 }
 
 /// (epoch id, work, cursor, sweep count) of a market.

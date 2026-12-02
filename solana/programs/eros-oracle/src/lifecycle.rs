@@ -107,6 +107,15 @@ impl<'info> EngineMarket<'info> {
         }
     }
 
+    fn read_core(&self) -> eros_engine::cpi::accounts::ReadCore<'info> {
+        eros_engine::cpi::accounts::ReadCore {
+            market: self.market.to_account_info(),
+            traders: self.traders.to_account_info(),
+            observations: self.observations.to_account_info(),
+            reserve: self.reserve.to_account_info(),
+        }
+    }
+
     /// `IResolutionEngine.halt()` then `getHaltSnapshot()`: (halted, economicHaltAt, oiHaltLots).
     fn halt(&self, signer: &AccountInfo<'info>, bump: u8) -> Result<(bool, u64, u64)> {
         eros_engine::cpi::halt(CpiContext::new_with_signer(
@@ -122,10 +131,8 @@ impl<'info> EngineMarket<'info> {
         ))?;
         eros_engine::cpi::view_halt_snapshot(CpiContext::new(
             self.program.key(),
-            eros_engine::cpi::accounts::Keep {
-                core: self.core(),
-                event_authority: self.event_authority.to_account_info(),
-                program: self.program.to_account_info(),
+            eros_engine::cpi::accounts::Read {
+                core: self.read_core(),
             },
         ))?;
         let (from, data) = get_return_data().ok_or(OracleError::EngineCallFailed)?;
@@ -150,10 +157,8 @@ impl<'info> EngineMarket<'info> {
     fn monitor_restricted(&self) -> Result<bool> {
         eros_engine::cpi::view_market_risk(CpiContext::new(
             self.program.key(),
-            eros_engine::cpi::accounts::Keep {
-                core: self.core(),
-                event_authority: self.event_authority.to_account_info(),
-                program: self.program.to_account_info(),
+            eros_engine::cpi::accounts::Read {
+                core: self.read_core(),
             },
         ))?;
         let (from, data) = get_return_data().ok_or(OracleError::EngineCallFailed)?;

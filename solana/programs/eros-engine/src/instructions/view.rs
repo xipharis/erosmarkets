@@ -3,25 +3,83 @@
 //! read it); nothing is written and no event is emitted. Plain stored fields are account reads
 //! decoded by the generated clients (CP09) and need no instruction.
 
-use super::common::*;
 use crate::generated as g;
 use crate::host::ProgramHost;
-use crate::instructions::keeper::{Keep, KeepBook};
+use crate::state::*;
+use crate::views::{book_parts, finish, obs_of, reserve_of, rows_of};
 use anchor_lang::prelude::*;
 use eros_math::types::Side;
 use eros_math::U256;
 use eros_risk::state::{BASIS, INDEX, PERP};
 use eros_risk::{Engine, RiskError};
 
-/// Run a read-only engine call over a `Keep` market.
-pub fn read<T>(
-    ctx: &Context<Keep>,
+/// The same identity and ownership checks as MarketCore, without writable privileges.
+#[derive(Accounts)]
+pub struct ReadCore<'info> {
+    #[account(
+        seeds = [MARKET_SEED, market.load()?.market_id.as_ref()],
+        bump = market.load()?.bump,
+        constraint = market.load()?.status == STATUS_LIVE @ g::EngineError::DeploymentFailed,
+    )]
+    pub market: AccountLoader<'info, MarketAccount>,
+    #[account(address = market.load()?.traders @ g::EngineError::BadAccount)]
+    pub traders: AccountLoader<'info, TraderTable>,
+    #[account(address = market.load()?.observations @ g::EngineError::BadAccount)]
+    pub observations: AccountLoader<'info, ObservationStore>,
+    #[account(address = market.load()?.reserve @ g::EngineError::BadAccount)]
+    pub reserve: AccountLoader<'info, ReserveVault>,
+}
+
+#[derive(Accounts)]
+pub struct Read<'info> {
+    pub core: ReadCore<'info>,
+}
+
+#[derive(Accounts)]
+pub struct ReadBook<'info> {
+    pub core: ReadCore<'info>,
+    #[account(address = core.market.load()?.book @ g::EngineError::BadAccount)]
+    pub book: AccountLoader<'info, BookAccount>,
+}
+
+/// The engine shares its storage layout with mutations, but only an immutable engine reference
+/// reaches a view. Solana receives read-only accounts and rejects any changed account bytes.
+fn read_core<T>(
+    core: &ReadCore,
     f: impl FnOnce(&Engine<'_, ProgramHost<'_, '_>>) -> core::result::Result<T, RiskError>,
 ) -> Result<T> {
-    let a = &ctx.accounts;
-    let ev_auth = a.event_authority.to_account_info();
-    let mut host = ProgramHost::new()?.with_emitter(&ev_auth, a.core.market.key());
-    run(&a.core, None, &mut host, &[], |e, _| f(e))
+    let mut md = core.market.as_ref().try_borrow_mut_data()?;
+    let mut td = core.traders.as_ref().try_borrow_mut_data()?;
+    let mut od = core.observations.as_ref().try_borrow_mut_data()?;
+    let mut rd = core.reserve.as_ref().try_borrow_mut_data()?;
+    let m = bytemuck::try_from_bytes_mut(&mut md[ENGINE_OFFSET..])
+        .map_err(|_| g::EngineError::BadAccount)?;
+    let mut host = ProgramHost::new()?;
+    let out = f(&Engine::new_view(
+        m,
+        rows_of(&mut td)?,
+        reserve_of(&mut rd)?,
+        obs_of(&mut od)?,
+        &mut host,
+    ));
+    finish(&host, out)
+}
+
+fn read<T>(
+    ctx: &Context<Read>,
+    f: impl FnOnce(&Engine<'_, ProgramHost<'_, '_>>) -> core::result::Result<T, RiskError>,
+) -> Result<T> {
+    read_core(&ctx.accounts.core, f)
+}
+
+/// (`phase`, `claimsStatus`).
+pub fn status(ctx: Context<Read>) -> Result<[u8; 2]> {
+    read(&ctx, |e| Ok([e.phase() as u8, e.claims_status() as u8]))
+}
+
+/// `claimAtoms(engine, owner)`.
+pub fn claim_atoms(ctx: Context<Read>, owner: Pubkey) -> Result<[u8; 32]> {
+    read(&ctx, |e| e.claim_atoms(&owner.to_bytes())).map(|v| v.to_le_bytes())
 }
 
 /// `IMarketConfig.ProfileVersion`.
@@ -104,15 +162,15 @@ pub struct WarmupIndex {
     pub point_wad: [u8; 32],
 }
 
-pub fn account_risk(ctx: Context<Keep>, trader: u32) -> Result<g::AccountRiskView> {
+pub fn account_risk(ctx: Context<Read>, trader: u32) -> Result<g::AccountRiskView> {
     read(&ctx, |e| e.account_risk_view(trader)).map(|v| (&v).into())
 }
 
-pub fn accounting_ready(ctx: Context<Keep>) -> Result<bool> {
+pub fn accounting_ready(ctx: Context<Read>) -> Result<bool> {
     read(&ctx, |e| Ok(e.accounting_ready()))
 }
 
-pub fn active_profile(ctx: Context<Keep>) -> Result<ProfileVersion> {
+pub fn active_profile(ctx: Context<Read>) -> Result<ProfileVersion> {
     read(&ctx, |e| {
         let c = &e.m.cfg;
         Ok(ProfileVersion {
@@ -123,12 +181,12 @@ pub fn active_profile(ctx: Context<Keep>) -> Result<ProfileVersion> {
     })
 }
 
-pub fn all_trader_claims_paid(ctx: Context<Keep>) -> Result<bool> {
+pub fn all_trader_claims_paid(ctx: Context<Read>) -> Result<bool> {
     read(&ctx, |e| Ok(e.all_trader_claims_paid()))
 }
 
 /// `indexTwap300` / `perpTwap60` / `basisTwap900`: the series' configured window ending at `end`.
-fn series_twap(ctx: Context<Keep>, series: usize, end: u64) -> Result<g::Twap> {
+fn series_twap(ctx: Context<Read>, series: usize, end: u64) -> Result<g::Twap> {
     read(&ctx, |e| {
         let p = e.profile();
         let window = match series {
@@ -141,31 +199,29 @@ fn series_twap(ctx: Context<Keep>, series: usize, end: u64) -> Result<g::Twap> {
     .map(|t| (&t).into())
 }
 
-pub fn index_twap(ctx: Context<Keep>, end: u64) -> Result<g::Twap> {
+pub fn index_twap(ctx: Context<Read>, end: u64) -> Result<g::Twap> {
     series_twap(ctx, INDEX, end)
 }
 
-pub fn perp_twap(ctx: Context<Keep>, end: u64) -> Result<g::Twap> {
+pub fn perp_twap(ctx: Context<Read>, end: u64) -> Result<g::Twap> {
     series_twap(ctx, PERP, end)
 }
 
-pub fn basis_twap(ctx: Context<Keep>, end: u64) -> Result<g::Twap> {
+pub fn basis_twap(ctx: Context<Read>, end: u64) -> Result<g::Twap> {
     series_twap(ctx, BASIS, end)
 }
 
 /// `bookDepth()` at the current pricing context.
-pub fn book_depth(ctx: Context<KeepBook>) -> Result<g::DepthQuote> {
+pub fn book_depth(ctx: Context<ReadBook>) -> Result<g::DepthQuote> {
     let a = &ctx.accounts;
-    let ev_auth = a.event_authority.to_account_info();
-    let mut host = ProgramHost::new()?.with_emitter(&ev_auth, a.core.market.key());
-    run(&a.core, Some(a.book.as_ref()), &mut host, &[], |e, b| {
-        e.book_depth(b.ok_or(RiskError::BadState)?)
-    })
-    .map(|q| (&q).into())
+    let mut bd = a.book.as_ref().try_borrow_mut_data()?;
+    let p = book_parts(&mut bd)?;
+    let book = eros_book::Book::new(p.hdr, p.levels, p.orders);
+    read_core(&a.core, |e| e.book_depth(&book)).map(|q| (&q).into())
 }
 
 /// `claimableAtoms(owner)`: 0 until claims are enabled.
-pub fn claimable_atoms(ctx: Context<Keep>, owner: Pubkey) -> Result<[u8; 32]> {
+pub fn claimable_atoms(ctx: Context<Read>, owner: Pubkey) -> Result<[u8; 32]> {
     read(&ctx, |e| {
         if !e.settlement_status()?.claims_enabled {
             return Ok(U256::ZERO);
@@ -175,15 +231,15 @@ pub fn claimable_atoms(ctx: Context<Keep>, owner: Pubkey) -> Result<[u8; 32]> {
     .map(|a| a.to_le_bytes())
 }
 
-pub fn claims_status(ctx: Context<Keep>) -> Result<u8> {
+pub fn claims_status(ctx: Context<Read>) -> Result<u8> {
     read(&ctx, |e| Ok(e.claims_status() as u8))
 }
 
-pub fn conversion_eligibility(ctx: Context<Keep>) -> Result<u8> {
+pub fn conversion_eligibility(ctx: Context<Read>) -> Result<u8> {
     read(&ctx, |e| Ok(e.conversion_eligibility()))
 }
 
-pub fn coverage_slacks(ctx: Context<Keep>) -> Result<Pair> {
+pub fn coverage_slacks(ctx: Context<Read>) -> Result<Pair> {
     read(&ctx, |e| e.coverage_slacks()).map(|(a, b)| Pair {
         first: a.to_le_bytes(),
         second: b.to_le_bytes(),
@@ -191,11 +247,11 @@ pub fn coverage_slacks(ctx: Context<Keep>) -> Result<Pair> {
 }
 
 /// `currentStage()`: derived from time (no keeper needed).
-pub fn current_stage(ctx: Context<Keep>) -> Result<u8> {
+pub fn current_stage(ctx: Context<Read>) -> Result<u8> {
     read(&ctx, |e| Ok(e.pricing_context()?.stage as u8))
 }
 
-pub fn floor_progress(ctx: Context<Keep>) -> Result<FloorProgress> {
+pub fn floor_progress(ctx: Context<Read>) -> Result<FloorProgress> {
     read(&ctx, |e| {
         let r = &e.m.risk;
         Ok(FloorProgress {
@@ -208,7 +264,7 @@ pub fn floor_progress(ctx: Context<Keep>) -> Result<FloorProgress> {
     })
 }
 
-pub fn freshness(ctx: Context<Keep>) -> Result<Freshness> {
+pub fn freshness(ctx: Context<Read>) -> Result<Freshness> {
     read(&ctx, |e| {
         let (fresh_through, epoch_fresh_stop, movement_restricted) = e.freshness();
         Ok(Freshness {
@@ -219,7 +275,7 @@ pub fn freshness(ctx: Context<Keep>) -> Result<Freshness> {
     })
 }
 
-pub fn halt_snapshot(ctx: Context<Keep>) -> Result<HaltView> {
+pub fn halt_snapshot(ctx: Context<Read>) -> Result<HaltView> {
     read(&ctx, |e| {
         let r = &e.m.res;
         Ok(HaltView {
@@ -238,15 +294,15 @@ pub fn halt_snapshot(ctx: Context<Keep>) -> Result<HaltView> {
     })
 }
 
-pub fn settlement_status(ctx: Context<Keep>) -> Result<g::SettlementView> {
+pub fn settlement_status(ctx: Context<Read>) -> Result<g::SettlementView> {
     read(&ctx, |e| e.settlement_status()).map(|v| (&v).into())
 }
 
-pub fn grace_state(ctx: Context<Keep>, trader: u32) -> Result<g::GraceState> {
+pub fn grace_state(ctx: Context<Read>, trader: u32) -> Result<g::GraceState> {
     read(&ctx, |e| Ok(e.grace_of(trader))).map(|v| (&v).into())
 }
 
-pub fn invalid_window(ctx: Context<Keep>) -> Result<InvalidWindow> {
+pub fn invalid_window(ctx: Context<Read>) -> Result<InvalidWindow> {
     read(&ctx, |e| {
         let p = &e.m.price;
         Ok(InvalidWindow {
@@ -258,31 +314,31 @@ pub fn invalid_window(ctx: Context<Keep>) -> Result<InvalidWindow> {
     })
 }
 
-pub fn leverage_caps(ctx: Context<Keep>) -> Result<Pair> {
+pub fn leverage_caps(ctx: Context<Read>) -> Result<Pair> {
     read(&ctx, |e| e.leverage_caps()).map(|(l, s)| Pair {
         first: l.to_le_bytes(),
         second: s.to_le_bytes(),
     })
 }
 
-pub fn liquidation_slot_budget(ctx: Context<Keep>) -> Result<SlotBudget> {
+pub fn liquidation_slot_budget(ctx: Context<Read>) -> Result<SlotBudget> {
     read(&ctx, |e| {
         let (cap, remaining) = e.liquidation_slot_budget();
         Ok(SlotBudget { cap, remaining })
     })
 }
 
-pub fn market_risk(ctx: Context<Keep>) -> Result<g::MarketRiskView> {
+pub fn market_risk(ctx: Context<Read>) -> Result<g::MarketRiskView> {
     read(&ctx, |e| e.market_risk_view()).map(|v| (&v).into())
 }
 
-pub fn preview_account(ctx: Context<Keep>, trader: u32) -> Result<g::AccountPreview> {
+pub fn preview_account(ctx: Context<Read>, trader: u32) -> Result<g::AccountPreview> {
     read(&ctx, |e| e.preview_account(trader)).map(|v| (&v).into())
 }
 
 /// `previewOrder(trader, side, limitTick, lots, reduceOnly)`; side 0 = buy, 1 = sell.
 pub fn preview_order(
-    ctx: Context<Keep>,
+    ctx: Context<Read>,
     trader: u32,
     side: u8,
     limit_tick: u16,
@@ -300,7 +356,7 @@ pub fn preview_order(
     .map(|v| (&v).into())
 }
 
-pub fn preview_release(ctx: Context<Keep>, trader: u32, atoms: u64) -> Result<ReleasePreview> {
+pub fn preview_release(ctx: Context<Read>, trader: u32, atoms: u64) -> Result<ReleasePreview> {
     read(&ctx, |e| e.preview_release(trader, U256::from(atoms))).map(|(ok, r)| ReleasePreview {
         ok,
         reason: r as u8,
@@ -308,15 +364,15 @@ pub fn preview_release(ctx: Context<Keep>, trader: u32, atoms: u64) -> Result<Re
 }
 
 /// `PayoutLedger.priceReady`: the settlement price is fixed.
-pub fn price_ready(ctx: Context<Keep>) -> Result<bool> {
+pub fn price_ready(ctx: Context<Read>) -> Result<bool> {
     read(&ctx, |e| Ok(e.m.settle.price_ready != 0))
 }
 
-pub fn risk_context(ctx: Context<Keep>) -> Result<g::RiskContext> {
+pub fn risk_context(ctx: Context<Read>) -> Result<g::RiskContext> {
     read(&ctx, |e| e.pricing_context()).map(|c| (&c).into())
 }
 
-pub fn warmup_index(ctx: Context<Keep>) -> Result<WarmupIndex> {
+pub fn warmup_index(ctx: Context<Read>) -> Result<WarmupIndex> {
     read(&ctx, |e| {
         let c = e.pricing_context()?;
         let p = e.warmup_index_point(&c)?;
@@ -328,6 +384,6 @@ pub fn warmup_index(ctx: Context<Keep>) -> Result<WarmupIndex> {
 }
 
 /// `ReserveVault.maxRedeem(owner)`.
-pub fn max_redeem(ctx: Context<Keep>, owner: Pubkey) -> Result<[u8; 32]> {
+pub fn max_redeem(ctx: Context<Read>, owner: Pubkey) -> Result<[u8; 32]> {
     read(&ctx, |e| Ok(e.rv_max_redeem(&owner.to_bytes()))).map(|v| v.to_le_bytes())
 }

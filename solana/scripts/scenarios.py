@@ -111,6 +111,8 @@ def halt_payout_chunks_claim_once() -> S:
           "and payout prepared one account per chunk; YES; each trader claims once, a second claim "
           "has no effect.")
     seeded_1x(s, 3)
+    s.reverts(s.op("claim", who=1), "Unauthorized")
+    s.reverts(s.op("claim_trader", who=1), "BadState")
     s.place(2, 2, False, 540, 1000)
     s.place(1, 1, True, 540, 1000)
     s.place(3, 2, True, 480, 500)  # a resting bid that never fills
@@ -125,12 +127,16 @@ def halt_payout_chunks_claim_once() -> S:
     s.ret(s.op("finish_prep"), "1")
     # YES pays 1,000 atoms a lot. Trader 1 paid 540,000 atoms for 1,000 lots; trader 2 received them.
     s.ret(s.op("claim", who=1), str(1_000 * USDC - 540_000 + 1_000_000))
-    s.ret(s.op("claim", who=2), str(1_000 * USDC + 540_000 - 1_000_000))
+    s.ret(s.op("claim_trader", who=2), str(1_000 * USDC + 540_000 - 1_000_000))
     s.ret(s.op("claim", who=3), str(1_000 * USDC))
     # Once only: nothing is left to claim, and the vault refuses an empty claim (EVM
     # `CollateralVault.claim`: `atoms == 0` reverts `BadUnits`), so a retry has no effect.
     for w in (1, 2, 3):
-        s.reverts(s.op("claim", who=w), "BadUnits")
+        s.reverts(s.op("claim_trader" if w == 2 else "claim", who=w), "BadUnits")
+    s.op("notice", who=LP)
+    s.warp(s.t + 7 * 86_400)
+    s.ret(s.op("redeem", who=LP), str(100_000 * USDC))
+    s.ret(s.op("claim", who=LP), str(100_000 * USDC))
     s.acct(1, 1000, (1_000 * USDC - 540_000) * Q)
     s.acct(2, -1000, (1_000 * USDC + 540_000) * Q)
     return s
@@ -234,6 +240,8 @@ def index_rise_close_profit() -> S:
     seeded_1x(s, 3)
     s.place(2, 2, False, 510, 1000)
     s.place(1, 1, True, 510, 1000)
+    s.op("request_reduce_only")
+    s.op("clear_reduce_only")
     s.feed_window(80, 300, 560)
     s.place(3, 2, True, 560, 1000)
     s.place(1, 1, False, 560, 1000, reduce=1)
@@ -415,6 +423,54 @@ def fee_escrow_and_keeper_fees() -> S:
     return s
 
 
+def raised_work_bounds() -> S:
+    s = S("raised_work_bounds",
+          "The approved CP06 bounds: an eight-maker sweep; a five-cancel/three-place batch using 3+3+2 "
+          "halvings and six fills; then a conservative profile and hazard increase at rollover make opposite leveraged "
+          "accounts deficient, allowing a 400,000-lot pair followed by three book examinations.",
+          horizon=10 * 86_400)
+    traders = {1: 1_000, 2: 100, 3: 1_000_000, **{w: 1_000 for w in range(4, 14)}}
+    t = leverage_on(s, 500, 100_000, traders)
+    for w in range(4, 12):
+        s.place(w, 2, False, 497 + w, 100, rests=True)
+    s.ret(s.place(12, 1, True, 508, 800, max_fills=8), "0")
+    s.acct(12, 800, (1_000 * USDC - 403_600) * Q)
+    for w in range(4, 10):
+        s.place(w, 2, False, 501 + (w - 4) // 2, 200_000, rests=True)
+    sealed(s, t + 10, 500)
+    sealed(s, t + 20, 500)
+    cancels = []
+    for tick in range(400, 405):
+        cancels.append(s.rested)
+        s.place(13, 2, True, tick, 1, rests=True)
+    places = [dict(kind=1, buy=1, reduce=0, tick=tick, size=lots << halves,
+                   max_fills=2, expiry=0)
+              for tick, lots, halves in [(501, 4_100_000, 3), (502, 3_000_000, 3), (503, 3_000_000, 2)]]
+    s.ret(s.op("batch", who=13, cancels=cancels, places=places), "0,0,0")
+    s.acct(13, 1_200_000, (1_000 * USDC - 602_400_000) * Q)
+    t = _leveraged_long(s, t + 20, 1, 3)
+    s.op("cancel", who=3, order=s.rested - 1)
+    # A small opposite partner, opened at the same mark. The hazard increase makes the
+    # maintenance requirement exceed both positive equities without moving the price.
+    s.place(3, 2, True, 500, 400_000, rests=True)
+    s.place(2, 1, False, 500, 400_000)
+    s.op("stage_profile", h0_secs=86_400)
+    s.op("raise_hazards", h0=10_000_000, h1=10_000_000)
+    for at in range(FIRST_END + 3530, FIRST_END + 3600, 10):
+        sealed(s, at, 500)
+    cancel_quotes(s)
+    sealed(s, FIRST_END + 3600, 500)
+    roll(s, FIRST_END + 3600)
+    s.op("clear_reduce_only")
+    quote(s, 500, 500)
+    for at in range(FIRST_END + 3610, FIRST_END + 3680, 10):
+        sealed(s, at, 500)
+    for w in (3, 4):
+        s.place(w, 2, True, 490, 1_000)
+    s.ret(s.op("liquidate", trader=1, max_lots=2**62, max_exam=3, partner=2), "2,400000,2500")
+    return s
+
+
 def known_divergence_taker_bounds() -> S:
     s = S("known_divergence_taker_bounds",
           "Audit fix 5, on a fully backed market. (1) A taker sweeps 5 makers: identical since "
@@ -486,6 +542,7 @@ SCENARIOS = [
     invalid_outcome_settlement,
     fast_startup,
     fee_escrow_and_keeper_fees,
+    raised_work_bounds,
     known_divergence_taker_bounds,
     known_divergence_liquidation_examinations,
 ]

@@ -137,6 +137,14 @@
    "op": "sample"
   },
   {
+   "op": "claim",
+   "who": 1
+  },
+  {
+   "op": "claim_trader",
+   "who": 1
+  },
+  {
    "op": "place",
    "who": 2,
    "kind": 2,
@@ -233,7 +241,7 @@
    "who": 1
   },
   {
-   "op": "claim",
+   "op": "claim_trader",
    "who": 2
   },
   {
@@ -245,46 +253,79 @@
    "who": 1
   },
   {
-   "op": "claim",
+   "op": "claim_trader",
    "who": 2
   },
   {
    "op": "claim",
    "who": 3
+  },
+  {
+   "op": "notice",
+   "who": 100
+  },
+  {
+   "op": "warp",
+   "t": 604920,
+   "slot": 10
+  },
+  {
+   "op": "redeem",
+   "who": 100
+  },
+  {
+   "op": "claim",
+   "who": 100
   }
  ],
  "expect": [
   {
-   "step": 38,
-   "ret": "1"
+   "step": 30,
+   "revert": "Unauthorized"
   },
   {
-   "step": 47,
-   "ret": "1"
+   "step": 31,
+   "revert": "BadState"
   },
   {
-   "step": 48,
-   "ret": "1000460000"
+   "step": 40,
+   "ret": "1"
   },
   {
    "step": 49,
-   "ret": "999540000"
+   "ret": "1"
   },
   {
    "step": 50,
-   "ret": "1000000000"
+   "ret": "1000460000"
   },
   {
    "step": 51,
-   "revert": "BadUnits"
+   "ret": "999540000"
   },
   {
    "step": 52,
-   "revert": "BadUnits"
+   "ret": "1000000000"
   },
   {
    "step": 53,
    "revert": "BadUnits"
+  },
+  {
+   "step": 54,
+   "revert": "BadUnits"
+  },
+  {
+   "step": 55,
+   "revert": "BadUnits"
+  },
+  {
+   "step": 58,
+   "ret": "100000000000"
+  },
+  {
+   "step": 59,
+   "ret": "100000000000"
   },
   {
    "acct": 1,

@@ -31,7 +31,7 @@ CONTRACTS = {
     "RegistryBookRiskEngine": ("eros-engine", "`Market`", "`TraderTable` row via `TraderIndex(market, owner)`"),
     "CollateralVault": ("eros-engine", "`CollateralVault`", "`VaultAccount(owner)`"),
     "ReserveVault": ("eros-engine", "`ReserveVault` (totals)", "`ReserveVault` holder row (SD-23)"),
-    "BackstopPool": ("eros-engine", "`Global` / `BackstopPool`", "`Market` (per-market earmark)"),
+    "BackstopPool": ("eros-engine", "`Global` / `BackstopPool`", "`BackstopLedger(market)` (per-market earmark)"),
     "MarketFactory": ("eros-engine", "`Global`", "`Market` PDA `[\"market\", id]`"),
     "EngineCodeStore": ("eros-engine", "n/a", "n/a"),
     "MarginLens": ("SDK", "n/a", "n/a"),
@@ -320,6 +320,7 @@ COMPUTED_VIEWS.update({
 
 # Account-keyed reads with arguments (everything else with arguments must be listed here).
 KEYED_READS: dict[tuple[str, str], str] = {
+    ("BackstopPool", "spentAtoms"): "constant zero (the engine never calls backstop draw; no stored counter)",
     ("BookRiskEngine", "account"): "`TraderTable` row via `TraderIndex(market, owner)`",
     ("BookRiskEngine", "frozen"): "`TraderTable` row (frozen value)",
     ("BookRiskEngine", "keeperQ"): "`TraderTable` row / `VaultAccount(keeper)`",

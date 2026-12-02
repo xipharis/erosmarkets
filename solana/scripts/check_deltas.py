@@ -6,8 +6,9 @@
 - Every SD-xx cited in docs_port/MAPPING.md, CAPACITY.md or the checkpoint files exists.
 - Reports which named tests exist under solana/ yet (Rust `fn name(`, Python `def name(`, TS
   `test("name"` / `it("name"`).
+- Missing tests fail once their owning checkpoint is done; future checkpoints remain pending.
 
-    python3 solana/scripts/check_deltas.py            # report mode: exit 1 only on format/reference errors
+    python3 solana/scripts/check_deltas.py            # enforce completed checkpoints
     python3 solana/scripts/check_deltas.py --strict   # CP15: also exit 1 if any named test is missing
 """
 from __future__ import annotations
@@ -18,12 +19,13 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 DELTAS = ROOT / "docs_port" / "SPEC_DELTAS.md"
+STATUS = ROOT / "docs_port" / "STATUS.md"
 CITING = [ROOT / "docs_port" / "MAPPING.md", ROOT / "docs_port" / "CAPACITY.md", *sorted((ROOT / "docs_port").glob("CP*.md"))]
 SEARCH_ROOT = ROOT / "solana"
 SOURCE_SUFFIXES = {".rs", ".py", ".ts", ".mjs", ".js"}
 
 HEADING = re.compile(r"^### (SD-\d{2}[a-z]?) · (.+)$")
-TEST_REF = re.compile(r"`([a-z][a-z0-9_]+)` \((CP\d{2})\)")
+TEST_REF = re.compile(r"`([a-z][a-z0-9_]+)` \((CP\d{2})(?:[,:][^)]*)?\)")
 CITE = re.compile(r"\bSD-\d{2}[a-z]?\b")
 
 
@@ -71,11 +73,14 @@ def main(argv: list[str]) -> int:
 
     have = existing_test_names()
     missing = [(sd, t, cp) for sd, d in deltas.items() for t, cp in d["tests"] if t not in have]
+    done = set(re.findall(r"^\| (CP\d{2}) \|[^\n]*?\| done \|", STATUS.read_text(), re.MULTILINE))
+    errors.extend(f"{sd}: missing {t} (owner {cp} is done)" for sd, t, cp in missing if cp in done)
     total = sum(len(d["tests"]) for d in deltas.values())
     print(f"check_deltas: {len(deltas)} deltas, {total} named tests, {total - len(missing)} exist, {len(missing)} pending")
     for sd, t, cp in missing:
         print(f"  pending  {sd}  {t}  (owner {cp})")
-    approvals = [sd for sd, d in deltas.items() if d["status"] == "needs-approval"]
+    approvals = [sd for sd, d in deltas.items() if d["status"] == "needs-approval"
+                 or re.search(r"Approval:\s*needed\b", (d["approval"] or "").replace("*", ""), re.I)]
     if approvals:
         print(f"  awaiting owner approval: {', '.join(approvals)}")
     for e in errors:

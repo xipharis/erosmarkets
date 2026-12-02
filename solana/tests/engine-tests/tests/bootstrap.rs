@@ -363,3 +363,96 @@ fn keys(k: &MarketKeys) -> Vec<Keypair> {
 fn refs(v: &[Keypair]) -> Vec<&Keypair> {
     v.iter().collect()
 }
+
+#[test]
+fn a_created_market_can_be_closed_and_recreated_but_a_live_market_cannot() {
+    let mut env = Env::new();
+    env.init_global();
+    let k = Env::new_market_keys(19);
+    let reg = env.registry.insecure_clone();
+    let gov = env.governance.insecure_clone();
+    let creator = env.payer.pubkey();
+    let listing = env.listing(k.id);
+    let hash = listing_hash(&listing);
+    let create = env.ix_create_market(&reg.pubkey(), &k.market, listing, hash, 64);
+    env.ok("create_market", std::slice::from_ref(&create), &[&reg]);
+    // Client-created accounts are still uninitialized and can be reused after the reset.
+    let signers = keys(&k);
+    let accounts = env.ix_create_market_accounts(&k, 64);
+    env.ok("create large accounts", &accounts, &refs(&signers));
+    let close = |authority, rent_receiver| {
+        ix(
+            eros_engine::accounts::CloseCreatedMarket {
+                authority,
+                global: global_pda(),
+                market: k.market,
+                rent_receiver,
+            },
+            eros_engine::instruction::CloseCreatedMarket {},
+        )
+    };
+    let (stranger, _) = env.wallet(1);
+    env.fails(
+        "close_created_market",
+        &[close(stranger.pubkey(), creator)],
+        &[&stranger],
+        "Unauthorized",
+    );
+    env.fails(
+        "close_created_market",
+        &[close(reg.pubkey(), reg.pubkey())],
+        &[&reg],
+        "Unauthorized",
+    );
+    let mut unsigned = close(reg.pubkey(), creator);
+    unsigned.accounts[0].is_signer = false;
+    env.fails("close_created_market", &[unsigned], &[], "AccountNotSigner");
+
+    // Governance recovers an abandoned CREATED market; its rent goes to the original payer.
+    // Use a separate fee payer so the rent assertion does not include transaction fees.
+    let held = env.svm.get_account(&k.market).unwrap().lamports;
+    let before = env.svm.get_account(&creator).unwrap().lamports;
+    let payer = core::mem::replace(&mut env.payer, stranger.insecure_clone());
+    env.ok(
+        "close_created_market",
+        &[close(gov.pubkey(), creator)],
+        &[&gov],
+    );
+    env.payer = payer;
+    assert_eq!(env.svm.get_account(&k.market).map_or(0, |a| a.lamports), 0);
+    assert_eq!(
+        env.svm.get_account(&creator).unwrap().lamports,
+        before + held
+    );
+    assert!(held > 0);
+    env.next_slot();
+    env.ok("create_market", &[create], &[&reg]);
+    assert_eq!(env.zc::<MarketAccount>(&k.market).status, STATUS_CREATED);
+    // The registry may also close; a recreated market can then complete normal initialization.
+    env.ok(
+        "close_created_market",
+        &[close(reg.pubkey(), creator)],
+        &[&reg],
+    );
+    env.next_slot();
+    let listing = env.listing(k.id);
+    let create = env.ix_create_market(
+        &reg.pubkey(),
+        &k.market,
+        listing.clone(),
+        listing_hash(&listing),
+        64,
+    );
+    env.ok("create_market", &[create], &[&reg]);
+    let init = env.ix_init_market_accounts(&k);
+    env.ok("init_market_accounts", &[init], &[]);
+    for authority in [&reg, &gov] {
+        env.fails(
+            "close_created_market",
+            &[close(authority.pubkey(), creator)],
+            &[authority],
+            "MarketExists",
+        );
+    }
+    assert_eq!(env.zc::<MarketAccount>(&k.market).status, STATUS_LIVE);
+}

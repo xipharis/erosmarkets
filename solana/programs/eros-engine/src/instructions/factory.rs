@@ -243,6 +243,40 @@ pub fn run_create_market(
     Ok(())
 }
 
+/// Recover an abandoned market id before any large accounts or economic state are bound.
+#[derive(Accounts)]
+pub struct CloseCreatedMarket<'info> {
+    pub authority: Signer<'info>,
+    #[account(seeds = [GLOBAL_SEED], bump = global.bump)]
+    pub global: Account<'info, Global>,
+    #[account(
+        mut,
+        seeds = [MARKET_SEED, market.load()?.market_id.as_ref()],
+        bump = market.load()?.bump,
+        close = rent_receiver,
+    )]
+    pub market: AccountLoader<'info, MarketAccount>,
+    /// CHECK: the market creator paid the rent; checked before closing.
+    #[account(mut)]
+    pub rent_receiver: UncheckedAccount<'info>,
+}
+
+pub fn run_close_created_market(ctx: Context<CloseCreatedMarket>) -> Result<()> {
+    let a = &ctx.accounts;
+    let authority = a.authority.key();
+    if authority != a.global.registry && authority != a.global.governance {
+        return err!(EngineError::Unauthorized);
+    }
+    let market = a.market.load()?;
+    if a.rent_receiver.key() != market.creator {
+        return err!(EngineError::Unauthorized);
+    }
+    if market.status != STATUS_CREATED {
+        return err!(EngineError::MarketExists);
+    }
+    Ok(())
+}
+
 // ------------------------------------------------------------------------- init_market_accounts
 
 #[event_cpi]
@@ -427,7 +461,7 @@ pub fn run_init_market_accounts(ctx: Context<InitMarketAccounts>) -> Result<()> 
     drop(mk);
     let auth = a.event_authority.to_account_info();
     let prog = a.program.to_account_info();
-    emit_events(&auth, &prog, market_key, &host.events)?;
+    emit_events(&auth, &prog, market_key, &mut host.events)?;
     emit_one(
         &auth,
         &prog,

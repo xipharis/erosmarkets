@@ -80,8 +80,20 @@ impl<'a, H: Host> Engine<'a, H> {
         obs: &'a mut ObsStore,
         host: &'a mut H,
     ) -> Self {
+        let engine = Self::new_view(m, rows, rv, obs, host);
+        engine.m.acct.last_economic_time = engine.now;
+        engine
+    }
+
+    /// Opens a view at the same monotonic economic time without writing it to storage.
+    pub fn new_view(
+        m: &'a mut Market,
+        rows: &'a mut [TraderRow],
+        rv: &'a mut ReserveVaultS,
+        obs: &'a mut ObsStore,
+        host: &'a mut H,
+    ) -> Self {
         let now = host.now().max(m.acct.last_economic_time);
-        m.acct.last_economic_time = now;
         Self {
             m,
             rows,

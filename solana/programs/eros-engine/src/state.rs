@@ -47,7 +47,7 @@ pub const MAX_ROLL_PAGES: u8 = 4;
 
 pub const BACKSTOP_SEED: &[u8] = b"backstop";
 
-/// `BackstopPool.earmarkedAtoms[engine]` / `spentAtoms[engine]` of one market, PDA
+/// `BackstopPool.earmarkedAtoms[engine]` of one market, PDA
 /// `["backstop", market]`. The atoms sit in the backstop token account (`["backstop", "token"]`,
 /// owned by the `["backstop"]` PDA), outside the collateral vault's recognized custody.
 #[account(zero_copy)]
@@ -55,7 +55,6 @@ pub const BACKSTOP_SEED: &[u8] = b"backstop";
 pub struct BackstopLedger {
     pub market: Pubkey,
     pub earmarked_atoms: u64,
-    pub spent_atoms: u64,
     pub bump: u8,
     pub _pad: [u8; 7],
 }

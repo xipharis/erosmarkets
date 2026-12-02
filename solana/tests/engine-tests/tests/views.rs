@@ -22,8 +22,11 @@ const DAY: i64 = 86_400;
 
 /// The return data of a simulated view.
 fn call(env: &mut Env, k: &MarketKeys, data: impl InstructionData) -> Vec<u8> {
-    let i = env.ix_keep(k, data);
+    let i = env.ix_read(k, data);
+    assert!(i.accounts.iter().all(|a| !a.is_writable));
+    assert_eq!(i.accounts.len(), 4);
     let m = env.sim(&[i], &[]).expect("a view never fails here");
+    assert!(engine_events(&m).is_empty(), "views never emit events");
     m.return_data.data
 }
 
@@ -40,6 +43,10 @@ fn bytes<T: AnchorSerialize>(v: &T) -> Vec<u8> {
 /// Every computed view equals its native replay on the same bytes.
 fn views_match_native(env: &mut Env, k: &MarketKeys, traders: &[u32]) {
     let now = env.now() as u64;
+    assert_eq!(
+        call(env, k, ixn::ViewStatus {}),
+        native(env, k, |e| vec![e.phase() as u8, e.claims_status() as u8])
+    );
     macro_rules! same {
         ($data:expr, $native:expr) => {{
             let got = call(env, k, $data);
@@ -48,6 +55,14 @@ fn views_match_native(env: &mut Env, k: &MarketKeys, traders: &[u32]) {
         }};
     }
     for &t in traders {
+        let owner = anchor_lang::prelude::Pubkey::new_from_array(
+            support::leverage::trader_row(env, k, t).acct.owner,
+        );
+        same!(ixn::ViewClaimAtoms { owner }, |e| e
+            .claim_atoms(&owner.to_bytes())
+            .unwrap()
+            .to_le_bytes()
+            .to_vec());
         same!(ixn::ViewAccountRisk { trader: t }, |e| bytes(
             &g::AccountRiskView::from(&e.account_risk_view(t).unwrap())
         ));
@@ -180,6 +195,19 @@ fn views_answer_through_simulation_across_the_lifecycle() {
     let i = env.ix_place(&c.pubkey(), &k, place(2, true, 480, 500));
     env.ok("place_order (rest)", &[i], &[c]);
 
+    // Views derive time without committing SD-02's mutation clock. Exercise a real readonly
+    // transaction after time advances, without a preceding mutation to mask a constructor write.
+    let before = env.data(&k.market);
+    env.set_time(env.now() + 1);
+    let i = env.ix_read(&k, ixn::ViewMarketRisk {});
+    let meta = env.ok("view_market_risk", &[i], &[]);
+    assert!(engine_events(&meta).is_empty());
+    assert_eq!(
+        env.data(&k.market),
+        before,
+        "views leave market bytes unchanged"
+    );
+
     // Trading.
     views_match_native(&mut env, &k, &[1, 2, 3]);
     assert_eq!(call(&mut env, &k, ixn::ViewCurrentStage {}), [0], "TRADING");
@@ -205,15 +233,9 @@ fn views_answer_through_simulation_across_the_lifecycle() {
         },
         "listing cap 0"
     );
-    let i = ix(
-        eros_engine::accounts::KeepBook {
-            core: Env::core(&k),
-            book: k.book.pubkey(),
-            event_authority: event_authority(),
-            program: id(),
-        },
-        ixn::ViewBookDepth {},
-    );
+    let i = env.ix_read_book(&k, ixn::ViewBookDepth {});
+    assert!(i.accounts.iter().all(|a| !a.is_writable));
+    assert_eq!(i.accounts.len(), 5);
     let depth: g::DepthQuote = decode(&env.sim(&[i], &[]).unwrap().return_data.data);
     assert_eq!(depth.bid_wad, le(480 * Q / 1000), "the resting 0.480 bid");
     let claimable: [u8; 32] = decode(&call(

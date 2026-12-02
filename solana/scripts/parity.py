@@ -51,11 +51,12 @@ OPS = {
     "roll_page": lambda s: [h.ROLL_PAGE, s["max"]],
     "finish_roll": lambda s: [h.FINISH_ROLL],
     "activate_pricing": lambda s: [h.ACTIVATE_PRICING],
-    "stage_profile": lambda s: [h.STAGE_PROFILE],
+    "stage_profile": lambda s: [h.STAGE_PROFILE, s.get("h0_secs", 0)],
     "liquidate": lambda s: [h.LIQUIDATE, s["trader"], s["max_lots"], s["max_exam"], s.get("partner", 0)],
     "floor_sweep": lambda s: [h.FLOOR_SWEEP, s["max"]],
     "request_reduce_only": lambda s: [h.MONITOR, 0],
     "clear_reduce_only": lambda s: [h.MONITOR, 1],
+    "raise_hazards": lambda s: [h.MONITOR, 2, s["h0"], s["h1"]],
     "oracle_halt": lambda s: [h.ORACLE_HALT],
     "sched_halt": lambda s: [h.SCHED_HALT],
     "settle": lambda s: [h.SETTLE, s["y"]],
@@ -64,7 +65,9 @@ OPS = {
     "snap": lambda s: [h.SNAP, s["max"]],
     "pay": lambda s: [h.PAY, s["max"]],
     "finish_prep": lambda s: [h.FINISH_PREP],
-    "claim": lambda s: [h.CLAIM, s["who"]],
+    "claim": lambda s: [CLAIM_VAULT, s["who"]],
+    "claim_trader": lambda s: [h.CLAIM, s["who"]],
+    "batch": lambda s: [BATCH, s["who"]],
     "notice": lambda s: [h.NOTICE, s["who"]],
     "redeem": lambda s: [h.REDEEM, s["who"]],
     "withdraw_treasury": lambda s: [h.WITHDRAW_TREASURY],
@@ -75,6 +78,8 @@ OPS = {
 }
 # Steps the CP04 harness has no code for, added to the generated parity harness only.
 WITHDRAW = 31
+BATCH = 33
+CLAIM_VAULT = 34
 NOP = 32  # the no-op a known-divergence step becomes in the EVM comparison run
 
 
@@ -84,8 +89,10 @@ def scenarios() -> list[dict]:
 
 def rows(sc: dict) -> list[list[int]]:
     out = []
-    for s in sc["steps"]:
+    for i, s in enumerate(sc["steps"]):
         r = OPS[s["op"]](s)
+        if s["op"] == "batch":
+            r.append(i)
         out.append(r + [0] * (9 - len(r)))
     return out
 
@@ -114,6 +121,55 @@ def harness(scs: list[dict]) -> str:
                          "        }\n"
                          "        _drain();\n    }\n\n    function _final()"))
     assert "k == 31" in body and "k == 32" in body, "withdraw / nop steps not inserted"
+    body = body.replace("    uint64 seq;", """    uint64 seq;
+    mapping(uint256 => Book.Place[]) batchPlaces;
+    mapping(uint256 => uint256[]) batchCancels;
+""")
+    body = body.replace("        else if (k == 32)", """        else if (k == 33) {
+            uint32[] memory cs = new uint32[](batchCancels[r[2]].length);
+            for (uint256 n; n < cs.length; ++n) cs[n] = _idAt(batchCancels[r[2]][n]);
+            Book.Place[] memory ps = batchPlaces[r[2]];
+            vm.prank(_who(r[1]));
+            try e.batch(cs, ps) returns (uint32[] memory result) {
+                string memory ret;
+                for (uint256 n; n < result.length; ++n)
+                    ret = string.concat(ret, n == 0 ? "" : ",", vm.toString(result[n]));
+                _ok(i, ret);
+            } catch (bytes memory err) { _rev(i, err); }
+        }
+        else if (k == 34) {
+            try vault.claim(address(e), _who(r[1])) returns (uint256 a) {
+                _ok(i, vm.toString(a));
+            } catch (bytes memory err) { _rev(i, err); }
+        }
+        else if (k == 32)""")
+    body = body.replace("            vm.prank(address(0x60));\n            try e.stageRiskParams(RiskFixture.profile(5, true))", """            MarginMath.RiskParams memory profile = RiskFixture.profile(5, true);
+            if (r[1] != 0) profile.h0Secs = r[1];
+            vm.prank(address(0x60));
+            try e.stageRiskParams(profile)""")
+    body = body.replace('import {RiskFixture}', 'import {MarginMath} from "../../src/math/MarginMath.sol";\nimport {RiskFixture}')
+    body = body.replace('vm.toString(vault.totalFeeEscrowQ())));', 'vm.toString(vault.totalFeeEscrowQ()), "|", vm.toString(vault.keeperPoolQ(address(e)))));')
+    at = body.index("    function _final()")
+    body = body[:at] + body[at:].replace("    }\n}", """        console.log(string.concat("S|Stage|", vm.toString(uint8(e.currentStage()))));
+        ReserveVault rv = ReserveVault(address(e.reserveVault()));
+        console.log(string.concat("S|Reserve|", vm.toString(rv.totalShares())));
+        for (uint256 k; k < ids.length; ++k) {
+            Book.Order memory o = e.getOrder(ids[k]);
+            if (o.size == 0) continue;
+            console.log(string.concat("S|Order|", vm.toString(ids[k]), "|", vm.toString(o.owner), "|", vm.toString(o.tick), "|", vm.toString(o.size), "|", vm.toString(o.flags), "|", vm.toString(o.reduceVersion), "|", vm.toString(o.marketEpoch), "|", vm.toString(o.accountEpoch), "|", vm.toString(o.expiryBlock), "|", vm.toString(o.feeCapQ)));
+        }
+        address treasury = e.treasury();
+        console.log(string.concat("S|Treasury|", vm.toString(vault.claimAtoms(address(e), treasury)), "|", vm.toString(vault.freeAtoms(treasury)), "|", vm.toString(vault.feeEscrowQ(treasury))));
+    }
+
+    function _owner(uint256 id) internal view {
+        address w = _who(id);
+        ReserveVault rv = ReserveVault(address(e.reserveVault()));
+        console.log(string.concat("S|Owner|", vm.toString(id), "|", vm.toString(e.rawClaimQ(w)), "|", vm.toString(e.traderAtoms(w)), "|", vm.toString(vault.claimAtoms(address(e), w)), "|", e.traderClaimed(w) ? "1" : "0", "|", vm.toString(vault.freeAtoms(w)), "|", vm.toString(vault.feeEscrowQ(w))));
+        console.log(string.concat("S|Holder|", vm.toString(id), "|", vm.toString(rv.shares(w)), "|", vm.toString(rv.noticedShares(w)), "|", vm.toString(rv.noticeAt(w)), "|", vm.toString(rv.preparedAtoms(w)), "|", rv.redeemed(w) ? "1" : "0"));
+        console.log(string.concat("S|Keeper|", vm.toString(id), "|", vm.toString(e.keeperQ(w))));
+    }
+}""")
     parts = [body]
     for n, sc in enumerate(scs):
         rs = rows(sc)
@@ -125,10 +181,23 @@ def harness(scs: list[dict]) -> str:
              "        }",
              f"        _setUp({sc['listing']['scheduled_t_secs']});",
              f"        uint256[9][] memory a = new uint256[9][]({len(rs)});"]
+        for i, step in enumerate(sc["steps"]):
+            if step["op"] != "batch":
+                continue
+            for c in step.get("cancels", []):
+                L.append(f"        batchCancels[{i}].push({c});")
+            for p in step["places"]:
+                fields = [f"IBookRiskHooks.OrderKind({p['kind']})", str(bool(p['buy'])).lower(),
+                          str(bool(p.get('reduce', 0))).lower(), str(p['tick']), str(p['size']),
+                          str(p['max_fills']), str(p.get('expiry', 0))]
+                L.append(f"        batchPlaces[{i}].push(Book.Place(" + ",".join(fields) + "));")
         for i, r in enumerate(rs):
             L.append(f"        a[{i}] = [uint256({r[0]})," + ",".join(str(x) for x in r[1:]) + "];")
         L += ["        for (uint256 i; i < a.length; ++i) _step(i, a[i]);",
-              "        _final();", "    }", "}", ""]
+              "        _final();"]
+        owners = sorted({st["who"] for st in sc["steps"] if "who" in st} | {h.KEEPER})
+        L += [f"        _owner({w});" for w in owners]
+        L += ["    }", "}", ""]
         parts.append("\n".join(L))
     return "\n".join(parts)
 

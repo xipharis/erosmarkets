@@ -1,0 +1,50 @@
+"""The delta guard follows checkpoint completion and explicit owner-approval requests."""
+from __future__ import annotations
+
+import contextlib
+import io
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+from unittest.mock import patch
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import check_deltas as guard
+
+
+class DeltaGuardWorkflow(unittest.TestCase):
+    def test_pending_test_becomes_required_when_its_checkpoint_is_done(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            delta, status = root / "deltas.md", root / "status.md"
+            delta.write_text("### SD-01 · Example\n- **Tests:** `workflow` (CP06: covers the bound).\n"
+                             "- **Approval:** no. **Status:** proposed.\n")
+            with patch.multiple(guard, DELTAS=delta, STATUS=status, CITING=[], SEARCH_ROOT=root):
+                for checkpoint, code in [("in_progress", 0), ("done", 1)]:
+                    status.write_text(f"| CP06 | Tests | CP05 | {checkpoint} | | |\n")
+                    with contextlib.redirect_stdout(io.StringIO()) as output:
+                        self.assertEqual(guard.main([]), code)
+                    if code:
+                        self.assertIn("owner CP06 is done", output.getvalue())
+                (root / "workflow.rs").write_text("#[test]\nfn workflow() {}\n")
+                with contextlib.redirect_stdout(io.StringIO()):
+                    self.assertEqual(guard.main([]), 0)
+
+    def test_needed_approval_is_reported_even_with_proposed_status(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            delta, status = root / "deltas.md", root / "status.md"
+            delta.write_text("### SD-01 · Example\n- **Tests:** `workflow` (CP15).\n"
+                             "- **Approval:** **needed** for the bound. **Status:** proposed.\n")
+            status.write_text("| CP15 | Cutover | CP14 | not_started | | |\n")
+            with patch.multiple(guard, DELTAS=delta, STATUS=status, CITING=[], SEARCH_ROOT=root):
+                with contextlib.redirect_stdout(io.StringIO()) as output:
+                    self.assertEqual(guard.main([]), 0)
+                self.assertIn("awaiting owner approval: SD-01", output.getvalue())
+                with contextlib.redirect_stdout(io.StringIO()):
+                    self.assertEqual(guard.main(["--strict"]), 1)
+
+
+if __name__ == "__main__":
+    unittest.main()

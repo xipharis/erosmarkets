@@ -178,8 +178,12 @@ pub fn trader_row(env: &Env, k: &MarketKeys, id: u32) -> eros_risk::TraderRow {
 
 /// Write the calibrated 5x profile into the params buffer and stage it (governance).
 pub fn stage_calibrated_5x(env: &mut Env, k: &MarketKeys) {
+    stage_profile(env, k, &calibrated_5x());
+}
+
+pub fn stage_profile(env: &mut Env, k: &MarketKeys, profile: &ParamsS) {
     let gov = env.governance.insecure_clone();
-    let params = bytemuck::bytes_of(&calibrated_5x()).to_vec();
+    let params = bytemuck::bytes_of(profile).to_vec();
     let params_pda = pda(&[b"params", k.market.as_ref()]);
     for (n, chunk) in params.chunks(800).enumerate() {
         let i = ix(

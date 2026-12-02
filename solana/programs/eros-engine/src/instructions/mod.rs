@@ -12,3 +12,4 @@ pub use factory::*;
 pub use keeper::*;
 pub use trade::*;
 pub use vault::*;
+pub use view::*;

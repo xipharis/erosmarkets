@@ -64,24 +64,24 @@ Measured by `cargo test -p eros-math-bench --test cu -- --nocapture` after `carg
 
 | # | Workload | CU |
 |---|---|---|
-| 1 | `mul_div` on the 512-bit path | 3,790 |
-| 2 | `sqrt_up` of a 255-bit value | 14,983 |
-| 3 | `side_margin`, leveraged (10^6 lots, q = 0.6, 29 days) | 43,946 |
-| 4 | `side_margin`, 2^40 lots (full-backing path) | 11,051 |
-| 5 | `tail` (ε′, Cantelli k) | 11,605 |
-| 6 | premium `cumulative`, 3,600 s across a funding stop and a surcharge boundary | 61,010 |
-| 7 | array `twap` over 64 samples | 163,966 |
-| 8 | `admit`, 3-order book (two side margins + `e_min`) | 89,169 |
-| 9 | `safe_taker_cap`, 11 halvings all rejected | 519,032 |
-| 10 | fill + both deficits + reserve slacks | 12,183 |
-| 11 | liquidation size estimate + bankruptcy tick | 23,302 |
-| 12 | `safe_taker_cap`, 41 halvings | **> 1,400,000 (fails)**, see SD-03a |
+| 0 | baseline (entrypoint only) | 218 |
+| 1 | mul_div, 512-bit path | 3786 |
+| 2 | sqrt_up of a 255-bit value | 21644 |
+| 3 | side_margin, leveraged path (1e6 lots, q=0.6, 29 days) | 28385 |
+| 4 | side_margin, 2^40 lots | 8994 |
+| 5 | tail (eps', Cantelli k) | 7612 |
+| 6 | premium cumulative, 3600 s across stop + surcharge | 41610 |
+| 7 | twap over 64 samples | 28103 |
+| 8 | admit: 3-order book (two side margins + e_min) | 55977 |
+| 9 | safe_taker_cap: 2^10 request, 11 halvings all rejected | 330419 |
+| 10 | fill + both deficits + reserve slacks | 5051 |
+| 11 | liquidation: size estimate + bankruptcy tick | 19511 |
+| 12 | safe_taker_cap: 2^40 request, 41 halvings (over 1.4M CU before the CP06 fast paths) | 1210893 |
+| 13 | safe_taker_cap: 64 halvings with a resting ask (over 1.4M CU) | >1400000 |
 
-What this means for CP05:
-- A taker examining the default 8 makers, each with an admission check, costs roughly 8 × 90k ≈ 720k CU, so it fits.
-- The EVM's 64-maker worst case (≈ 5.8M CU) and the full taker-cap halving search don't fit. SD-03 and SD-03a decide the on-chain bounds.
-- The engine must compute TWAPs with the O(1) cumulative form (`twap_from_cum`), never the array scan (#7).
-- Build-time finding: the SBF linker reports stack-frame overflows as "Error:" lines but `cargo-build-sbf` still **exits 0**. The bench originally overflowed its 4 KiB frame (4,608 bytes) and failed at runtime with "Access violation in stack frame". CI now fails the SBF job on those messages.
+The CP06 arithmetic fast paths bring the 41-halving case below 1.4M CU. The 64-halving case with a resting ask still exhausts the budget (SD-03a). These are isolated kernel workloads; full instructions also pay for account checks, matching and events. The engine keeps the approved 8-halving bound.
+
+SBF builds must also be scanned for stack-frame overflow: `cargo-build-sbf` can report it while exiting 0. The engine uses cumulative TWAPs; case 7 benchmarks the separate array scan.
 
 ## 3b. Measured engine program (CP05, `eros-engine` on LiteSVM 0.15.2 / Agave 4.1.2)
 
@@ -96,7 +96,22 @@ Account sizes as built (discriminator and 40-byte header included; rent at 6,960
 | `ObservationStore` | 344,352 | 2.40 |
 | `ReserveVault` (256 holders) | 45,152 | 0.315 |
 
-Program size: 1,734,944 bytes (`anchor build`, CP05 exit). Compute units are per transaction (one program instruction plus a compute-budget instruction), from `solana/snapshots/engine-cu.json` (`cargo test -p eros-engine-tests --test cu`; keys are deterministic so the numbers repeat exactly). The limit is 1,400,000; CI fails on growth above 5%. The worst cases include the leveraged shapes and the 32-account sweeps; the bounds they set are SD-03a–SD-03d.
+Historical CP05 program size: 1,734,944 bytes. The audit handoff corrected the later baseline to **1,777,224 bytes**; the fresh deep-audit build is **1,723,520 bytes** (`anchor build`). Compute units are per transaction (one program instruction plus a compute-budget instruction), from `solana/snapshots/engine-cu.json` (`cargo test -p eros-engine-tests --test cu`; keys are deterministic so the numbers repeat exactly). The limit is 1,400,000; CI fails on growth above 5%. The worst cases include the leveraged shapes and the 32-account sweeps; the bounds they set are SD-03a–SD-03d.
+
+### Current deep-audit snapshot (2026-12-01)
+
+| Case | CU |
+|---|---|
+| 5 cancels + 3 leveraged places, 6 fills and 8 shared halvings | 1,242,890 |
+| Leveraged order, 8 fills + 8 halvings | 1,227,904 |
+| Liquidation, pair skipped + 3 book examinations | 1,175,835 |
+| Liquidation, successful pair + 3 book examinations | 756,506 |
+| Floor sweep, 32 actual takeovers | 371,100 |
+| Rollover, 4 pages of 32 positions | 1,124,684 |
+
+The 103 measured instruction/scenario entries in `engine-cu.json` cover all 78 instructions. The maximum leaves **11.22% headroom**; the guard requires at least 10% as well as no increase above snapshot +5%. The assertion-instrumented SBF run is separate and is not used for these measurements.
+
+### Historical CP05 measurements (before the CP06 optimisation)
 
 | Instruction (scenario) | CU |
 |---|---|
