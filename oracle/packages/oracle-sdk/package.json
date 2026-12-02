@@ -9,7 +9,8 @@
   "exports": {
     ".": "./src/index.ts",
     "./browser": "./src/browser.ts",
-    "./solana": "./src/solana/index.ts"
+    "./solana": "./src/solana/index.ts",
+    "./solana/signing": "./src/solana/signing.ts"
   },
   "scripts": {
     "test": "bun test",

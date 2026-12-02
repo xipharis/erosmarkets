@@ -1,17 +1,41 @@
 import {
-  appendTransactionMessageInstructions, compressTransactionMessageUsingAddressLookupTables,
+  appendTransactionMessageInstructions, assertIsFullySignedTransaction, assertIsTransactionWithinSizeLimit,
+  address, blockhash, compileTransaction, compressTransactionMessageUsingAddressLookupTables,
   createSolanaRpc, createSolanaRpcSubscriptions, createTransactionMessage,
   getBase58Encoder, getBase64EncodedWireTransaction, getBase64Encoder,
-  getProgramDerivedAddress, getSignatureFromTransaction, getTransactionEncoder,
+  getCompiledTransactionMessageDecoder, getProgramDerivedAddress, getSignatureFromTransaction,
+  getTransactionDecoder, getTransactionEncoder,
   setTransactionMessageFeePayerSigner, setTransactionMessageLifetimeUsingBlockhash,
-  signTransactionMessageWithSigners, signature,
+  signTransactionMessageWithSigners, signature, isSolanaError, SOLANA_ERROR__RPC__TRANSPORT_HTTP_ERROR,
   type Address, type AddressesByLookupTableAddress, type Decoder, type Instruction,
   type TransactionSigner,
 } from '@solana/kit';
-import { getSetComputeUnitLimitInstruction } from '@solana-program/compute-budget';
+import { getSetComputeUnitLimitInstruction, getSetComputeUnitPriceInstruction } from '@solana-program/compute-budget';
 import { decodeAnchorEvents, EVENT_CPI_TAG } from '@eros/solana-clients/events';
 import { SolanaTransactionError } from '@eros/solana-clients/errors';
 import type { ChainAdapter, ChainEvent, ChainIdentity, ConfirmedTransaction } from './index.js';
+
+// Official ClusterType::get_genesis_hash values from Solana SDK v1.18.26. A loopback
+// proxy to a public cluster is still a public writer even if its manifest matches.
+const publicGenesis = new Set([
+  '5eykt4UsFv8P8NJdTREpY1vzqKqZKvdpKuc147dw2N9d',
+  '4uhcVJyU9pJkvQyS88uRDiswHXSCkY3zQawwpjk2NsNY',
+  'EtWTRABZaYq6iMfeYKouRu166VU2xqa1wcaWoxPkrZBG',
+]);
+
+/** CP10 writes are authorized only on an owned local validator. */
+export function assertLocalSolanaWrites(rpcUrl: string, genesisHash: string): void {
+  const url = new URL(rpcUrl);
+  if (!['localhost', '127.0.0.1', '[::1]'].includes(url.hostname) || publicGenesis.has(genesisHash)) {
+    throw new Error('Public Solana spending requires separate owner approval.');
+  }
+}
+
+/** Preserve the existing supervisor's transport classification across Kit's dev/production messages. */
+export function solanaServiceError(error: unknown): string {
+  if (isSolanaError(error, SOLANA_ERROR__RPC__TRANSPORT_HTTP_ERROR)) return `HTTP_${error.context.statusCode}`;
+  return error instanceof Error ? error.message : String(error);
+}
 
 export type SolanaRead<T> =
   | { address: Address; decoder: Decoder<T>; expectedOwner?: Address }
@@ -20,6 +44,7 @@ export type SolanaWrite = {
   instructions: readonly Instruction[];
   lookupTables?: AddressesByLookupTableAddress;
   computeUnitLimit?: number;
+  computeUnitPriceMicroLamports?: bigint;
 };
 export type SolanaEventFilter = { programAddress: Address; onError?: (error: unknown) => void };
 export type SolanaBuiltTransaction = {
@@ -27,6 +52,56 @@ export type SolanaBuiltTransaction = {
   lastValidBlockHeight: bigint;
   instructions: readonly Instruction[];
 };
+
+/** Persist signed wire bytes, never signer handles or private key material. */
+export type SerializedSolanaTransaction = {
+  wire: string;
+  signature: string;
+  blockhash: string;
+  lastValidBlockHeight: string;
+  instructions: {
+    programAddress: string;
+    accounts?: { address: string; role: number }[];
+    data?: number[];
+  }[];
+};
+
+export function serializeSolanaTransaction(built: SolanaBuiltTransaction): SerializedSolanaTransaction {
+  const lifetime = built.transaction.lifetimeConstraint;
+  if (!('blockhash' in lifetime) || lifetime.lastValidBlockHeight !== built.lastValidBlockHeight) {
+    throw new Error('A journaled service transaction requires its original blockhash lifetime.');
+  }
+  return {
+    wire: getBase64EncodedWireTransaction(built.transaction), signature: getSignatureFromTransaction(built.transaction),
+    blockhash: lifetime.blockhash, lastValidBlockHeight: built.lastValidBlockHeight.toString(),
+    instructions: built.instructions.map(ix => ({ programAddress: ix.programAddress,
+      ...(ix.accounts && { accounts: ix.accounts.map(a => ({ address: a.address, role: a.role })) }),
+      ...(ix.data && { data: Array.from(ix.data) }),
+    })),
+  };
+}
+
+export function restoreSolanaTransaction(stored: SerializedSolanaTransaction): SolanaBuiltTransaction {
+  if (!/^[0-9]+$/.test(stored.lastValidBlockHeight)) throw new Error('Invalid journaled block height.');
+  const decoded = getTransactionDecoder().decode(getBase64Encoder().encode(stored.wire));
+  assertIsFullySignedTransaction(decoded);
+  assertIsTransactionWithinSizeLimit(decoded);
+  if (getSignatureFromTransaction(decoded) !== stored.signature ||
+      getBase64EncodedWireTransaction(decoded) !== stored.wire ||
+      getCompiledTransactionMessageDecoder().decode(decoded.messageBytes).lifetimeToken !== stored.blockhash) {
+    throw new Error('Journaled transaction identity does not match its signed wire bytes.');
+  }
+  const lastValidBlockHeight = BigInt(stored.lastValidBlockHeight);
+  const instructions: Instruction[] = stored.instructions.map(ix => ({ programAddress: address(ix.programAddress),
+    ...(ix.accounts && { accounts: ix.accounts.map(a => {
+      if (![0, 1, 2, 3].includes(a.role)) throw new Error('Invalid journaled account role.');
+      return { address: address(a.address), role: a.role as 0 | 1 | 2 | 3 };
+    }) }),
+    ...(ix.data && { data: Uint8Array.from(ix.data) }),
+  }));
+  return { transaction: { ...decoded, lifetimeConstraint: { blockhash: blockhash(stored.blockhash), lastValidBlockHeight } },
+    lastValidBlockHeight, instructions };
+}
 
 function pause(ms: number, signal?: AbortSignal): Promise<void> {
   signal?.throwIfAborted();
@@ -80,19 +155,38 @@ export function createSolanaChain({ rpcUrl, wsUrl, signer, commitment = 'confirm
     };
   }
 
-  async function buildTx(request: SolanaWrite): Promise<SolanaBuiltTransaction> {
+  async function prepareTx(request: SolanaWrite) {
     const { value: lifetime } = await rpc.getLatestBlockhash({ commitment }).send();
-    const instructions = request.computeUnitLimit === undefined ? request.instructions : [
-      getSetComputeUnitLimitInstruction({ units: request.computeUnitLimit }), ...request.instructions,
+    const instructions = [
+      ...(request.computeUnitLimit === undefined ? [] : [getSetComputeUnitLimitInstruction({ units: request.computeUnitLimit })]),
+      ...(request.computeUnitPriceMicroLamports === undefined ? [] : [
+        getSetComputeUnitPriceInstruction({ microLamports: request.computeUnitPriceMicroLamports }),
+      ]),
+      ...request.instructions,
     ];
     const message = appendTransactionMessageInstructions(instructions,
       setTransactionMessageLifetimeUsingBlockhash(lifetime,
         setTransactionMessageFeePayerSigner(signer, createTransactionMessage({ version: 0 }))));
-    const transaction = await signTransactionMessageWithSigners(request.lookupTables
-      ? compressTransactionMessageUsingAddressLookupTables(message, request.lookupTables) : message);
+    const compiledMessage = request.lookupTables
+      ? compressTransactionMessageUsingAddressLookupTables(message, request.lookupTables) : message;
+    const transaction = compileTransaction(compiledMessage);
     const bytes = getTransactionEncoder().encode(transaction).length;
     if (bytes > 1232) throw new Error(`Transaction is ${bytes} bytes; Solana permits 1232. Use an address lookup table or a smaller signature/URI bundle.`);
-    return { transaction, lastValidBlockHeight: lifetime.lastValidBlockHeight, instructions };
+    return { message: compiledMessage, transaction, lastValidBlockHeight: lifetime.lastValidBlockHeight, instructions };
+  }
+
+  async function buildTx(request: SolanaWrite): Promise<SolanaBuiltTransaction> {
+    const built = await prepareTx(request);
+    const transaction = await signTransactionMessageWithSigners(built.message);
+    assertIsTransactionWithinSizeLimit(transaction);
+    return { transaction,
+      lastValidBlockHeight: built.lastValidBlockHeight, instructions: built.instructions };
+  }
+
+  /** Unsigned probes cannot be broadcast by an RPC outside a service's journal. */
+  async function buildSimulationTx(request: SolanaWrite) {
+    const built = await prepareTx(request);
+    return { transaction: built.transaction, lastValidBlockHeight: built.lastValidBlockHeight, instructions: built.instructions };
   }
 
   async function reads(request: { identity: true }): Promise<Extract<ChainIdentity, { chain: 'solana' }>>;
@@ -108,9 +202,9 @@ export function createSolanaChain({ rpcUrl, wsUrl, signer, commitment = 'confirm
       }
       return { slot: response.context.slot, data: request.decoder.decode(getBase64Encoder().encode(response.value.data[0])) };
     }
-    const built = await buildTx({ instructions: [request.instruction], computeUnitLimit: 1_260_000 });
+    const built = await buildSimulationTx({ instructions: [request.instruction], computeUnitLimit: 1_260_000 });
     const result = await rpc.simulateTransaction(getBase64EncodedWireTransaction(built.transaction), {
-      encoding: 'base64', commitment, sigVerify: true,
+      encoding: 'base64', commitment, sigVerify: false,
     }).send();
     if (result.value.err) throw new SolanaTransactionError({ error: result.value.err,
       logs: result.value.logs ?? [], programAddresses: built.instructions.map(ix => ix.programAddress) });
@@ -147,7 +241,14 @@ export function createSolanaChain({ rpcUrl, wsUrl, signer, commitment = 'confirm
 
   const adapter = {
     chain: 'solana' as const,
-    reads, buildTx,
+    reads, buildTx, buildSimulationTx,
+    decodeReceipt: receipt,
+    async receiptAt(id: string, at: 'confirmed' | 'finalized', abortSignal?: AbortSignal) {
+      const raw = await rpc.getTransaction(signature(id), {
+        commitment: at, encoding: 'json', maxSupportedTransactionVersion: 0,
+      }).send({ abortSignal });
+      return raw ? receipt(id, raw) : null;
+    },
     async send(built: SolanaBuiltTransaction) {
       const id = getSignatureFromTransaction(built.transaction);
       try {
@@ -189,9 +290,9 @@ export function createSolanaChain({ rpcUrl, wsUrl, signer, commitment = 'confirm
         if (failure && !filter.onError) throw failure;
       };
     },
-  } satisfies ChainAdapter<SolanaRead<unknown>, SolanaWrite, SolanaBuiltTransaction,
+  };
+  return adapter satisfies ChainAdapter<SolanaRead<unknown>, SolanaWrite, SolanaBuiltTransaction,
     ConfirmedTransaction, SolanaEventFilter>;
-  return adapter;
 }
 
 export type SolanaChain = ReturnType<typeof createSolanaChain>;

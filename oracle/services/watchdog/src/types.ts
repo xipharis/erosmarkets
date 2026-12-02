@@ -47,7 +47,7 @@ export type AssertionStatus = { exists: boolean; settled: boolean; disputed: boo
 
 export type MarketText = { question: string; rules: string; tau: bigint; hasFeed: boolean }
 
-export type WatchdogChain = {
+export type WatchdogChain<TxId extends string = Hex> = {
   address: Address
   now(): Promise<bigint>
   /** Proposals and assertions since the last call, in log order. */
@@ -65,8 +65,8 @@ export type WatchdogChain = {
   openDisputes(): Promise<{ open: number; max: number }>
   lastHeartbeat(): Promise<bigint>
   simulateDispute(id: Hex): Promise<void>
-  dispute(id: Hex, gas: bigint): Promise<Hex>
-  heartbeat(gas: bigint): Promise<Hex>
+  dispute(id: Hex, gas: bigint): Promise<TxId>
+  heartbeat(gas: bigint): Promise<TxId>
 }
 
 export type Signal = {

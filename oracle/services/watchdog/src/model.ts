@@ -158,7 +158,7 @@ export type CheckModelDeps = L1Deps & ModelDeps & {
 }
 
 /** For non-L1 proposals: the model on the snapshot, plus the feed. */
-export async function checkWithModel(p: Proposal, chain: WatchdogChain, deps: CheckModelDeps): Promise<Verdict> {
+export async function checkWithModel(p: Proposal, chain: WatchdogChain<string>, deps: CheckModelDeps): Promise<Verdict> {
   const m = await chain.market(p.marketId)
   const signals: Signal[] = []
   const snapshot = p.evidenceURI ? await deps.loadSnapshot(p.evidenceURI, p.evidenceHash) : null

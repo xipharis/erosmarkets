@@ -87,7 +87,7 @@ export function feedSignal(source: 'L1' | 'FALLBACK', r: FeedResult): Signal {
   return { source, outcome, detail: `${r.url}: ${r.status} ${r.code}${r.valueLexeme ? ` value ${r.valueLexeme}` : ''}` }
 }
 
-export async function feedSignals(id: Hex, chain: WatchdogChain, deps: L1Deps = {}): Promise<{ signals: Signal[]; primary: FeedResult }> {
+export async function feedSignals(id: Hex, chain: WatchdogChain<string>, deps: L1Deps = {}): Promise<{ signals: Signal[]; primary: FeedResult }> {
   const primary = await evaluateFeed(await chain.feedSpec(id), deps)
   const signals = [feedSignal('L1', primary)]
   const fb = deps.fallbacks?.[id.toLowerCase()]
@@ -96,7 +96,7 @@ export async function feedSignals(id: Hex, chain: WatchdogChain, deps: L1Deps = 
 }
 
 /** A differing value hash with the same outcome is noted, not decisive. */
-export async function checkL1(p: Proposal, chain: WatchdogChain, deps: L1Deps = {}): Promise<Verdict> {
+export async function checkL1(p: Proposal, chain: WatchdogChain<string>, deps: L1Deps = {}): Promise<Verdict> {
   const { signals, primary } = await feedSignals(p.marketId, chain, deps)
   const v = combine(OUTCOME_NAME[p.outcome] as OutcomeName, signals)
   if ((primary.status === 'YES' || primary.status === 'NO') && p.valueHash && keccak256(stringToBytes(primary.valueLexeme)) !== p.valueHash.toLowerCase()) {

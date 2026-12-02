@@ -476,12 +476,17 @@ impl World {
     /// Stage and list `p` (funding the ASSERTION ledger for its bond), then bind the engine
     /// market's large accounts (`init_market_accounts`, by the lister who created it).
     pub fn list_live(&mut self, p: &ListingPack) -> Live {
+        self.list_live_with_provider(p, HOST)
+    }
+
+    pub fn list_live_with_provider(&mut self, p: &ListingPack, host: &[u8]) -> Live {
         let lister = self.env.lister.insecure_clone();
         let id = p.listing.market_id;
         let hash = self.stage(&lister, p);
         self.deposit(eros_oracle::LEDGER_ASSERTION, BOND);
         let group = p.listing.group_id;
-        let i = self.create(&lister.pubkey(), id, group, hash);
+        let mut i = self.create(&lister.pubkey(), id, group, hash);
+        i.accounts.last_mut().unwrap().pubkey = pda(&[PROVIDER_SEED, &keccak(&[host])]);
         self.env.ok("create_market", &[i], &[&lister]);
         let ks: Vec<Keypair> = (0..4).map(|_| kp()).collect();
         let sizes = [

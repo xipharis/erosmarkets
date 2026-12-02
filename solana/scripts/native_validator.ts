@@ -211,6 +211,10 @@ async function advance(targetTime: number) {
   record({ targetTime, target, after, genesisHash, accounts: observed.size, beforeHash, afterHash });
   if (afterHash !== beforeHash) throw new Error('prior account balances or state changed during warp');
   previousWarpSlot = target;
+  // The prior signature was finalized before the rooted snapshot, and the
+  // restored account state is verified above. Its old RPC history need not
+  // survive the warp; subsequent writes establish a new signature barrier.
+  lastSignature = ''; lastSlot = after.slot;
   return after;
 }
 
@@ -221,7 +225,13 @@ async function service(req: Service) {
   const { DexChain } = await import('../../packages/pricefeed/dist/src/native/dex-chain.js');
   const manifest = join(work, 'native.json');
   writeFileSync(manifest, json({ genesisHash, markets: [req.binding] }));
+  const feeBudget = JSON.stringify({ computeUnitMarginBps: '1000', maxPriorityFeeMicroLamports: '0',
+    maxFeeLamports: '50000', totalFeeLamports: '1000000', maxTransactions: '20', minBalanceLamports: '0' });
+  const keeperState = join(work, 'keeper-state', req.binding.marketId);
   const env = { ...process.env, SOLANA_NATIVE_RPC: rpcUrl, SOLANA_NATIVE_MANIFEST: manifest,
+    SOLANA_PUBLISHER_STATE_DIRECTORY: join(work, 'publisher-state'),
+    SOLANA_PUBLISHER_FEE_BUDGET: feeBudget,
+    ...(req.command === 'keeper' ? { SOLANA_KEEPER_STATE_DIRECTORY: keeperState, SOLANA_KEEPER_FEE_BUDGET: feeBudget } : {}),
     MINIMUM_HEADROOM_MS: '1', LOTS: '10' };
   for (const [role, bytes] of [['SOLANA_KEYPAIR', req.payer], ['SOLANA_PUBLISHER_KEYPAIR', req.publisher],
     ['SOLANA_MAKER_KEYPAIR', req.maker]] as const) {
@@ -264,6 +274,23 @@ async function service(req: Service) {
   }
   collect(result);
   assert.ok(signatures.length, `service ${req.command} submitted no transaction: ${output}`);
+  if (req.command === 'keeper') {
+    const { DatabaseSync } = await import('node:sqlite');
+    const journalSignatures = new Set<string>();
+    for (const role of ['keeper', 'maker']) {
+      const journal = new DatabaseSync(join(keeperState, role + '.sqlite'), { readOnly: true });
+      try {
+        for (const row of journal.prepare('SELECT body FROM operations').all()) {
+          const operation = JSON.parse(String(row.body));
+          assert.equal(operation.status, 'finalized');
+          assert.equal(operation.outcome, 'succeeded');
+          journalSignatures.add(operation.attempts[operation.winningAttempt].transaction.signature);
+        }
+      } finally { journal.close(); }
+    }
+    for (const signature of signatures) assert.ok(journalSignatures.has(signature), 'native keeper receipt lacks a finalized W1 journal operation');
+    record({ op: 'keeper-durable-journal', operations: journalSignatures.size, signatures });
+  }
   const changed = new Set<string>();
   let packet: string | undefined;
   for (const signature of signatures) {
@@ -343,6 +370,10 @@ async function handle(req: Input) {
   }
   if (!child) throw new Error('validator is not running');
   if (req.op === 'cp09') {
+    if (lastSignature) {
+      const status = await confirmed(lastSignature, 'finalized');
+      if (status.err) throw new Error('Fixture setup transaction failed before runner handoff');
+    }
     // Reuse the owned validator and established deployment helpers, then hand off
     // tested operations to the shipped TS packages. Keys travel only over stdin.
     const runnerEnv = { ...process.env };
@@ -351,7 +382,7 @@ async function handle(req: Input) {
     delete runnerEnv.NODE_TEST_CONTEXT;
     const runner = spawn(process.execPath, [
       '--import', join(solana, 'tests/cp09/node_modules/tsx/dist/loader.mjs'),
-      join(solana, 'tests/cp09/runner.ts'),
+      process.env.EROS_CP10_RUNNER ?? join(solana, 'tests/cp09/runner.ts'),
     ], { cwd: solana, env: runnerEnv, stdio: ['pipe', 'pipe', 'pipe'] });
     let output = '';
     runner.stdout.on('data', data => {

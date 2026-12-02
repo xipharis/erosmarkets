@@ -22,6 +22,11 @@ function describe(value: unknown): string {
   return JSON.stringify(value, (_key, item) => typeof item === 'bigint' ? item.toString() : item) ?? String(value);
 }
 
+function safeUnsigned(value: unknown): number | undefined {
+  if (typeof value === 'bigint') return value >= 0n && value <= BigInt(Number.MAX_SAFE_INTEGER) ? Number(value) : undefined;
+  return typeof value === 'number' && Number.isSafeInteger(value) && value >= 0 ? value : undefined;
+}
+
 /** A transaction failure's program is part of its identity: Anchor code 6001
  * means different things in the engine, oracle and native programs.
  */
@@ -55,9 +60,9 @@ export class SolanaTransactionError extends Error {
     const error = rawError as { InstructionError?: unknown } | null;
     const instructionError = error && typeof error === 'object' ? error.InstructionError : undefined;
     const [index, failure] = Array.isArray(instructionError) ? instructionError : [];
-    const instructionIndex = Number.isSafeInteger(index) && index >= 0 ? Number(index) : undefined;
+    const instructionIndex = safeUnsigned(index);
     const custom = failure && typeof failure === 'object' ? (failure as { Custom?: unknown }).Custom : undefined;
-    const code = typeof custom === 'number' && Number.isSafeInteger(custom) && custom >= 0 ? custom : undefined;
+    const code = safeUnsigned(custom);
     const instructionProgram = instructionIndex === undefined ? undefined : input.programAddresses?.[instructionIndex];
     let programAddress: string | undefined;
     // The first failed CPI is the source of a propagated custom error. Only

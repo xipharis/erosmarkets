@@ -1,5 +1,5 @@
-# Fast standing regression suite for the Solana port (docs_port/TESTING.md), on every push.
-# Target: a few minutes per run. Deep EVM fuzzing (10k runs) lives in evm-deep.yml (nightly + manual).
+# Standing regression and real local-validator workflows for the Solana port.
+# Deep EVM fuzzing (10k runs) lives in evm-deep.yml (nightly + manual).
 name: solana-port
 
 on:
@@ -14,6 +14,11 @@ permissions:
 concurrency:
   group: solana-port-${{ github.ref }}
   cancel-in-progress: true
+
+env:
+  # Do not restore/store the many-gigabyte host target tree on hosted runners.
+  CARGO_INCREMENTAL: '0'
+  CARGO_PROFILE_DEV_DEBUG: '0'
 
 jobs:
   evm:
@@ -85,27 +90,61 @@ jobs:
           done
 
   frontend:
-    name: R4 frontend unit and typecheck (EVM path)
+    name: R4 + R10 frontend, service policies and Linux pricefeed
     runs-on: ubuntu-24.04
-    timeout-minutes: 15
+    timeout-minutes: 25
+    outputs:
+      cre-ready: ${{ steps.cre-auth.outputs.ready }}
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
         with:
-          node-version: "24.21.0"
-          cache: npm
-          cache-dependency-path: frontend/package-lock.json
-      # Local packed dependencies must contain their compiled entry points.
-      - run: npm ci --prefix solana/clients --no-audit --no-fund && npm run build --prefix solana/clients
-      - run: npm ci --prefix packages/chain --no-audit --no-fund && npm run build --prefix packages/chain
-      - run: npm ci --prefix frontend --no-audit --no-fund
+          submodules: true
+      - uses: foundry-rs/foundry-toolchain@v1
+        with:
+          version: v1.8.3
+      - uses: ./.github/actions/prepare-solana-services
       - run: npm test --prefix frontend
       - run: npm run typecheck --prefix frontend
-      - name: CP08 Solana DEX service workflows (shared real-book vectors)
+      - name: Generated Privy policy artifacts (live enforcement remains unverified)
+        working-directory: frontend
         run: |
-          npm ci --prefix packages/pricefeed --no-audit --no-fund
-          npm run build --prefix packages/pricefeed
-          node --test packages/pricefeed/dist/test/native-dex.test.js
+          npm run privy:policies -- --solana src/config/public-manifest.solana.json ../services/automation/solana.example.json
+          git diff --exit-code -- privy-policies
+      - name: Complete Linux pricefeed suite, including native and Solana publisher policies
+        run: npm test --prefix packages/pricefeed
+      - name: Existing operational policy tests
+        run: |
+          node --import ./frontend/node_modules/tsx/dist/loader.mjs --test scripts/e2e/*.test.mjs scripts/e2e/manifest-selection.test.ts scripts/ops/*.test.mjs
+          bun test scripts/e2e/keeper-gas-policy.test.ts scripts/e2e/sampler-request-policy.test.ts
+      - name: SDK types and regressions
+        run: |
+          for package in oracle-sdk feedspec oracle-cli; do
+            (cd "oracle/packages/$package" && bun run typecheck && bun test)
+          done
+          npm test --prefix packages/risk-sdk
+          npm run typecheck --prefix solana/tests/cp09
+      - name: Service regressions and types
+        run: |
+          for service in keeper panel-runner watchdog snapshotter committee-console local-integration; do
+            (cd "oracle/services/$service" && bun run test && bunx tsc --noEmit)
+          done
+          (cd oracle/services/market-ops && bun run typecheck)
+          (cd oracle/services/panel-runner && npm run test:solana)
+          (cd oracle/workflows/listen && bun run test && npm run test:solana && bunx tsc --noEmit)
+          for workflow in resolution dryrun; do
+            (cd "oracle/workflows/$workflow" && bun run test && bun run typecheck)
+          done
+      - name: Report CRE simulation credential availability
+        id: cre-auth
+        env:
+          CRE_API_KEY: ${{ secrets.CRE_API_KEY }}
+        run: |
+          if [ -n "$CRE_API_KEY" ]; then
+            echo 'ready=true' >> "$GITHUB_OUTPUT"
+          else
+            echo 'ready=false' >> "$GITHUB_OUTPUT"
+            echo 'CRE local validator workflow: **unverified**, missing CRE_API_KEY; the dependent job is skipped. Production DON and live Privy enforcement are separate unverified checks.' >> "$GITHUB_STEP_SUMMARY"
+          fi
 
   solana-host:
     name: R5-R6 Solana workspace (fmt, clippy, tests, vectors)
@@ -121,6 +160,8 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: solana
+          cache-targets: 'false'
+          prefix-key: cp10-registry-only
       - run: cargo fmt --all --check
       - run: cargo clippy --workspace --all-targets -- -D warnings
       # The CU benchmark needs the SBF build of the bench program; it runs in solana-sbf.
@@ -152,9 +193,6 @@ jobs:
     name: Solana on-chain build + CU benchmark (Agave 4.1.2, platform-tools v1.57) + R7/R8
     runs-on: ubuntu-24.04
     timeout-minutes: 60
-    env:
-      # Keep host tests on the same build profile as cu-check.sh.
-      CARGO_PROFILE_DEV_DEBUG: "0"
     defaults:
       run:
         working-directory: solana
@@ -187,6 +225,8 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: solana
+          cache-targets: 'false'
+          prefix-key: cp10-registry-only
       - name: Build every program for SBF (fail on stack-frame overflow, which cargo-build-sbf only prints)
         # `shell: bash` runs `bash -eo pipefail`, so a failed cargo-build-sbf fails the step even
         # though its output is piped through tee (the default shell has no pipefail). Stale .so files
@@ -240,30 +280,85 @@ jobs:
           npm run check:manifest-schema --prefix solana/clients
           npm test --prefix solana/clients
           cargo +1.96.0 test --manifest-path solana/Cargo.toml -p eros-engine-tests --test client_layouts
-      - name: CP09 preview math and SDK prerequisites
-        run: rustup target add wasm32-unknown-unknown
-      - uses: taiki-e/install-action@v2
-        with:
-          tool: wasm-bindgen@0.2.130
-      - name: CP09 package builds, types and SDK regressions
+      - name: Package only public programs for service jobs on fresh runners
         working-directory: .
         run: |
-          sh solana/clients/preview-math/build.sh
-          npm ci --prefix packages/chain --no-audit --no-fund
-          npm run build --prefix packages/chain
-          npm ci --prefix packages/risk-sdk --no-audit --no-fund
-          (cd oracle && bun install --frozen-lockfile)
-          for p in oracle-sdk feedspec oracle-cli; do
-            (cd "oracle/packages/$p" && bun run typecheck && bun test)
-          done
-          npm test --prefix packages/risk-sdk
-          npm ci --prefix packages/pricefeed --no-audit --no-fund
-          npm run build --prefix packages/pricefeed
-          npm ci --prefix frontend --no-audit --no-fund
-          npm ci --prefix solana/tests/cp09 --no-audit --no-fund
-          npm run typecheck --prefix solana/tests/cp09
-      - name: CP09 real validator manifest, SDK signatures and both adapter journeys
-        working-directory: .
+          artifact_dir="$RUNNER_TEMP/solana-service-programs"
+          mkdir -p "$artifact_dir/solana/target/deploy" "$artifact_dir/solana/tests/fixtures"
+          cp solana/target/deploy/*.so solana/target/deploy/mock_forwarder.pubkey "$artifact_dir/solana/target/deploy/"
+          cp solana/tests/fixtures/openbook_v2.so "$artifact_dir/solana/tests/fixtures/"
+          git rev-parse HEAD > "$artifact_dir/SOURCE_COMMIT"
+          cd "$artifact_dir"
+          sha256sum SOURCE_COMMIT solana/target/deploy/*.so solana/target/deploy/mock_forwarder.pubkey solana/tests/fixtures/openbook_v2.so > SHA256SUMS
+      - uses: actions/upload-artifact@v4
+        with:
+          name: solana-service-programs
+          path: ${{ runner.temp }}/solana-service-programs/
+          if-no-files-found: error
+          retention-days: 1
+      - name: Runner disk usage
+        if: always()
+        run: df -h
+
+  service-validators:
+    name: Real validator - ${{ matrix.workflow }}
+    needs: solana-sbf
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        workflow: [cp09, transport-publisher, market-ops, native]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: true
+      - uses: ./.github/actions/prepare-solana-services
+        with:
+          validator: 'true'
+      - uses: foundry-rs/foundry-toolchain@v1
+        if: matrix.workflow == 'cp09'
+        with:
+          version: v1.8.3
+      - name: CP09 both adapter journeys, manifests and SDK signatures
+        if: matrix.workflow == 'cp09'
         run: |
           forge build --root contracts
           npm test --prefix packages/chain
+      - name: CP10 transport, scanner and publisher recovery
+        if: matrix.workflow == 'transport-publisher'
+        run: npm test --prefix packages/solana-tx
+      - name: CP10 keeper convergence, maker stress and market-operator regressions
+        if: matrix.workflow == 'market-ops'
+        working-directory: oracle/services/market-ops
+        run: bun run test
+      - name: CP08/CP10 native services on Agave and OpenBook
+        if: matrix.workflow == 'native'
+        run: bash solana/scripts/native-validator.sh
+
+  resolution-validator:
+    name: Real panel and CRE simulation (requires CRE_API_KEY)
+    needs: [solana-sbf, frontend]
+    if: needs.frontend.outputs.cre-ready == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/prepare-solana-services
+        with:
+          validator: 'true'
+      - name: Install pinned CRE CLI 1.36.0
+        run: |
+          archive="$RUNNER_TEMP/cre_linux_amd64.tar.gz"
+          curl -fsSL https://github.com/smartcontractkit/cre-cli/releases/download/v1.36.0/cre_linux_amd64.tar.gz -o "$archive"
+          echo "44cc1eba84eb52a4405fbd3f0bf36971a1440711b0ae0b47df01cb9d537e3a94  $archive" | sha256sum --check
+          mkdir -p "$RUNNER_TEMP/cre-cli"
+          tar -xzf "$archive" -C "$RUNNER_TEMP/cre-cli"
+          install -m 755 "$RUNNER_TEMP/cre-cli/cre_v1.36.0_linux_amd64" "$RUNNER_TEMP/cre-cli/cre"
+          echo "$RUNNER_TEMP/cre-cli" >> "$GITHUB_PATH"
+      - name: Panel restarts, committee signatures and CRE duplicate no-op
+        env:
+          CRE_API_KEY: ${{ secrets.CRE_API_KEY }}
+        run: |
+          cre version
+          bash oracle/services/panel-runner/test/solana-validator.sh

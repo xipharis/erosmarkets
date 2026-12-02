@@ -1,6 +1,6 @@
 // Collects committee signatures, each checked as the contract will: EOA signatures must recover the member (65 bytes,
 // low s); contract members must pass ERC-1271. Only unrevoked members of the proposal's trust set count.
-import { oracleDomain, recoverSigner, signReviewedProposal, sortCommitteeSigs } from '@eros-oracle/oracle-sdk'
+import { oracleDomain, recoverSigner, signReviewedProposal, sortCommitteeSigs, type ReviewedProposal } from '@eros-oracle/oracle-sdk'
 import { type Address, getAddress, type Hex, isAddressEqual } from 'viem'
 import type { LocalAccount } from 'viem/accounts'
 import { type CaseChain, RState, type Sig } from '../backend/types'
@@ -51,10 +51,13 @@ export async function collect(b: Bundle, chain: CaseChain): Promise<Collected> {
 
 /** Reasons the contract would refuse the bundle now; empty when it is current. */
 export async function staleness(b: Bundle, chain: CaseChain): Promise<string[]> {
-  const p = b.proposal
+  const identity = chain.chainId !== b.chainId || !isAddressEqual(chain.oracle, b.oracle) ? ['signed for another chain or oracle'] : []
+  return [...identity, ...await proposalStaleness(b.proposal, chain)]
+}
+
+export async function proposalStaleness(p: ReviewedProposal, chain: Pick<CaseChain, 'resolution' | 'now' | 'activeTrustSetId'>): Promise<string[]> {
   const [r, now] = await Promise.all([chain.resolution(p.marketId), chain.now()])
   const out: string[] = []
-  if (chain.chainId !== b.chainId || !isAddressEqual(chain.oracle, b.oracle)) out.push('signed for another chain or oracle')
   const early = r.state === RState.EarlyReview
   if (!early && r.state !== RState.Review && r.state !== RState.Open) out.push(`market is in state ${r.state}`)
   if (p.early !== early) out.push(early ? 'the market is in EarlyReview but the proposal is not early' : 'the proposal is early but the market is not in EarlyReview')

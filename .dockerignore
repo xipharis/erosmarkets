@@ -14,3 +14,9 @@ oracle/cache
 contracts/out
 contracts/cache
 artifacts/deployments/*/services/keys
+
+# Solana build output contains ephemeral deployer keys and validator state.
+solana/target
+solana/.anchor
+artifacts/port
+**/dist

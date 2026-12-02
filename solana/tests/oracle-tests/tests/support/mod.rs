@@ -2,6 +2,7 @@
 //! deterministic keys, transaction helpers and error names from the program log.
 #![allow(dead_code, clippy::arithmetic_side_effects, clippy::result_large_err)]
 
+pub mod cre;
 pub(crate) mod cu;
 pub mod lookup;
 pub mod validator;

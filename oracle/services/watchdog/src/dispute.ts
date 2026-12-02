@@ -9,15 +9,15 @@ import { assertLiveness, DISPUTE_MARGIN_SECS } from './timing'
 export { DISPUTE_MARGIN_SECS } from './timing'
 export const GAS_DISPUTE = 'disputeViaVenue'
 
-export type DisputeResult =
-  | { action: 'DISPUTED'; hash: Hex }
+export type DisputeResult<TxId extends string = Hex> =
+  | { action: 'DISPUTED'; hash: TxId }
   | { action: 'WAIT'; reason: string }
   | { action: 'PAGED'; reason: string }
 
-export async function actOnContradiction(p: Proposal, v: Verdict, chain: WatchdogChain, gas: GasTable, page: Page, margin = DISPUTE_MARGIN_SECS): Promise<DisputeResult> {
+export async function actOnContradiction<TxId extends string>(p: Proposal, v: Verdict, chain: WatchdogChain<TxId>, gas: GasTable, page: Page, margin = DISPUTE_MARGIN_SECS): Promise<DisputeResult<TxId>> {
   const id = p.marketId
   const what = `${PATH_NAME[p.path]} proposal ${OUTCOME_NAME[p.outcome]} on ${id}`
-  const pageOnly = async (reason: string): Promise<DisputeResult> => {
+  const pageOnly = async (reason: string): Promise<DisputeResult<TxId>> => {
     await page({ kind: 'CONTRADICTION', marketId: id, detail: `${what} contradicted (${v.reason}); not disputed: ${reason}`, data: { signals: v.signals } })
     return { action: 'PAGED', reason }
   }

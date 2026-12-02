@@ -34,6 +34,12 @@ test('transaction_failures_preserve_program_identity_and_runtime_details', () =>
   });
   assert.deepEqual(preflight.identity, inner.identity);
   assert.equal(preflight.instructionIndex, 2);
+  for (const [index, code] of [[2, 6001n], [2n, 6001], [2n, 6001n]] as const) {
+    const simulated = new SolanaTransactionError({ error: { InstructionError: [index, { Custom: code }] },
+      programAddresses: [EROS_ENGINE_PROGRAM_ADDRESS, EROS_ENGINE_PROGRAM_ADDRESS, EROS_ORACLE_PROGRAM_ADDRESS], logs: inner.logs });
+    assert.equal(simulated.instructionIndex, 2);
+    assert.equal(simulated.identity?.name, 'InvalidDependency');
+  }
   for (const logs of [[], [`Program log: Program ${EROS_ENGINE_PROGRAM_ADDRESS} failed: custom program error: 0x1771`]]) {
     const unknownSource = new SolanaTransactionError({ error: { InstructionError: [0, { Custom: 6001 }] },
       programAddresses: [EROS_ORACLE_PROGRAM_ADDRESS], logs });

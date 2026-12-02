@@ -110,8 +110,8 @@ export function decodeAnchorEvents(programAddress:string, bytes:Uint8Array): Anc
 }
 `);
   const kindType = { address: 'Address', bytes32: 'Uint8Array', u8: 'number', u32: 'number', u64: 'bigint', u256: 'bigint' };
-  const fields = layout.fields.map(field => {
-    const offset = layout.listingOffset + field.offset;
+  const decodeFields = (fields, base = 0) => fields.map(field => {
+    const offset = base + field.offset;
     const value = {
       address: `getAddressDecoder().decode(bytes, ${offset})`,
       bytes32: `new Uint8Array(bytes.slice(${offset}, ${offset + 32}))`,
@@ -123,8 +123,9 @@ export function decodeAnchorEvents(programAddress:string, bytes:Uint8Array): Anc
     if (!value) throw new Error(`Unsupported canonical layout field ${field.name}`);
     return `${field.name}: ${value}`;
   });
+  const fields = decodeFields(layout.fields, layout.listingOffset);
   await writeTs('layouts.ts', `import {createDecoder,getAddressDecoder,getU16Decoder,getU32Decoder,getU64Decoder,getU256Decoder,type Address,type Decoder,type ReadonlyUint8Array} from '@solana/kit';
-import {BOOK_ACCOUNT_DISCRIMINATOR,getBookAccountDecoder} from './engine/index.js';
+import {BOOK_ACCOUNT_DISCRIMINATOR,TRADER_TABLE_DISCRIMINATOR,getBookAccountDecoder,getTraderTableDecoder} from './engine/index.js';
 export const ENGINE_ACCOUNT_LAYOUT = ${JSON.stringify(layout.accounts)} as const;
 export type EngineListing = {${layout.fields.map(f => `${f.name}: ${kindType[f.kind]}`).join(';')}};
 /** Compiler-derived bridge for the IDL's opaque MarketAccount.engine bytes.
@@ -133,6 +134,51 @@ export type EngineListing = {${layout.fields.map(f => `${f.name}: ${kindType[f.k
 export function decodeEngineListing(bytes:ReadonlyUint8Array):EngineListing {
  if(bytes.length!==${layout.engineBytes}) throw new Error('Invalid engine state length');
  return {${fields.join(',')}};
+}
+export type EngineServiceState = {${layout.serviceFields.map(f => `${f.name}: ${kindType[f.kind]}`).join(';')}};
+/** Service cursors share the compiler-checked bridge used by the immutable listing. */
+export function decodeEngineServiceState(bytes:ReadonlyUint8Array):EngineServiceState {
+ if(bytes.length!==${layout.engineBytes}) throw new Error('Invalid engine state length');
+ return {${decodeFields(layout.serviceFields).join(',')}};
+}
+/** Read the configured fill limit, rather than assuming a deployment default. */
+export function getBookMaxFillsDecoder():Decoder<number> {
+ return createDecoder({read:(data,offset)=>{
+  const bytes=data.subarray(offset);
+  if(!BOOK_ACCOUNT_DISCRIMINATOR.every((byte,i)=>bytes[i]===byte)) throw new Error('Invalid book discriminator');
+  const header=getBookAccountDecoder().decode(bytes);
+  if(bytes.length!==${layout.accounts.bookFixedBytes}+header.capacity*${layout.accounts.orderBytes}) throw new Error('Invalid book account length');
+  return [bytes[${layout.accounts.headerBytes+layout.bookMaxFillsOffset}],data.length];
+ }});
+}
+export type BookServiceOrder = {orderId:number;owner:number;size:bigint;tick:number;isBuy:boolean;marketEpoch:bigint;accountEpoch:bigint;expirySlot:bigint};
+/** Physical live rows, including invalidated epochs, so maker cleanup can remove them. */
+export function decodeBookOrders(bytes:ReadonlyUint8Array):BookServiceOrder[] {
+ if(!BOOK_ACCOUNT_DISCRIMINATOR.every((byte,i)=>bytes[i]===byte)) throw new Error('Invalid book discriminator');
+ const header=getBookAccountDecoder().decode(bytes);
+ if(bytes.length!==${layout.accounts.bookFixedBytes}+header.capacity*${layout.accounts.orderBytes}) throw new Error('Invalid book account length');
+ const orders:BookServiceOrder[]=[];
+ for(let slot=1;slot<header.capacity;slot++) {
+  const base=${layout.accounts.bookFixedBytes}+slot*${layout.accounts.orderBytes};
+  const flags=bytes[base+${layout.order.flags}], size=getU64Decoder().decode(bytes,base+${layout.order.size});
+  if(!(flags & ${layout.order.liveFlag})||size===0n) continue;
+  orders.push({orderId:(bytes[base+${layout.order.generation}]*2**${layout.order.slotBits})+slot,
+   owner:getU32Decoder().decode(bytes,base+${layout.order.owner}),size,tick:getU16Decoder().decode(bytes,base+${layout.order.tick}),
+   isBuy:!!(flags & ${layout.order.buyFlag}),marketEpoch:getU64Decoder().decode(bytes,base+${layout.order.marketEpoch}),
+   accountEpoch:getU64Decoder().decode(bytes,base+${layout.order.accountEpoch}),expirySlot:getU64Decoder().decode(bytes,base+${layout.order.expirySlot})});
+ }
+ return orders;
+}
+/** Trader ids are one-based; the table header and complete row length are checked. */
+export function getTraderAccountEpochDecoder(traderId:number):Decoder<bigint> {
+ if(!Number.isInteger(traderId)||traderId<1) throw new Error('Invalid trader id');
+ return createDecoder({read:(data,offset)=>{
+  const bytes=data.subarray(offset);
+  if(!TRADER_TABLE_DISCRIMINATOR.every((byte,i)=>bytes[i]===byte)) throw new Error('Invalid trader table discriminator');
+  const header=getTraderTableDecoder().decode(bytes);
+  if(bytes.length!==${layout.accounts.headerBytes}+header.rows*${layout.accounts.rowBytes}||traderId>header.rows) throw new Error('Invalid trader table length or id');
+  return [getU64Decoder().decode(bytes,${layout.accounts.headerBytes}+(traderId-1)*${layout.accounts.rowBytes}+${layout.traderAccountEpochOffset}),data.length];
+ }});
 }
 export type BookOrder = { owner:number; size:bigint; tick:number; isBuy:boolean };
 /** Decode one public u32 order id from the canonical slab, refusing stale generations. */

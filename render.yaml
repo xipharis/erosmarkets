@@ -16,3 +16,15 @@ services:
     envVars:
       - key: EROS_SUPERVISOR_CONFIG
         value: tmp/redeploy-20261011/supervisor.json
+  - type: worker
+    name: eros-solana-market-supervisor
+    runtime: docker
+    dockerfilePath: ./Dockerfile
+    dockerCommand: node scripts/ops/solana-supervisor.mjs run /etc/secrets/solana-supervisor.json
+    plan: starter
+    numInstances: 1
+    autoDeploy: false
+    disk:
+      name: eros-solana-private
+      mountPath: /app/tmp/solana
+      sizeGB: 1

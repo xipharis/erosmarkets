@@ -6,7 +6,7 @@ import type { Hex } from 'viem'
 import { EvidenceStore, hashFromURI } from './store'
 import {
   type Case,
-  type CaseChain,
+  type CaseReads,
   type CaseItem,
   type Choice,
   CHOICES,
@@ -22,7 +22,7 @@ export const T_R_SECS = 2n * 3600n
 /** A reviewer's re-snapshot when given, else the panel's. */
 export type EvidenceChoice = { evidenceHash: Hex; evidenceURI: string }
 
-export async function buildCase(id: Hex, chain: CaseChain, store: EvidenceStore, evidence?: EvidenceChoice): Promise<Case> {
+export async function buildCase<Key extends string>(id: Hex, chain: CaseReads<Key>, store: EvidenceStore, evidence?: EvidenceChoice): Promise<Case<Key>> {
   const [r, core, text, panelEv, now] = await Promise.all([
     chain.resolution(id),
     chain.core(id),

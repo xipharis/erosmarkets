@@ -12,7 +12,9 @@ import {
 } from '@solana/kit';
 import {
   BOOK_ACCOUNT_DISCRIMINATOR,
+  TRADER_TABLE_DISCRIMINATOR,
   getBookAccountDecoder,
+  getTraderTableDecoder,
 } from './engine/index.js';
 export const ENGINE_ACCOUNT_LAYOUT = {
   bookFixedBytes: 48320,
@@ -85,6 +87,113 @@ export function decodeEngineListing(bytes: ReadonlyUint8Array): EngineListing {
     template: bytes[2405],
     fundingEnabled: bytes[2406],
   };
+}
+export type EngineServiceState = {
+  participants: bigint;
+  marketOrderEpoch: bigint;
+  cursor: bigint;
+  sweepCount: bigint;
+  lastEconomicTime: bigint;
+  epochId: bigint;
+  epochEnd: bigint;
+  work: number;
+  halted: number;
+  sourceLastSequence: bigint;
+  sourceLastObservedAt: bigint;
+  sourceConfigured: number;
+};
+/** Service cursors share the compiler-checked bridge used by the immutable listing. */
+export function decodeEngineServiceState(
+  bytes: ReadonlyUint8Array,
+): EngineServiceState {
+  if (bytes.length !== 9248) throw new Error('Invalid engine state length');
+  return {
+    participants: getU64Decoder().decode(bytes, 8),
+    marketOrderEpoch: getU64Decoder().decode(bytes, 24),
+    cursor: getU64Decoder().decode(bytes, 32),
+    sweepCount: getU64Decoder().decode(bytes, 40),
+    lastEconomicTime: getU64Decoder().decode(bytes, 80),
+    epochId: getU64Decoder().decode(bytes, 616),
+    epochEnd: getU64Decoder().decode(bytes, 632),
+    work: bytes[792],
+    halted: bytes[794],
+    sourceLastSequence: getU64Decoder().decode(bytes, 1560),
+    sourceLastObservedAt: getU64Decoder().decode(bytes, 1568),
+    sourceConfigured: bytes[1592],
+  };
+}
+/** Read the configured fill limit, rather than assuming a deployment default. */
+export function getBookMaxFillsDecoder(): Decoder<number> {
+  return createDecoder({
+    read: (data, offset) => {
+      const bytes = data.subarray(offset);
+      if (!BOOK_ACCOUNT_DISCRIMINATOR.every((byte, i) => bytes[i] === byte))
+        throw new Error('Invalid book discriminator');
+      const header = getBookAccountDecoder().decode(bytes);
+      if (bytes.length !== 48320 + header.capacity * 88)
+        throw new Error('Invalid book account length');
+      return [bytes[49], data.length];
+    },
+  });
+}
+export type BookServiceOrder = {
+  orderId: number;
+  owner: number;
+  size: bigint;
+  tick: number;
+  isBuy: boolean;
+  marketEpoch: bigint;
+  accountEpoch: bigint;
+  expirySlot: bigint;
+};
+/** Physical live rows, including invalidated epochs, so maker cleanup can remove them. */
+export function decodeBookOrders(
+  bytes: ReadonlyUint8Array,
+): BookServiceOrder[] {
+  if (!BOOK_ACCOUNT_DISCRIMINATOR.every((byte, i) => bytes[i] === byte))
+    throw new Error('Invalid book discriminator');
+  const header = getBookAccountDecoder().decode(bytes);
+  if (bytes.length !== 48320 + header.capacity * 88)
+    throw new Error('Invalid book account length');
+  const orders: BookServiceOrder[] = [];
+  for (let slot = 1; slot < header.capacity; slot++) {
+    const base = 48320 + slot * 88;
+    const flags = bytes[base + 14],
+      size = getU64Decoder().decode(bytes, base + 16);
+    if (!(flags & 4) || size === 0n) continue;
+    orders.push({
+      orderId: bytes[base + 15] * 2 ** 24 + slot,
+      owner: getU32Decoder().decode(bytes, base + 0),
+      size,
+      tick: getU16Decoder().decode(bytes, base + 12),
+      isBuy: !!(flags & 1),
+      marketEpoch: getU64Decoder().decode(bytes, base + 32),
+      accountEpoch: getU64Decoder().decode(bytes, base + 40),
+      expirySlot: getU64Decoder().decode(bytes, base + 48),
+    });
+  }
+  return orders;
+}
+/** Trader ids are one-based; the table header and complete row length are checked. */
+export function getTraderAccountEpochDecoder(
+  traderId: number,
+): Decoder<bigint> {
+  if (!Number.isInteger(traderId) || traderId < 1)
+    throw new Error('Invalid trader id');
+  return createDecoder({
+    read: (data, offset) => {
+      const bytes = data.subarray(offset);
+      if (!TRADER_TABLE_DISCRIMINATOR.every((byte, i) => bytes[i] === byte))
+        throw new Error('Invalid trader table discriminator');
+      const header = getTraderTableDecoder().decode(bytes);
+      if (bytes.length !== 48 + header.rows * 928 || traderId > header.rows)
+        throw new Error('Invalid trader table length or id');
+      return [
+        getU64Decoder().decode(bytes, 48 + (traderId - 1) * 928 + 416),
+        data.length,
+      ];
+    },
+  });
 }
 export type BookOrder = {
   owner: number;

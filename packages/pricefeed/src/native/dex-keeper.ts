@@ -3,6 +3,67 @@ import { Keypair, PublicKey } from '@solana/web3.js';
 import { largeLE, pda, type DexChain, type EngineState } from './dex-chain.js';
 import { uintLE } from './dex-observation.js';
 import { breakerReady, quoteTicks } from './dex-plans.js';
+import { createHash } from 'node:crypto';
+import { join } from 'node:path';
+import { setTimeout as sleep } from 'node:timers/promises';
+import { address, createKeyPairSignerFromBytes, createSolanaRpc, type Instruction, type TransactionSigner } from '@solana/kit';
+import { assertLocalSolanaWrites, createSolanaChain } from '@eros/chain/solana';
+import { SolanaTxJournal, SolanaTxService, type SolanaFeeBudget, type TxRecord } from '@eros/solana-tx';
+
+/** CP10 installs this once before invoking the existing native policy loops. */
+export async function durableNativeTransport(c: DexChain, stateDirectory: string,
+  roles: { name: string; keypair: Keypair; budget: SolanaFeeBudget }[]) {
+  c.assertWritable();
+  const genesisHash = await c.rpc.getGenesisHash();
+  assertLocalSolanaWrites(c.rpc.rpcEndpoint, genesisHash);
+  if (new Set(roles.map(role => role.keypair.publicKey.toBase58())).size !== roles.length) throw new Error('SOLANA_ROLE_KEYS_MUST_BE_DISTINCT');
+  const services = new Map<string, { journal: SolanaTxJournal; service: SolanaTxService; signer: TransactionSigner }>();
+  const settle = async (service: SolanaTxService, initial: TxRecord) => {
+    let record = initial;
+    while (record.status !== 'finalized') { await sleep(200); record = await service.resume(record.id); }
+    if (record.outcome !== 'succeeded' || !record.receipt) throw new Error('NATIVE_FINALIZED_OPERATION_FAILED:' + record.signature);
+    return record.signature;
+  };
+  try {
+    for (const role of roles) {
+      const signer = await createKeyPairSignerFromBytes(role.keypair.secretKey);
+      const journal = new SolanaTxJournal({ path: join(stateDirectory, role.name + '.sqlite'), budget: role.budget,
+        identity: { genesisHash, role: 'native-' + role.name, payer: signer.address } });
+      const service = new SolanaTxService({ chain: createSolanaChain({ rpcUrl: c.rpc.rpcEndpoint, signer, commitment: 'finalized' }),
+        rpc: createSolanaRpc(c.rpc.rpcEndpoint), signer, journal });
+      services.set(signer.address, { journal, service, signer });
+      // Reconcile every recorded send before the restarted policy loop reads a new plan.
+      for (const record of journal.list()) {
+        if (record.status !== 'finalized') await settle(service, record);
+        else if (record.outcome !== 'succeeded') throw new Error('NATIVE_FINALIZED_OPERATION_FAILED:' + record.signature);
+      }
+    }
+    c.setSendPort(async (payer, instructions, extra) => {
+      const runtime = services.get(payer.publicKey.toBase58());
+      if (!runtime || extra.length) throw new Error('NATIVE_UNCONFIGURED_SIGNER_ROLE');
+      const { signer } = runtime;
+      const converted: Instruction[] = instructions.map(ix => ({ programAddress: address(ix.programId.toBase58()), data: ix.data,
+        accounts: ix.keys.map(meta => {
+          if (meta.isSigner && !meta.pubkey.equals(payer.publicKey)) throw new Error('NATIVE_UNCONFIGURED_SIGNER_ROLE');
+          return { address: address(meta.pubkey.toBase58()), role: (Number(meta.isWritable) | Number(meta.isSigner) << 1) as 0 | 1 | 2 | 3,
+            ...(meta.isSigner ? { signer } : {}) };
+        }) }));
+      // A replayable state/cursor identity, including the genuine sample slot for
+      // recurring captures. No random operation id or new native retry transport.
+      const keys = [...new Map(instructions.flatMap(ix => ix.keys.filter(meta => meta.isWritable))
+        .map(meta => [meta.pubkey.toBase58(), meta.pubkey])).values()];
+      const accounts = await c.rpc.getMultipleAccountsInfo(keys, 'finalized');
+      const hash = createHash('sha256').update(genesisHash).update(c.marketId);
+      for (const [i, key] of keys.entries()) hash.update(key.toBuffer()).update(accounts[i]?.data ?? Buffer.alloc(0));
+      for (const ix of instructions) hash.update(ix.programId.toBuffer()).update(ix.data);
+      const sample = c.engineIdl.instructions.find(ix => ix.name === 'sample_perp')!.discriminator;
+      if (instructions.some(ix => ix.programId.equals(c.engineId) && ix.data.subarray(0, 8).equals(Buffer.from(sample))))
+        hash.update(String(await c.rpc.getSlot('finalized')));
+      return settle(runtime.service, await runtime.service.submit({ id: 'native:' + hash.digest('hex'), instructions: converted }));
+    });
+    return { close() { for (const { journal } of services.values()) journal.close(); } };
+  } catch (error) { for (const { journal } of services.values()) journal.close(); throw error; }
+}
 
 export function envUint(name: string, fallback: string): bigint {
   const v = process.env[name] ?? fallback;

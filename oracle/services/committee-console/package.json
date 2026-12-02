@@ -9,7 +9,8 @@
   "scripts": {
     "test": "bun test --path-ignore-patterns='test/fork/**'",
     "test:fork": "bun test test/fork",
-    "console": "bun src/ui/main.ts"
+    "console": "bun src/ui/main.ts",
+    "start:solana": "node --import tsx src/solana-main.ts"
   },
   "dependencies": {
     "@eros-oracle/feedspec": "workspace:*",
@@ -17,6 +18,10 @@
     "@eros-oracle/panel-runner": "workspace:*",
     "@eros-oracle/snapshotter": "workspace:*",
     "viem": "2.57.2",
-    "zod": "4.6.5"
+    "zod": "4.6.5",
+    "@eros/chain": "file:../../../packages/chain",
+    "@eros/solana-tx": "file:../../../packages/solana-tx",
+    "@eros/solana-clients": "file:../../../solana/clients",
+    "@solana/kit": "8.6.0"
   }
 }

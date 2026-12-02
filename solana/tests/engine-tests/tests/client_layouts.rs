@@ -1,6 +1,8 @@
 //! The Anchor IDL exposes the engine state as bytes. This is the single bridge
 //! for its immutable listing: every offset is computed by the Rust compiler.
-use eros_risk::state::{ConfigState, ListingS, Market};
+use eros_risk::state::{
+    AccountS, AcctState, ConfigState, EpochS, ListingS, Market, PriceState, TraderRow,
+};
 use serde_json::json;
 use std::mem::{offset_of, size_of};
 
@@ -27,6 +29,9 @@ fn generated_client_listing_layout_matches_canonical_rust() {
             "flags": offset_of!(eros_book::Order, flags),
             "generation": offset_of!(eros_book::Order, gen),
             "size": offset_of!(eros_book::Order, size),
+            "marketEpoch": offset_of!(eros_book::Order, market_epoch),
+            "accountEpoch": offset_of!(eros_book::Order, account_epoch),
+            "expirySlot": offset_of!(eros_book::Order, expiry_slot),
             "liveFlag": eros_book::FLAG_LIVE,
             "buyFlag": eros_book::FLAG_BUY,
             "slotMask": eros_book::SLOT_MASK,
@@ -35,6 +40,22 @@ fn generated_client_listing_layout_matches_canonical_rust() {
         "engineBytes": size_of::<Market>(),
         "listingOffset": offset_of!(Market, cfg) + offset_of!(ConfigState, listing),
         "listingBytes": size_of::<ListingS>(),
+        "bookMaxFillsOffset": offset_of!(eros_book::BookHeader, max_fills),
+        "traderAccountEpochOffset": offset_of!(TraderRow, acct) + offset_of!(AccountS, order_epoch),
+        "serviceFields": [
+            {"name":"participants", "kind":"u64", "offset":offset_of!(Market, acct) + offset_of!(AcctState, participant_count)},
+            {"name":"marketOrderEpoch", "kind":"u64", "offset":offset_of!(Market, acct) + offset_of!(AcctState, market_order_epoch)},
+            {"name":"cursor", "kind":"u64", "offset":offset_of!(Market, acct) + offset_of!(AcctState, cursor)},
+            {"name":"sweepCount", "kind":"u64", "offset":offset_of!(Market, acct) + offset_of!(AcctState, sweep_count)},
+            {"name":"lastEconomicTime", "kind":"u64", "offset":offset_of!(Market, acct) + offset_of!(AcctState, last_economic_time)},
+            {"name":"epochId", "kind":"u64", "offset":offset_of!(Market, acct) + offset_of!(AcctState, epoch) + offset_of!(EpochS, id)},
+            {"name":"epochEnd", "kind":"u64", "offset":offset_of!(Market, acct) + offset_of!(AcctState, epoch) + offset_of!(EpochS, end)},
+            {"name":"work", "kind":"u8", "offset":offset_of!(Market, acct) + offset_of!(AcctState, work)},
+            {"name":"halted", "kind":"u8", "offset":offset_of!(Market, acct) + offset_of!(AcctState, halted)},
+            {"name":"sourceLastSequence", "kind":"u64", "offset":offset_of!(Market, price) + offset_of!(PriceState, source_last_sequence)},
+            {"name":"sourceLastObservedAt", "kind":"u64", "offset":offset_of!(Market, price) + offset_of!(PriceState, source_last_observed_at)},
+            {"name":"sourceConfigured", "kind":"u8", "offset":offset_of!(Market, price) + offset_of!(PriceState, source_configured)}
+        ],
         "fields": [
             field!(market_id, "marketId", "bytes32"),
             field!(token, "token", "address"),

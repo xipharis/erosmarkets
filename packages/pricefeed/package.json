@@ -48,7 +48,12 @@
     "@openbook-dex/openbook-v2": "0.2.10",
     "@solana/spl-token": "0.4.14",
     "@solana/web3.js": "1.98.4",
-    "viem": "2.57.2"
+    "viem": "2.57.2",
+    "@eros/chain": "file:../chain",
+    "@eros/solana-tx": "file:../solana-tx",
+    "@eros/solana-clients": "file:../../solana/clients",
+    "@solana/kit": "8.6.0",
+    "@eros-oracle/oracle-sdk": "file:../../oracle/packages/oracle-sdk"
   },
   "devDependencies": {
     "@types/bn.js": "5.1.6",

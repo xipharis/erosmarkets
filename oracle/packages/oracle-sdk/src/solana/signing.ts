@@ -55,16 +55,16 @@ export function ed25519Instruction(signatures: readonly SignedDigest[]): Instruc
   if (signatures.length < 1 || signatures.length > 6) throw new RangeError('ed25519 bundle requires 1..6 signatures (SD-30)')
   const entries = signatures.map(value => ({ ...value, key: getAddressEncoder().encode(value.signer) }))
   entries.sort((a, b) => {
-    for (let i = 0; i < 32; i++) if (a.key[i] !== b.key[i]) return a.key[i] - b.key[i]
+    for (let i = 0; i < 32; i++) if (a.key[i] !== b.key[i]) return a.key[i]! - b.key[i]!
     return 0
   })
-  const message = entries[0].message
+  const message = entries[0]!.message
   if (message.length !== 32) throw new RangeError('ed25519 digest must be 32 bytes')
   for (let i = 0; i < entries.length; i++) {
-    const entry = entries[i]
+    const entry = entries[i]!
     if (entry.signature.length !== 64 || entry.message.length !== 32 || entry.message.some((v, j) => v !== message[j]))
       throw new Error('ed25519 bundle must contain 64-byte signatures over the same digest')
-    if (i > 0 && entry.signer === entries[i - 1].signer) throw new Error('duplicate committee signer')
+    if (i > 0 && entry.signer === entries[i - 1]!.signer) throw new Error('duplicate committee signer')
   }
   const headerBytes = 2 + entries.length * 14
   const data = new Uint8Array(headerBytes + 32 + entries.length * 96)
@@ -76,8 +76,8 @@ export function ed25519Instruction(signatures: readonly SignedDigest[]): Instruc
     const signatureOffset = keyOffset + 32
     const fields = [signatureOffset, 65535, keyOffset, 65535, headerBytes, 32, 65535]
     fields.forEach((value, field) => view.setUint16(2 + i * 14 + field * 2, value, true))
-    data.set(entries[i].key, keyOffset)
-    data.set(entries[i].signature, signatureOffset)
+    data.set(entries[i]!.key, keyOffset)
+    data.set(entries[i]!.signature, signatureOffset)
   }
   return { programAddress: address('Ed25519SigVerify111111111111111111111111111'), accounts: [], data }
 }

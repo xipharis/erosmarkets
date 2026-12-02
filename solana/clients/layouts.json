@@ -7,6 +7,7 @@
     "reserveBytes": 45152,
     "rowBytes": 928
   },
+  "bookMaxFillsOffset": 1,
   "engineBytes": 9248,
   "eventCpiTag": [
     228,
@@ -158,14 +159,80 @@
   "listingBytes": 576,
   "listingOffset": 1832,
   "order": {
+    "accountEpoch": 40,
     "buyFlag": 1,
+    "expirySlot": 48,
     "flags": 14,
     "generation": 15,
     "liveFlag": 4,
+    "marketEpoch": 32,
     "owner": 0,
     "size": 16,
     "slotBits": 24,
     "slotMask": 16777215,
     "tick": 12
-  }
+  },
+  "serviceFields": [
+    {
+      "kind": "u64",
+      "name": "participants",
+      "offset": 8
+    },
+    {
+      "kind": "u64",
+      "name": "marketOrderEpoch",
+      "offset": 24
+    },
+    {
+      "kind": "u64",
+      "name": "cursor",
+      "offset": 32
+    },
+    {
+      "kind": "u64",
+      "name": "sweepCount",
+      "offset": 40
+    },
+    {
+      "kind": "u64",
+      "name": "lastEconomicTime",
+      "offset": 80
+    },
+    {
+      "kind": "u64",
+      "name": "epochId",
+      "offset": 616
+    },
+    {
+      "kind": "u64",
+      "name": "epochEnd",
+      "offset": 632
+    },
+    {
+      "kind": "u8",
+      "name": "work",
+      "offset": 792
+    },
+    {
+      "kind": "u8",
+      "name": "halted",
+      "offset": 794
+    },
+    {
+      "kind": "u64",
+      "name": "sourceLastSequence",
+      "offset": 1560
+    },
+    {
+      "kind": "u64",
+      "name": "sourceLastObservedAt",
+      "offset": 1568
+    },
+    {
+      "kind": "u8",
+      "name": "sourceConfigured",
+      "offset": 1592
+    }
+  ],
+  "traderAccountEpochOffset": 416
 }

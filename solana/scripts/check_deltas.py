@@ -4,7 +4,7 @@
 - Every `### SD-xx` in docs_port/SPEC_DELTAS.md has Tests, Approval and Status lines, and names at
   least one test with its owning checkpoint, as `test_name` (CPnn).
 - Every SD-xx cited in docs_port/MAPPING.md, CAPACITY.md or the checkpoint files exists.
-- Reports which named tests exist under solana/ yet (a Rust `#[test] fn name(`, a Python
+- Reports which named tests exist in repository sources (a Rust `#[test] fn name(`, a Python
   `def test_name(`, a TS `test("name"` / `it("name"`); a helper a test calls does not count.
 - Missing tests fail once their owning checkpoint is done; future checkpoints remain pending.
 
@@ -15,13 +15,14 @@ from __future__ import annotations
 
 import re
 import sys
+import os
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 DELTAS = ROOT / "docs_port" / "SPEC_DELTAS.md"
 STATUS = ROOT / "docs_port" / "STATUS.md"
 CITING = [ROOT / "docs_port" / "MAPPING.md", ROOT / "docs_port" / "CAPACITY.md", *sorted((ROOT / "docs_port").glob("CP*.md"))]
-SEARCH_ROOT = ROOT / "solana"
+SEARCH_ROOT = ROOT
 SOURCE_SUFFIXES = {".rs", ".py", ".ts", ".mjs", ".js"}
 
 HEADING = re.compile(r"^### (SD-\d{2}[a-z]?) · (.+)$")
@@ -50,9 +51,13 @@ def existing_test_names() -> set[str]:
     names: set[str] = set()
     pattern = re.compile(
         r"(?:#\[test\]\s*(?:#\[[^\]]*\]\s*)*fn\s+|\bdef\s+(?=test_)|\b(?:test|it)\(\s*[\"'])([a-z][a-z0-9_]+)")
-    for path in SEARCH_ROOT.rglob("*"):
-        if path.suffix in SOURCE_SUFFIXES and "target" not in path.parts and "node_modules" not in path.parts:
-            names.update(pattern.findall(path.read_text(errors="ignore")))
+    excluded = {".git", "node_modules", "target", "dist", "artifacts", ".next", "out", "cache", "tmp", ".venv", "vendor", "lib"}
+    for directory, directories, files in os.walk(SEARCH_ROOT):
+        directories[:] = [name for name in directories if name not in excluded]
+        for name in files:
+            path = Path(directory) / name
+            if path.suffix in SOURCE_SUFFIXES:
+                names.update(pattern.findall(path.read_text(errors="ignore")))
     return names
 
 

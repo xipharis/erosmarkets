@@ -8,7 +8,7 @@ export const HEARTBEAT_EVERY_SECS = 600n
 export const GAS_HEARTBEAT = 'watchdogHeartbeat'
 
 /** Returns the transaction hash, or null when no heartbeat was due. */
-export async function beat(chain: WatchdogChain, gas: GasTable): Promise<Hex | null> {
+export async function beat<TxId extends string>(chain: WatchdogChain<TxId>, gas: GasTable): Promise<TxId | null> {
   const [now, last] = await Promise.all([chain.now(), chain.lastHeartbeat()])
   if (now < last + HEARTBEAT_EVERY_SECS) return null // last = 0: never sent
   return chain.heartbeat(gasLimit(gas, GAS_HEARTBEAT))
@@ -17,7 +17,7 @@ export async function beat(chain: WatchdogChain, gas: GasTable): Promise<Hex | n
 export type FloatStatus = { float: bigint; liveBonds: bigint; live: { marketId: Hex; assertionId: Hex; bond: bigint }[]; short: boolean }
 
 /** WATCHDOG_FLOAT against the summed bonds of live (undisputed, unsettled, unexpired) assertions. */
-export async function floatStatus(chain: WatchdogChain, asserted: ReadonlyMap<Hex, Hex>): Promise<FloatStatus> {
+export async function floatStatus(chain: WatchdogChain<string>, asserted: ReadonlyMap<Hex, Hex>): Promise<FloatStatus> {
   const now = await chain.now()
   const live: FloatStatus['live'] = []
   for (const [marketId, assertionId] of asserted) {

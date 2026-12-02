@@ -36,7 +36,11 @@
     "react": "19.3.0",
     "react-dom": "19.3.0",
     "viem": "2.57.2",
-    "wagmi": "3.7.7"
+    "wagmi": "3.7.7",
+    "@eros/chain": "file:../packages/chain",
+    "@eros/solana-tx": "file:../packages/solana-tx",
+    "@solana-program/compute-budget": "0.20.0",
+    "@solana-program/token": "0.18.0"
   },
   "devDependencies": {
     "@playwright/test": "1.63.0",

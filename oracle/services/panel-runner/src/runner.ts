@@ -17,6 +17,8 @@ import type { ModelOutcome } from './models/client'
 import { buildCall, type PinnedPrompt, promptFor } from './prompts'
 import { type DigestSigner, signPanelResult } from './signer'
 import { SubmissionStore } from './submissions'
+import type { SolanaPanelSubmissions } from './solana-submissions.js'
+import { setTimeout as sleep } from 'node:timers/promises'
 
 export const RState = { None: 0, EarlyCheck: 1, EarlyReview: 2, L1Pending: 3, L2Pending: 4, Review: 5 } as const
 export const Phase = { EARLY: 1, POST_T: 2 } as const
@@ -72,6 +74,7 @@ export type RunResult = {
   calibratedBps: number[]
   scan: Scan
   sent?: Hex
+  signature?: string
   confirmed?: boolean
   skipped?: string
 }
@@ -91,8 +94,10 @@ export type PanelRecord = {
 }
 
 export type RunnerDeps = {
-  chain: PanelChain
-  signer: DigestSigner
+  chain: PanelChain | Omit<PanelChain, 'chainId' | 'oracle' | 'simulate' | 'send' | 'submissionStatus'>
+  signer?: DigestSigner
+  /** Solana transport; model, snapshot and routing policy are shared. */
+  solana?: SolanaPanelSubmissions
   prompts: readonly PinnedPrompt[]
   /** A market's modelIdHashes pick three of these. */
   models: readonly string[]
@@ -138,13 +143,15 @@ export function preRoute(phase: number, labels: number[], bps: number[], flags: 
 export async function runOnce(id: Hex, d: RunnerDeps): Promise<RunResult | null> {
   const log = d.log ?? quiet
   const c = d.chain
-  const store = new SubmissionStore(d.snapshotDir, c.chainId, c.oracle)
-  const previous = store.read(id)
+  const evm = d.solana ? undefined : d.chain as PanelChain
+  const store = d.solana ? undefined : new SubmissionStore(d.snapshotDir, evm!.chainId, evm!.oracle)
+  const previous = d.solana ? d.solana.read(id) : store!.read(id)
+  if (d.solana && previous && ['broadcasting', 'pending'].includes(previous.status)) return d.solana.resume(id)
   if (previous?.status === 'broadcasting') throw new Error('Panel broadcast outcome unknown; reconcile the submission journal before retrying')
   if (previous?.status === 'pending') {
-    const status = await c.submissionStatus(previous.result.sent!, id, previous.result.phase, previous.result.evidenceHash)
+    const status = await evm!.submissionStatus(previous.result.sent! as Hex, id, previous.result.phase, previous.result.evidenceHash)
     if (status === 'pending') return previous.result
-    store.write(id, { ...previous, status, result: { ...previous.result, confirmed: status === 'confirmed' } })
+    store!.write(id, { ...previous, status, result: { ...previous.result, confirmed: status === 'confirmed' } })
     if (status === 'reverted') throw new FinalizedSubmissionReverted()
     return { ...previous.result, confirmed: true }
   }
@@ -191,8 +198,8 @@ export async function runOnce(id: Hex, d: RunnerDeps): Promise<RunResult | null>
   const base: RunResult = { id, phase, route, evidenceHash: evHash, evidenceURI: uri, outcomes, calibratedBps: bps, scan }
   if (route === 'NotYet') return { ...base, skipped: 'NOT_YET majority: the market stays in L2Pending' }
   const key = route === 'AutoPropose' ? GAS_KEY_AUTO : GAS_KEY
-  let gas: bigint
-  try {
+  let gas = 0n
+  if (!d.solana) try {
     gas = gasLimit(d.gas, key)
   } catch {
     log('error', 'no measured gas limit for this route: not sent', { marketId: id, route, gasKey: key })
@@ -212,15 +219,17 @@ export async function runOnce(id: Hex, d: RunnerDeps): Promise<RunResult | null>
     trustSetId: phase === Phase.EARLY ? await c.activeTrustSetId() : m.trustSetId,
     deadline: (await c.now()) + SIGNATURE_TTL_SECS,
   }
-  const { signature } = await signPanelResult(d.signer, c.chainId, c.oracle, result)
-  await c.simulate(id, result, uri, signature)
-  store.write(id, { key: keyForEntry, status: 'broadcasting', result: base })
-  const sent = await c.send(id, result, uri, signature, gas)
+  if (d.solana) return d.solana.submit(keyForEntry, base, result)
+  if (!d.signer) throw new RunnerConfigError('Missing EVM panel attestor')
+  const { signature } = await signPanelResult(d.signer, evm!.chainId, evm!.oracle, result)
+  await evm!.simulate(id, result, uri, signature)
+  store!.write(id, { key: keyForEntry, status: 'broadcasting', result: base })
+  const sent = await evm!.send(id, result, uri, signature, gas)
   const pending = { ...base, sent }
-  store.write(id, { key: keyForEntry, status: 'pending', result: pending })
+  store!.write(id, { key: keyForEntry, status: 'pending', result: pending })
   log('info', 'panel result sent', { marketId: id, route, hash: sent, flags: scan.flags, labels })
-  const status = await c.submissionStatus(sent, id, phase, evHash)
-  if (status !== 'pending') store.write(id, { key: keyForEntry, status, result: { ...pending, confirmed: status === 'confirmed' } })
+  const status = await evm!.submissionStatus(sent, id, phase, evHash)
+  if (status !== 'pending') store!.write(id, { key: keyForEntry, status, result: { ...pending, confirmed: status === 'confirmed' } })
   if (status === 'reverted') throw new FinalizedSubmissionReverted()
   return { ...pending, confirmed: status === 'confirmed' }
 }
@@ -236,7 +245,7 @@ export class PanelRunner {
   private readonly watch = new Map<Hex, Watch>()
 
   constructor(private readonly d: RunnerDeps) {
-    for (const id of new SubmissionStore(d.snapshotDir, d.chain.chainId, d.chain.oracle).ids()) this.seen.add(id)
+    for (const id of (d.solana ?? new SubmissionStore(d.snapshotDir, (d.chain as PanelChain).chainId, (d.chain as PanelChain).oracle)).ids()) this.seen.add(id)
   }
 
   async tick(): Promise<RunResult[]> {
@@ -245,7 +254,7 @@ export class PanelRunner {
     for (const s of await c.stateChanges()) this.seen.add(s.id.toLowerCase() as Hex)
     const now = await c.now()
     const out: RunResult[] = []
-    const store = new SubmissionStore(this.d.snapshotDir, c.chainId, c.oracle)
+    const store = this.d.solana ?? new SubmissionStore(this.d.snapshotDir, (c as PanelChain).chainId, (c as PanelChain).oracle)
     for (const id of this.seen) {
       // Reconcile sent work even after the market leaves the panel state or its deadline passes.
       const submission = store.read(id)
@@ -296,7 +305,7 @@ export class PanelRunner {
       } catch (e) {
         ;(this.d.log ?? quiet)('error', 'tick failed', { error: String(e) })
       }
-      await Bun.sleep(pollMs)
+      await sleep(pollMs)
     }
   }
 }

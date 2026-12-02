@@ -43,7 +43,7 @@ fn service(
     }
     let response = w.env.validator.as_mut().unwrap().call(serde_json::json!({
         "op": "service", "command": command, "args": args,
-        "payer": payer.key.to_bytes().to_vec(), "publisher": publisher.to_bytes().to_vec(),
+        "payer": if command == "keeper" { w.env.payer.to_bytes().to_vec() } else { payer.key.to_bytes().to_vec() }, "publisher": publisher.to_bytes().to_vec(),
         "maker": payer.key.to_bytes().to_vec(), "funding": funding.then(|| payer.cash.to_string()),
         "binding": { "engine": v.market.to_string(), "vault": v.vault.to_string(),
             "registration": native_pda(&[eros_native::DEX_MARKETS_SEED, &v.id]).to_string(),
@@ -467,7 +467,7 @@ fn native_lifecycle_yes_and_invalid() {
                     perp::deposit(&mut w.env, &holder.key, holder.cash, 100_000);
                     perp::allocate(&mut w.env, &live, &holder.key, 100_000);
                 }
-                let index_start = u64::try_from(w.env.now()).unwrap();
+                let mut index_start = u64::try_from(w.env.now()).unwrap();
                 for sequence in 1u64..=7 {
                     let mut at = index_start
                         .checked_add(sequence.checked_sub(1).unwrap().checked_mul(10).unwrap())
@@ -488,6 +488,8 @@ fn native_lifecycle_yes_and_invalid() {
                         let sent = eros_engine::ObservationArgs::try_from_slice(&bytes).unwrap();
                         assert_eq!(sent.sequence, sequence);
                         at = sent.observed_at;
+                        // Start the full index window at the actual finalized DEX sample.
+                        index_start = at;
                         for (i, account) in raw.iter_mut().enumerate() {
                             let snapshot = &result["snapshot"];
                             assert_eq!(

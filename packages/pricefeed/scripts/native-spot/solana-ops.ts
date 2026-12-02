@@ -1,14 +1,73 @@
 #!/usr/bin/env node
 // Invoke through scripts/native-market/solana-ops.sh. Its help lists arguments and signer roles.
-import { resolve } from 'node:path';
+import { isAbsolute, relative, resolve } from 'node:path';
+import { readFileSync, realpathSync } from 'node:fs';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { DexChain, readKeypair } from '../../src/native/dex-chain.js';
-import { envUint, NativeKeeper, quotes, breaker } from '../../src/native/dex-keeper.js';
+import { envUint, NativeKeeper, quotes, breaker, durableNativeTransport } from '../../src/native/dex-keeper.js';
 import { publish, listingRules } from '../../src/native/dex-publisher.js';
 import { SpotDesk } from '../../src/native/dex-spot.js';
 import { json } from '../../src/math.js';
+import { createSolanaRpc } from '@solana/kit';
+import { readSolanaRoleSigner } from '@eros/solana-tx';
+import { parseSolanaManifest, verifySolanaManifest, type ManifestTrust } from '@eros/solana-clients/manifest';
+import { parseSolanaFeeBudget } from '../../src/solana-service.js';
+import { parseDexManifest } from '../../src/native/dex-history.js';
+import { solanaServiceError } from '@eros/chain/solana';
 
+try {
 const [cmd, engine, ...args] = process.argv.slice(2);
+// Additive service target. The existing explicit commands remain selectable.
+if (cmd === 'cp10-keeper') {
+  if (!engine || args.length) throw new Error('CP10_NATIVE_PRIVATE_CONFIG_REQUIRED');
+  const cfg = JSON.parse(readFileSync(engine, 'utf8')) as { deploymentManifestPath: string; trustPath: string;
+    nativeManifestPath: string; marketId: string; rpcUrl: string; stateDir: string; intervalMs: number;
+    roles: Record<string, { keypairPath: string; budget: unknown }>; spotQuotes?: { fairTick: string; halfTicks: string; lots: string } };
+  const repo = resolve(import.meta.dirname, '../../../../..');
+  if (!Number.isSafeInteger(cfg.intervalMs) || cfg.intervalMs < 1 || cfg.intervalMs > 2_147_483_647) throw new Error('INVALID_NATIVE_INTERVAL');
+  const manifest = parseSolanaManifest(JSON.parse(readFileSync(cfg.deploymentManifestPath, 'utf8')));
+  await verifySolanaManifest(manifest, { rpc: createSolanaRpc(cfg.rpcUrl), trusted: JSON.parse(readFileSync(cfg.trustPath, 'utf8')) as ManifestTrust });
+  const native = parseDexManifest(JSON.parse(readFileSync(cfg.nativeManifestPath, 'utf8')));
+  if (native.genesisHash !== manifest.genesisHash) throw new Error('NATIVE_MANIFEST_GENESIS_MISMATCH');
+  const binding = native.markets.find(m => m.marketId === cfg.marketId);
+  if (!binding) throw new Error('NATIVE_MARKET_NOT_IN_MANIFEST');
+  process.env.SOLANA_NATIVE_MANIFEST = cfg.nativeManifestPath;
+  process.env.SOLANA_NATIVE_RPC = cfg.rpcUrl;
+  const chain = await DexChain.connect(binding.engine, true, repo);
+  const roles = [];
+  for (const [name, spec] of Object.entries(cfg.roles)) {
+    if (!['keeper', 'maker', 'monitor'].includes(name) || !isAbsolute(spec.keypairPath)) throw new Error('INVALID_NATIVE_ROLE');
+    const path = realpathSync(spec.keypairPath), rel = relative(realpathSync(repo), path);
+    if (rel === '' || !rel.startsWith('../') && !isAbsolute(rel)) throw new Error('SOLANA_KEYS_MUST_BE_OUTSIDE_REPOSITORY');
+    await readSolanaRoleSigner({ path, role: 'native-' + name });
+    roles.push({ name, keypair: readKeypair(path), budget: parseSolanaFeeBudget(spec.budget) });
+  }
+  const payer = roles.find(role => role.name === 'keeper')?.keypair;
+  const maker = roles.find(role => role.name === 'maker')?.keypair;
+  const monitor = roles.find(role => role.name === 'monitor')?.keypair;
+  if (!payer || !maker) throw new Error('NATIVE_KEEPER_AND_MAKER_REQUIRED');
+  const spot = chain.engine.equals((await import('../../src/native/dex-chain.js')).pda(chain.nativeId, 'spot_anchor', chain.marketId));
+  if (monitor && !spot && !(await chain.engineState(true)).monitor.equals(monitor.publicKey)) throw new Error('NATIVE_MONITOR_ROLE_MISMATCH');
+  const durable = await durableNativeTransport(chain, cfg.stateDir, roles), desk = new SpotDesk(chain, payer);
+  const keeper = spot ? undefined : new NativeKeeper(chain, payer, maker, monitor);
+  let stopped = false;
+  const stop = () => { stopped = true; };
+  process.once('SIGTERM', stop); process.once('SIGINT', stop);
+  try {
+    while (!stopped) {
+      const result = keeper ? await keeper.pass(() => desk.crank()) : await desk.crank();
+      if (spot && cfg.spotQuotes) {
+        const q = cfg.spotQuotes;
+        if (![q.fairTick, q.halfTicks, q.lots].every(v => /^(0|[1-9]\d*)$/.test(v))) throw new Error('INVALID_SPOT_QUOTE');
+        await new SpotDesk(chain, maker).quoteSpot(BigInt(q.fairTick), BigInt(q.halfTicks), BigInt(q.lots), false);
+      }
+      console.log(json(result));
+      if (keeper && 'marketClosed' in result && result.marketClosed) break;
+      if (!stopped) await sleep(cfg.intervalMs);
+    }
+  } finally { durable.close(); process.removeListener('SIGTERM', stop); process.removeListener('SIGINT', stop); }
+  process.exit(0);
+}
 const usage = `solana-ops.sh COMMAND ENGINE [arguments]
   create-markets YES_KEYPAIR NO_KEYPAIR      governance creates and registers both books, retry with the same files
   rules SOURCE_ID_HEX DEPTH_LOTS SPREAD_WAD  print immutable OpenBook source-rules hash before listing
@@ -21,10 +80,12 @@ const usage = `solana-ops.sh COMMAND ENGINE [arguments]
   quotes                                   re-quote the perp around its guarded INDEX
   breaker                                  report restriction, clear only with SOLANA_MONITOR_KEYPAIR
   keeper [rounds] [interval-ms]             crank, roll, activate, liquidate, check breaker, quote and sample
+  cp10-keeper PRIVATE_CONFIG                verified manifest/trust and durable role-separated keeper
 SOLANA_NATIVE_MANIFEST is a JSON file with genesisHash and markets[{marketId,engine,vault,registration}].
 marketId is 64 lower-case hex digits. Other keys are base58. SOLANA_NATIVE_RPC defaults to loopback.
 SOLANA_KEYPAIR is the fee payer, governance for create-markets, trader for arb or spot-quotes.
 SOLANA_PUBLISHER_KEYPAIR and SOLANA_MAKER_KEYPAIR select the respective signing roles.
+keeper requires SOLANA_KEEPER_STATE_DIRECTORY and SOLANA_KEEPER_FEE_BUDGET (JSON).
 Store keypair files outside the repository. All writes require a local-validator endpoint.`;
 if (!cmd || cmd === '--help' || cmd === 'help') { console.log(usage); process.exit(0); }
 if (!engine) throw new Error(usage);
@@ -70,7 +131,14 @@ if (cmd === 'rules') {
       if (interval < 1n || interval > 2147483647n) throw new Error('Interval must fit the Node timer');
       const signer = cmd === 'publish' ? readKeypair(process.env.SOLANA_PUBLISHER_KEYPAIR) : undefined;
       const keeper = cmd === 'keeper' ? new NativeKeeper(c, payer, readKeypair(process.env.SOLANA_MAKER_KEYPAIR), monitor) : undefined;
+      const directory = process.env.SOLANA_KEEPER_STATE_DIRECTORY, rawBudget = process.env.SOLANA_KEEPER_FEE_BUDGET;
+      if (keeper && (!directory || !rawBudget)) throw new Error('SOLANA_KEEPER_STATE_DIRECTORY_AND_FEE_BUDGET_REQUIRED');
+      const durable = keeper && directory && rawBudget ? await durableNativeTransport(c, directory,
+        [{ name: 'keeper', keypair: payer }, { name: 'maker', keypair: keeper.maker },
+          ...(monitor ? [{ name: 'monitor', keypair: monitor }] : [])]
+          .map(role => ({ ...role, budget: parseSolanaFeeBudget(JSON.parse(rawBudget)) }))) : undefined;
       let failures = 0;
+      try {
       for (let i = 0n; !rounds || i < rounds; i++) {
         try {
           const result = keeper ? await keeper.pass(() => desk.crank()) :
@@ -84,8 +152,13 @@ if (cmd === 'rules') {
         }
         if (!rounds || i + 1n < rounds) await sleep(Number(interval));
       }
+      } finally { durable?.close(); }
       break;
     }
   }
   if (output !== undefined) console.log(json(output));
+}
+} catch (error) {
+  console.error(JSON.stringify({ error: solanaServiceError(error) }));
+  process.exitCode = 1;
 }

@@ -1,3 +1,4 @@
+import { assertLocalSolanaWrites } from '@eros/chain/solana';
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
@@ -11,14 +12,9 @@ type IdlMeta = { name: string; writable?: boolean; signer?: boolean; accounts?: 
 type IdlIx = { name: string; discriminator: number[]; accounts: IdlMeta[] };
 type Idl = { address: string; instructions: IdlIx[]; accounts: { name: string; discriminator: number[] }[] };
 type Keys = Record<string, PublicKey>;
+export type DexSendPort = (payer: Keypair, instructions: TransactionInstruction[], extra: Signer[]) => Promise<string>;
 
-// Official ClusterType::get_genesis_hash values from Solana SDK v1.18.26. A loopback
-// proxy to a public cluster is still a public writer even if its manifest matches.
-const publicGenesis = new Set([
-  '5eykt4UsFv8P8NJdTREpY1vzqKqZKvdpKuc147dw2N9d',
-  '4uhcVJyU9pJkvQyS88uRDiswHXSCkY3zQawwpjk2NsNY',
-  'EtWTRABZaYq6iMfeYKouRu166VU2xqa1wcaWoxPkrZBG',
-]);
+
 
 export function readKeypair(path: string | undefined) {
   if (!path) throw new Error('A Solana keypair file is required');
@@ -37,6 +33,7 @@ export function largeLE(data: Buffer, offset: number): bigint {
 }
 
 export class DexChain {
+  private sendPort?: DexSendPort;
   readonly engineId: PublicKey;
   readonly nativeId: PublicKey;
   readonly engine: PublicKey;
@@ -72,7 +69,7 @@ export class DexChain {
     const rpc = new Connection(url.toString(), 'confirmed');
     const genesis = await rpc.getGenesisHash();
     if (genesis !== m.genesisHash) throw new Error('CLUSTER_IDENTITY_MISMATCH');
-    if (writes && publicGenesis.has(genesis)) throw new Error('Public network spending requires separate owner approval');
+    if (writes) assertLocalSolanaWrites(url.toString(), genesis);
     const idl = (name: string): Idl => JSON.parse(readFileSync(resolve(root, 'solana/idl', name + '.json'), 'utf8'));
     return new DexChain(rpc, idl('eros_engine'), idl('eros_native'), binding, writes);
   }
@@ -109,10 +106,10 @@ export class DexChain {
     return g.subarray(202, 234);
   }
 
-  async engineState() {
+  async engineState(finalized = false) {
     // The CP05 IDL exposes the frozen repr(C) eros_risk::Market as 9248 bytes. The byte
     // offsets below are from eros-risk/state.rs (AcctState, PriceState, RiskState, ConfigState).
-    const d = await this.account(this.engine, 'engine', 'MarketAccount', true);
+    const d = await this.account(this.engine, 'engine', 'MarketAccount', !finalized);
     if (d.length !== 240 + 9248 || !d.subarray(8, 40).equals(this.marketId) || d[236] !== 1)
       throw new Error('ENGINE_IDENTITY_MISMATCH');
     const m = d.subarray(240), price = m.subarray(1368, 1600), risk = m.subarray(1600, 1832);
@@ -178,8 +175,14 @@ export class DexChain {
     return (await this.rpc.simulateTransaction(tx, { commitment: 'confirmed', sigVerify: false })).value;
   }
 
+  /** CP10 service loops install their durable sender; explicit CP08 CLI calls keep their transport. */
+  setSendPort(port: DexSendPort): void { this.sendPort = port; }
+
+  assertWritable(): void { if (!this.writes) throw new Error('Read-only Solana client'); }
+
   async send(payer: Keypair, instructions: TransactionInstruction[], extra: Signer[] = []) {
-    if (!this.writes) throw new Error('Read-only Solana client');
+    this.assertWritable();
+    if (this.sendPort) return this.sendPort(payer, instructions, extra);
     const { tx, block } = await this.transaction(payer.publicKey, instructions);
     tx.sign([payer, ...extra]);
     const signature = await this.rpc.sendTransaction(tx, { preflightCommitment: 'confirmed' });
