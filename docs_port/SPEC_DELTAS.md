@@ -77,7 +77,7 @@ Status values: `proposed` (chosen by the agent, conservative, no approval needed
 - **Alternatives:** keep 32 and let large batches fail (rejected).
 - **Spec:** risk_spec "Epoch rollover is a real state" (bounded sweep); MAPPING `RolloverBatcher`.
 - **Tests:** `roll_pages_batches_a_rollover_under_stale_snapshot_guards` (CP05), `roll_pages_leaves_the_same_market_state_as_single_steps` (CP05).
-- **Approval:** yes: a maximum below the EVM value (SD-03 rule). **Status:** needs-approval
+- **Approval:** yes: a maximum below the EVM value (SD-03 rule). The owner approved 2 pages per call on 2026-11-30. **Status:** approved
 
 ### SD-04 · Code-store factory and code hashes → one program, verifiable builds, upgrade authority
 - **EVM:** each market is a new contract created from code split across `EngineCodeStore` + `EngineCodeStoreTail` (Monad's 128 KiB limit). `MarketFactory` checks the creation-code hash; the manifest pins each contract's `codehash`.
@@ -191,6 +191,7 @@ Status values: `proposed` (chosen by the agent, conservative, no approval needed
   - Batch maxima are derived from the byte budget and enforced on-chain with a typed error. `batch` is already bounded by `maxBatchActions`.
   - Committee threshold signatures each need an Ed25519 precompile entry (~144 B with the message).
   - Keeper batches pass markets as remaining accounts, and each item reports its own result.
+- **CP05, measured:** the book bounds a batch at `maxBatchActions = min(maxFills, 32)` (as EVM), so with `maxFills` = 4 (SD-03b) a batch holds 4 actions (EVM: 8); a 4-place batch is 642 bytes and 248,217 CU, and a fifth action is refused (`BatchActionLimit`). The program's own `MAX_BATCH` (16) is only an instruction-data bound above that. Open for CP06 (with the SD-03b per-fill optimisation): a batch of crossing orders can examine `maxFills` makers per place, which on a leveraged market does not fit one transaction; such a transaction fails whole (atomic), at the caller's cost.
 - **Tests:** `max_size_batch_fits_one_transaction` (CP05), `finalize_many_max_batch_fits_and_isolates_failures` (CP07), `reviewed_proposal_with_threshold_sigs_fits` (CP07).
 - **Approval:** only if a batch limit lands below what current services use. **Status:** proposed.
 

@@ -96,57 +96,99 @@ Account sizes as built (discriminator and 40-byte header included; rent at 6,960
 | `ObservationStore` | 344,352 | 2.40 |
 | `ReserveVault` (256 holders) | 45,152 | 0.315 |
 
-Program size: 1,473,856 bytes (`anchor build`). Compute units are per transaction (one program instruction plus a compute-budget instruction), from `solana/snapshots/engine-cu.json` (`cargo test -p eros-engine-tests --test cu`; keys are deterministic so the numbers repeat exactly). The limit is 1,400,000; CI fails on growth above 5%.
+Program size: 1,734,944 bytes (`anchor build`, CP05 exit). Compute units are per transaction (one program instruction plus a compute-budget instruction), from `solana/snapshots/engine-cu.json` (`cargo test -p eros-engine-tests --test cu`; keys are deterministic so the numbers repeat exactly). The limit is 1,400,000; CI fails on growth above 5%. The worst cases include the leveraged shapes and the 32-account sweeps; the bounds they set are SD-03a–SD-03d.
 
 | Instruction (scenario) | CU |
 |---|---|
-| `place_order (worst: 8 fills)` | 1,231,572 |
-| `place_order (worst: 2 self + 3 expired + 3 fills)` | 634,369 |
-| `place_order` | 209,985 |
-| `floor_sweep` | 93,564 |
-| `place_order (rest)` | 76,741 |
-| `deposit+allocate` | 62,994 |
-| `batch` | 58,720 |
-| `cancel` | 58,375 |
-| `release` | 54,897 |
-| `initialize_global` | 52,471 |
-| `roll_page` | 40,580 |
-| `liquidate` | 39,999 |
-| `deposit+allocate_reserve` | 38,085 |
-| `cancel_all` | 37,932 |
-| `allocate` | 34,109 |
-| `finish_rollover` | 31,873 |
-| `sample_perp` | 26,333 |
-| `prepare_snapshot_chunk` | 26,268 |
-| `prepare_payout_chunk` | 24,115 |
-| `begin_rollover` | 23,107 |
-| `deposit` | 22,760 |
-| `init_market_accounts` | 20,918 |
-| `claim` | 20,619 |
-| `claim_trader` | 20,504 |
-| `withdraw_keeper` | 19,950 |
-| `materialize_scheduled_halt` | 18,140 |
-| `submit_observation` | 16,718 |
-| `create_market` | 16,276 |
-| `activate_market` | 16,041 |
-| `withdraw` | 14,923 |
-| `allocate_reserve` | 13,976 |
-| `halt` | 13,133 |
-| `finish_preparation` | 11,274 |
-| `settle` | 10,256 |
-| `settle_invalid` | 10,244 |
-| `raise_hazards` | 8,938 |
-| `stage_risk_params` | 8,858 |
-| `redeem_reserve` | 8,850 |
-| `write_params` | 8,646 |
-| `capture_invalid_price` | 8,427 |
-| `withdraw_fees` | 8,357 |
-| `clear_reduce_only` | 7,825 |
-| `request_reduce_only` | 7,825 |
-| `withdraw_treasury` | 6,300 |
-| `reserve_notice` | 5,940 |
+| `place_order (leveraged: 4 fills + 1 halving)` | 1,334,025 |
+| `liquidate (leveraged: pair skipped + 1 book examination)` | 1,318,434 |
+| `floor_sweep (32 accounts)` | 838,286 |
+| `place_order (worst: 4 fills)` | 635,631 |
+| `view_preview_account` | 570,014 |
+| `prepare_snapshot_chunk (32 accounts)` | 489,733 |
+| `roll_page` | 488,824 |
+| `roll_page (32 accounts)` | 488,792 |
+| `place_order (take)` | 436,682 |
+| `place_order (leveraged: 1 self + 3 expired)` | 429,904 |
+| `place_order (worst: 1 self + 1 expired + 2 fills)` | 409,636 |
+| `prepare_payout_chunk (32 accounts)` | 233,986 |
+| `place_order (quote)` | 219,094 |
+| `place_order` | 205,633 |
+| `place_order (rest)` | 169,108 |
+| `cancel` | 113,910 |
+| `floor_sweep` | 91,194 |
+| `roll_pages` | 83,518 |
+| `sample_perp` | 82,161 |
+| `deposit+allocate` | 68,833 |
+| `batch` | 56,439 |
+| `release` | 54,097 |
+| `initialize_global` | 52,424 |
+| `prepare_snapshot_chunk` | 41,271 |
+| `finish_rollover` | 39,290 |
+| `liquidate` | 38,815 |
+| `deposit+allocate_reserve` | 38,044 |
+| `cancel_all` | 36,751 |
+| `view_preview_order` | 34,483 |
+| `allocate` | 34,062 |
+| `begin_rollover` | 31,661 |
+| `backstop_fund` | 31,563 |
+| `view_preview_release` | 30,015 |
+| `prepare_payout_chunk` | 24,100 |
+| `deposit` | 22,722 |
+| `init_market_accounts` | 20,900 |
+| `claim` | 20,576 |
+| `claim_trader` | 20,465 |
+| `withdraw_keeper` | 19,925 |
+| `activate_pricing` | 18,395 |
+| `materialize_scheduled_halt` | 17,759 |
+| `submit_observation` | 16,951 |
+| `create_market` | 16,252 |
+| `activate_market` | 15,623 |
+| `withdraw` | 14,889 |
+| `view_account_risk` | 14,266 |
+| `allocate_reserve` | 13,973 |
+| `halt` | 12,914 |
+| `view_book_depth` | 12,253 |
+| `finish_preparation` | 11,271 |
+| `view_market_risk` | 10,674 |
+| `view_risk_context` | 10,529 |
+| `view_leverage_caps` | 10,471 |
+| `view_warmup_index` | 10,412 |
+| `view_current_stage` | 10,305 |
+| `settle` | 10,250 |
+| `settle_invalid` | 10,240 |
+| `stage_risk_params` | 9,159 |
+| `raise_hazards` | 8,928 |
+| `redeem_reserve` | 8,843 |
+| `grow_book` | 8,819 |
+| `write_params` | 8,625 |
+| `capture_invalid_price` | 8,424 |
+| `view_index_twap` | 8,421 |
+| `withdraw_fees` | 8,335 |
+| `view_coverage_slacks` | 8,286 |
+| `clear_reduce_only` | 7,815 |
+| `request_reduce_only` | 7,813 |
+| `view_perp_twap` | 6,400 |
+| `view_basis_twap` | 6,390 |
+| `withdraw_treasury` | 6,293 |
+| `reserve_notice` | 5,924 |
+| `view_settlement_status` | 5,858 |
+| `view_claimable_atoms` | 5,819 |
 | `view_claim_atoms` | 5,760 |
-| `view_status` | 5,560 |
+| `view_halt_snapshot` | 5,655 |
+| `view_max_redeem` | 5,628 |
+| `view_grace_state` | 5,615 |
+| `view_status` | 5,556 |
+| `view_active_profile` | 5,548 |
+| `view_floor_progress` | 5,534 |
+| `view_invalid_window` | 5,525 |
+| `view_liquidation_slot_budget` | 5,520 |
+| `view_freshness` | 5,515 |
+| `view_accounting_ready` | 5,509 |
+| `view_price_ready` | 5,509 |
+| `view_claims_status` | 5,506 |
+| `view_all_trader_claims_paid` | 5,499 |
+| `view_conversion_eligibility` | 5,498 |
 
 Findings:
 - **Worst-case taker:** eight filled makers cost 1,231,572 CU, about 150k per fill, leaving ~12% under the 1.4M transaction limit. It fits (no `maxFills` delta proposed), but the per-fill cost should come down before mainnet is discussed. The mixed shape (2 self-trades and 3 expired makers ahead of 3 fills) costs 633,216.

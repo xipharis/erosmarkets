@@ -13,7 +13,7 @@ Status values: `not_started` · `in_progress` · `blocked` (say on what) · `unv
 | CP02 | Math kernel crate | CP01 | done | see turn log | Kernel bit-exact vs Python reference and Solidity; SBF build; CU measured; WASM preview package passes the same vectors |
 | CP03 | Order book crate | CP02 | done | see turn log | Rust book replays a 900-action Solidity session identically (1,607 lines); invariants and workflows pass; SBF build clean |
 | CP04 | Risk & clearing crate | CP03 | done | `eros-risk`: 89 tests incl. a line-for-line replay of three Solidity `BookRiskEngine` sessions and gates G0–G7 | |
-| CP05 | Engine program | CP04 | in_progress | `eros-engine`: 45 instructions over `eros-risk`/`eros-book`; 11 LiteSVM workflow tests incl. a 1,287-case account-substitution table and the CU snapshot | Open: the CP05-named delta tests, R12 |
+| CP05 | Engine program | CP04 | done | see turn log (2026-11-30 exit run) | `eros-engine`: 77 instructions (incl. 31 views); 35 LiteSVM workflow tests incl. the IDL-generated account-substitution table, the CU snapshot with leveraged worst cases, and every CP05-named delta test. Bounds lowered by measurement: SD-03a/b/c/d (approved). R4: 7 frontend tests fail on live-RPC state in this environment (frontend unchanged). |
 | CP06 | Engine tests & parity | CP05 | not_started | | |
 | CP07 | Oracle programs | CP02 | not_started | | |
 | CP08 | Native market on a Solana DEX | CP05, CP07 | not_started | | |
@@ -34,7 +34,7 @@ Status values: `not_started` · `in_progress` · `blocked` (say on what) · `unv
 | CP00 | Push `port/solana` so the CI workflow runs (CP00's "CI green" criterion) | open |
 | CP01 → CP07 | **SD-11**: approve or reject the `eros-venue` trust model (Eros arbiter multisig decides disputed assertions instead of UMA's token-holder vote) | done: option (A) only, for now (owner, 2026-11-29) |
 | CP01 → CP03/CP05 | **SD-05**: approve the maximum live orders per market (proposed 16,384; `CAPACITY.md` §1) | done: approved 16,384 (owner, 2026-11-29) |
-| CP05 | **SD-03d**: `roll_pages` takes at most 2 pages per call (EVM helper: 32) — measured | open |
+| CP05 | **SD-03d**: `roll_pages` takes at most 2 pages per call (EVM helper: 32) — measured | done: approved, 2 pages for now (owner, 2026-11-30) |
 | CP01 → CP15 | **SD-04**: production upgrade policy for the programs (not needed for devnet) | open: owner chose to decide later, at CP14/CP15 (2026-11-29) |
 | CP04 | **SD-24**: approve storing nine bounded counters (cursors, counts, the sampling slot) as `u64` instead of `uint256` (docs only; the code already does it) | done: approved (owner, 2026-11-29) |
 | CP05 | Worst-case 8-fill trade at 1,229,518 CU (~12% headroom): when to optimise the per-fill cost | done: after the remaining CP05 items, in CP06; no `maxFills` change (owner, 2026-11-29) |
@@ -439,6 +439,26 @@ Status values: `not_started` · `in_progress` · `blocked` (say on what) · `unv
 - **Tests (command → exit code):** `anchor build -p eros_engine` → 0 (1,734,944 bytes; IDL regenerated); `cargo test -p eros-engine-tests` → 0 (27); `EROS_CU_WRITE=1 … --test cu` → 0 (31 views, max 570,014 CU); clippy `-D warnings` → 0; fmt → 0; `gen_engine_bindings.py --check` → 0; `check_mapping.py` → 0; `check_deltas.py` → 0.
 - **Standing suite:** R1–R4 not rerun (untouched); R12 skipped (nothing the browser reads changed).
 - **Next:** the remaining CP05 delta tests (SD-01, SD-04, SD-06, SD-09, SD-13, SD-14, SD-17, SD-19), then the CP05 exit run.
+
+### 2026-11-30 Claude — CP05 (last delta tests, exit run) → CP05 done
+- **Did:** the remaining CP05-named delta tests, in `deltas.rs`: `second_book_sample_in_same_slot_is_rejected` (SD-01), `create_market_rejects_listing_hash_mismatch` (SD-04), `first_allocate_registers_trader_and_grows_table` (SD-06), `allocate_updates_vault_and_market_ledgers_atomically` (SD-09), `deposit_requires_owner_signature_not_allowance` (SD-13), `max_size_batch_fits_one_transaction` (SD-14), `token_2022_collateral_mint_is_rejected` (SD-17), `pricing_profile_is_fixed_at_initialisation` (SD-19). Every delta test owned by CP05 now exists and passes (`check_deltas`: 48 of 64 exist; the 16 pending belong to CP06–CP11).
+- **Found:** the book's batch bound is `min(maxFills, 32)` as on EVM, so a batch now holds 4 actions (SD-14 updated); a batch of crossing orders at that bound can exceed the compute limit on a leveraged market (open for CP06 with the SD-03b optimisation).
+- **CP05 exit criteria:**
+  - `anchor build -p eros_engine` → 0; program 1,734,944 bytes; IDL equals the committed one.
+  - `cargo test -p eros-engine-tests` → 0 (35 tests: bootstrap, money and vault journeys, lifecycle YES/NO/INVALID, substitution table, worst-case CU, views, the delta tests).
+  - `solana/snapshots/engine-cu.json`: every instruction under 1.4M CU (max 1,334,025, the leveraged 4-fill taker with one halving).
+- **Standing suite (logs in the agent scratchpad, not committed):**
+  - R1 `forge build --sizes` → 0; `FOUNDRY_PROFILE=ci … forge test` → 0 (931 passed, 3 skipped: the engine sessions).
+  - R2 `forge build && forge test` → 0 (355).
+  - R3 → `a` 0, `b` 0, `integration` 0, `audit` 1: **pre-existing environment** (`test_spec_vectors` needs `numpy`, recorded since CP00).
+  - R4 `npm ci` → 0, `npm run typecheck` → 0, `npm test` → 1 (148 of 155): **environment**: the 7 failing tests read the live Monad testnet RPC ("Block requested not found … historical state", "Read block is stale"); `frontend/` is identical to `main`.
+  - R5 `cargo-build-sbf` (bench) → 0; `cargo test --workspace` → 0 (161; run with `CARGO_PROFILE_DEV_DEBUG=0` because the disk was full: an earlier run's linker died with a bus error at 188 MB free).
+  - R6 `export_math_vectors.py --check` → 0; `cargo test -p eros-math` → 0 (23). R6c skipped: `wasm-bindgen-cli` not installed here and `eros-math` unchanged since CP02.
+  - R7 → 0 (above). R14: `check_mapping.py` → 0, `test_check_mapping` → 0, `test_gen_engine_bindings` → 0, `check_deltas.py` → 0, `gen_engine_bindings.py --check` → 0; `cargo fmt --check` → 0; `cargo clippy --workspace --all-targets -D warnings` → 0.
+  - R12 skipped: nothing the browser reads changed (CLAUDE.md turn protocol).
+- **Real vs mock:** program, book, engine, SPL Token and the ed25519 precompile real (LiteSVM 0.15.2, Agave 4.1.2); registry and resolution authorities are test keypairs standing in for the eros-oracle PDAs (CP07).
+- **Open for the owner:** SD-04 production upgrade policy (CP14/CP15); push `port/solana` so CI runs.
+- **Next:** CP06 (engine tests & parity), with the per-fill / per-close optimisation the owner put there; CP07 can run in parallel.
 
 Add newest entries at the bottom. Copy this template:
 
