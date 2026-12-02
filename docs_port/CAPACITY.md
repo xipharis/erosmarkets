@@ -151,7 +151,17 @@ Program size: 1,473,856 bytes (`anchor build`). Compute units are per transactio
 Findings:
 - **Worst-case taker:** eight filled makers cost 1,231,572 CU, about 150k per fill, leaving ~12% under the 1.4M transaction limit. It fits (no `maxFills` delta proposed), but the per-fill cost should come down before mainnet is discussed. The mixed shape (2 self-trades and 3 expired makers ahead of 3 fills) costs 633,216.
 - **Events:** that trade emits 150 engine events (as on EVM). They are batched into ~6 KB event CPIs flushed mid-instruction (SD-18), so the 32 KiB heap is never at risk whatever the event volume.
-- **Liquidation (open, SD-03):** a liquidation that closes into the book costs 1,188,375 CU at one examination and exceeds the 1.4M limit at two or more, on a clean book. Keepers can liquidate one examination per transaction (the call is resumable); the per-close cost, or `MAX_EXAMINED`, needs an owner decision.
+- **Bounded work on a leveraged market (CP05, 2026-11-30; `cu.rs`):** one leveraged fill ≈ 268k CU (1x ≈ 150k), one taker-cap halving ≈ 54k CU when IM binds.
+
+  | Worst case | CU | Bound |
+  |---|---|---|
+  | `place_order`, 4 leveraged fills + 1 halving | 1,344,534 | `maxFills` = 4 (SD-03b), halvings = 1 (SD-03a) |
+  | `place_order`, own order + 3 expired makers (leveraged) | 434,366 | |
+  | `place_order`, 4 fills (1x) | 646,026 | |
+  | `liquidate`, pair skipped + 1 book examination (leveraged) | 1,324,654 | 1 examination (SD-03c) |
+  | `place_order`, 2 halvings needed → rejected | 186,137 | |
+
+  The owner's option (c) (2026-11-30): these bounds now, the per-fill and per-close cost optimised in CP06 to raise them.
 - **Registration:** the 1,024th trader's first allocation (deposit + allocate in one transaction, full owner scan) costs 82,620 CU.
 
 ## 3. Compute budget (SD-03): EVM gas as a guide (superseded for the kernel by §3a)

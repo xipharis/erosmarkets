@@ -13,7 +13,7 @@ Status values: `not_started` · `in_progress` · `blocked` (say on what) · `unv
 | CP02 | Math kernel crate | CP01 | done | see turn log | Kernel bit-exact vs Python reference and Solidity; SBF build; CU measured; WASM preview package passes the same vectors |
 | CP03 | Order book crate | CP02 | done | see turn log | Rust book replays a 900-action Solidity session identically (1,607 lines); invariants and workflows pass; SBF build clean |
 | CP04 | Risk & clearing crate | CP03 | done | `eros-risk`: 89 tests incl. a line-for-line replay of three Solidity `BookRiskEngine` sessions and gates G0–G7 | |
-| CP05 | Engine program | CP04 | in_progress | `eros-engine`: 45 instructions over `eros-risk`/`eros-book`; 11 LiteSVM workflow tests incl. a 1,287-case account-substitution table and the CU snapshot | Open: `roll_pages`, `backstop_fund`, the engine `view_*` instructions, the halving and liquidation caps, the CP05-named delta tests, R12 |
+| CP05 | Engine program | CP04 | in_progress | `eros-engine`: 45 instructions over `eros-risk`/`eros-book`; 11 LiteSVM workflow tests incl. a 1,287-case account-substitution table and the CU snapshot | Open: `roll_pages`, `backstop_fund`, the engine `view_*` instructions, the CP05-named delta tests, R12 |
 | CP06 | Engine tests & parity | CP05 | not_started | | |
 | CP07 | Oracle programs | CP02 | not_started | | |
 | CP08 | Native market on a Solana DEX | CP05, CP07 | not_started | | |
@@ -407,6 +407,15 @@ Status values: `not_started` · `in_progress` · `blocked` (say on what) · `unv
 - **Standing suite:** R1/R2/R3/R4 not rerun (EVM tree, reference and frontend untouched; forge build ran for R14). R12 skipped: nothing the browser reads changed.
 - **Real vs mock:** program, book, engine, SPL Token real (LiteSVM, Agave 4.1.2).
 - **Next:** owner decision on the leveraged `maxFills` finding; then the SD-03a halving cap, the SD-03 liquidation cap and the CU-bound tests.
+
+### 2026-11-30 Claude — CP05 (compute bounds: SD-03a, SD-03b, SD-03c)
+- **Owner decision:** fill limit option (c) (2026-11-30): lower `maxFills` to what fits now, optimise the per-fill cost in CP06.
+- **Did:** program bounds from measurement: `DEFAULT_MAX_FILLS` 8 → 4 (SD-03b), `MAX_HALVINGS` 64 → 1 (SD-03a), `MAX_LIQ_EXAMINATIONS` = 1 checked in `liquidate` (`BadWorkBudget`, SD-03c). Tests (written to the measured shapes): `taker_with_max_fills_failing_makers_fits_cu_limit`, `oversized_taker_request_rejected_or_downsized_within_budget`, `liquidation_at_max_examinations_fits_cu_limit`; leveraged worst cases added to the CU snapshot; shared `leveraged_long` / `until_liquidatable` helpers. Existing tests adapted to the bounds: the tour's liquidation budget, the events test's max-work trade (4 fills, 81 events, several batches), `keeper_fee`'s long sized within one halving, bootstrap's `_initBook(4)` and halving cap.
+- **Found:** a request beyond the halving cap is rejected with its last size's reason (`TakerCapacity` here), as EVM `_halve`; SD-03a's "`BelowMinSize`" wording corrected.
+- **Tests (command → exit code):** `anchor build -p eros_engine` → 0 (IDL unchanged); `cargo test -p eros-engine-tests` → 0 (22); `EROS_CU_WRITE=1 … --test cu` → 0 (max 1,344,534 CU); fmt, clippy `-D warnings`, `check_deltas.py` → 0 (27 deltas, 37 of 62 named tests exist).
+- **Standing suite:** R1–R4 not rerun (EVM tree, reference, frontend untouched); R12 skipped (nothing the browser reads changed).
+- **Real vs mock:** program, book, engine, SPL Token real (LiteSVM, Agave 4.1.2).
+- **Next:** sweep CU at 32 accounts, `backstop_fund`, `roll_pages`, the engine views, the remaining CP05 delta tests.
 
 Add newest entries at the bottom. Copy this template:
 

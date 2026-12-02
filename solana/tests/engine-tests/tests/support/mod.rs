@@ -1273,7 +1273,7 @@ pub fn place(kind: u8, buy: bool, tick: u16, size: u64) -> eros_engine::PlaceArg
         reduce_only: false,
         tick,
         size,
-        max_fills: 8,
+        max_fills: eros_engine::state::DEFAULT_MAX_FILLS,
         expiry_slot: 0,
     }
 }

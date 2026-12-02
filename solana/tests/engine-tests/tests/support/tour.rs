@@ -139,7 +139,7 @@ pub fn tour(env: &mut Env) {
         ixn::Liquidate {
             trader: 1,
             max_lots: 10,
-            max_examinations: 8,
+            max_examinations: eros_engine::state::MAX_LIQ_EXAMINATIONS,
             partner: 0,
         },
     );

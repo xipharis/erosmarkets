@@ -193,11 +193,13 @@ fn every_recorded_event_reaches_a_flushed_batch_in_order() {
         .map(eros_engine::generated::convert)
         .collect();
     let emitted = engine_events(&meta);
-    assert!(
-        recorded.len() > 100,
-        "a max-work trade records many events ({})",
-        recorded.len()
-    );
+    // Max work is `maxFills` (SD-03b) fills; each fill records several events.
+    let fills = recorded
+        .iter()
+        .filter(|e| matches!(e, eros_engine::generated::EngineEvent::Fill { .. }))
+        .count();
+    assert_eq!(fills, usize::from(DEFAULT_MAX_FILLS), "a max-work trade");
+    println!("max-work trade: {} events", recorded.len());
     assert_eq!(
         emitted.len(),
         recorded.len(),

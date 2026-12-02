@@ -203,6 +203,10 @@ pub fn run_liquidate(
     max_examinations: u16,
     partner: u32,
 ) -> Result<()> {
+    // SD-03c: the engine accepts 1..=64; the program bounds it to what fits one transaction.
+    if max_examinations > MAX_LIQ_EXAMINATIONS {
+        return Err(risk(RiskError::BadWorkBudget));
+    }
     let a = &ctx.accounts;
     let keeper = a.keeper.key();
     let market = a.core.market.key();

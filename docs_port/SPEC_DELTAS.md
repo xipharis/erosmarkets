@@ -32,7 +32,7 @@ Status values: `proposed` (chosen by the agent, conservative, no approval needed
 - **Solana:** at most 1.4M compute units per transaction (requested with ComputeBudget), a 32 KiB default heap (up to 256 KiB on request) and 4 KiB stack frames.
 - **Chosen:** keep every bound as a parameter, with the same meaning. CP02 and CP05 measure CU per unit of work, and each bound gets an on-chain maximum that fits with a margin. The engine default `maxFills = 8` is kept if it fits. **Lowering any default or maximum below its EVM value needs owner approval**, recorded as a sub-delta (SD-03a, …) with the measurement. Hot paths avoid heap allocation; large structs are zero-copy or boxed.
 - **Spec:** book_interface (bounded match); risk_spec "Halt work: constant-size freeze, later bounded account work".
-- **CP05, measured (open):** a liquidation that closes into the book costs 1,188,375 CU at `max_examinations = 1` (`a_keeper_with_no_deposit_liquidates_then_withdraws_its_fee`), and exceeds the 1.4M CU transaction limit at 2 or more examinations, even on a clean book. A keeper can still liquidate one examination per transaction (the call is resumable), but the per-close cost has to come down, or `MAX_EXAMINED` be lowered as a delta, before the pending `liquidation_at_max_examinations_fits_cu_limit` (CP05) can pass. Owner decision pending.
+- **CP05, measured:** see SD-03b (taker examinations) and SD-03c (liquidation examinations). Sweeps keep the EVM page of 32 (measured by `sweep_chunk_at_max_accounts_fits_cu_limit`).
 - **Tests:** `taker_with_max_fills_failing_makers_fits_cu_limit` (CP05), `sweep_chunk_at_max_accounts_fits_cu_limit` (CP05), `liquidation_at_max_examinations_fits_cu_limit` (CP05).
 - **Approval:** only if a default or maximum must fall. **Status:** proposed.
 
@@ -49,7 +49,26 @@ Status values: `proposed` (chosen by the agent, conservative, no approval needed
 - **Chosen:** (a). The economics are unchanged: every size that executes still has the all-prefix proof. Only the automatic down-sizing range shrinks.
 - **Spec:** risk_spec "Admission, maintenance and per-account concentration"; book_interface (taker permit).
 - **Tests:** `taker_with_max_fills_failing_makers_fits_cu_limit` (CP05), `oversized_taker_request_rejected_or_downsized_within_budget` (CP05).
-- **Approval:** **yes**. On 2026-11-29 the owner chose **(a)**: keep automatic down-sizing on-chain, but cap the number of halvings at what fits in one transaction, alongside the rest of the instruction's work. CP05 sets the cap from measurement (estimated ≈ 20). A request that finds no passing size within the cap is rejected (`BelowMinSize`) instead of being shrunk further. **Status:** approved.
+- **Approval:** **yes**. On 2026-11-29 the owner chose **(a)**: keep automatic down-sizing on-chain, but cap the number of halvings at what fits in one transaction, alongside the rest of the instruction's work. **CP05 measured (2026-11-30, SBF build in LiteSVM):** one halving costs ≈ 54k CU when IM binds (≈ 8k when the deficit cap binds); with `maxFills` = 4 leveraged fills (SD-03b) a taker costs 1,288,905 CU with no halving and 1,344,534 CU with one, and fails with two. **The cap is 1** (`MAX_HALVINGS`, `state.rs`). A request that finds no passing size within it is rejected with the reason its last size failed (as EVM `_halve`; `BelowMinSize` only when the size falls below the minimum), not shrunk further. Clients size orders with the preview kernel (SD-20). CP06 optimises the per-fill cost and raises the cap. **Status:** approved.
+
+
+### SD-03b · Taker examinations: `maxFills` 8 → 4 on-chain (measured)
+- **EVM:** `BookRiskEngine` opens its book with `_initBook(8)`: a taker examines at most 8 makers.
+- **Solana (measured in CP05, SBF build in LiteSVM, Agave 4.1.2):** on a 1x market a fill costs ≈ 150k CU (8 fills 1,229,528 CU). On a leveraged market (calibrated 5x profile) a fill re-runs the maker and taker margin and coverage checks and costs ≈ 268k CU: 4 fills 1,244,439–1,288,905 CU, 5 or more exceed the 1.4M CU transaction limit.
+- **Chosen:** the program opens every book with `max_fills = 4` (`DEFAULT_MAX_FILLS`); a taker asking for more is refused with the book's `BadMaxFills`. The economics are unchanged: a taker's remainder rests (LIMIT) or is dropped (IOC) as for any other bound, and the next transaction continues.
+- **Alternatives:** keep 8 and let leveraged takers fail (rejected: a max-work order must fit); optimise the per-fill cost first (deferred to CP06 by the owner).
+- **Spec:** risk_spec "Time-derived rules and bounded reconciliation" (64 examinations), book_interface (bounded match).
+- **Tests:** `taker_with_max_fills_failing_makers_fits_cu_limit` (CP05), `every_recorded_event_reaches_a_flushed_batch_in_order` (CP05).
+- **Approval:** yes: the owner chose option (c) on 2026-11-30, lower to 4 now and optimise the per-fill cost in CP06 to raise it back. **Status:** approved.
+
+### SD-03c · Liquidation examinations: at most 1 per call on-chain (measured)
+- **EVM:** `liquidate(…, maxExaminations, …)` accepts up to `MAX_EXAMINED` = 64, and the production book bounds the forced IOC at its `maxFills` = 8.
+- **Solana (measured in CP05):** a leveraged liquidation that checks a pair and closes into the book costs 1,324,654 CU at one examination and exceeds 1.4M CU at two.
+- **Chosen:** the program refuses `max_examinations > 1` (`MAX_LIQ_EXAMINATIONS`) with the engine's `BadWorkBudget`, before any work. The call stays resumable: a keeper sends one liquidation per maker. Eligibility, pair-then-book-then-takeover order, prices and fees are unchanged.
+- **Alternatives:** keep 64/8 and let calls fail (rejected); optimise the per-close cost first (deferred to CP06).
+- **Spec:** risk_spec "Liquidation algorithm and failure rules".
+- **Tests:** `liquidation_at_max_examinations_fits_cu_limit` (CP05), `a_keeper_with_no_deposit_liquidates_then_withdraws_its_fee` (CP05).
+- **Approval:** yes: the owner chose option (c) on 2026-11-30, lower the cap now and optimise the per-close cost in CP06. **Status:** approved.
 
 ### SD-04 · Code-store factory and code hashes → one program, verifiable builds, upgrade authority
 - **EVM:** each market is a new contract created from code split across `EngineCodeStore` + `EngineCodeStoreTail` (Monad's 128 KiB limit). `MarketFactory` checks the creation-code hash; the manifest pins each contract's `codehash`.

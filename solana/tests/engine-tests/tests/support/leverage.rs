@@ -289,3 +289,73 @@ pub fn ix_liquidate(
         },
     )
 }
+
+/// Trader `a` (id `a_id`) opens a leveraged long against `b`'s ask at 0.500: it buys until its
+/// NO endpoint is short of backing (cash < 0). Each request is sized to pass within the
+/// halving cap (SD-03a). Then captures are sealed over the new book.
+pub fn leveraged_long(env: &mut Env, lev: &Lev, a: &Keypair, b: &Keypair, a_id: u32) {
+    let k = &lev.k;
+    let i = env.ix_place(&b.pubkey(), k, place(2, false, 500, 20_000_000));
+    env.ok("place_order (rest)", &[i], &[b]);
+    let now = env.now();
+    feed_sealed(env, k, now + 10, now + 80, Q / 2);
+    assert!(
+        context(env, k).mark_ok,
+        "the mark is live when the long opens"
+    );
+    for _ in 0..4 {
+        if trader_row(env, k, a_id).acct.value.cash_q.get() < eros_math::I256::ZERO {
+            break;
+        }
+        let i = env.ix_place(&a.pubkey(), k, place(1, true, 500, 4_000_000));
+        env.ok("place_order (take)", &[i], &[a]);
+    }
+    assert!(
+        trader_row(env, k, a_id).acct.value.cash_q.get() < eros_math::I256::ZERO,
+        "a leveraged long"
+    );
+}
+
+/// Lower the index and the market maker's book together, 30 ticks every 130 s, until a
+/// liquidation of `trader` by `keeper` with `partner` closes lots into the book; returns that
+/// liquidation instruction, not yet sent (each step is simulated, nothing is committed).
+pub fn until_liquidatable(
+    env: &mut Env,
+    lev: &mut Lev,
+    keeper: &Keypair,
+    trader: u32,
+    partner: u32,
+) -> Instruction {
+    let mm = lev.mm.insecure_clone();
+    let mut t = env.now() + 10;
+    let mut p: u16 = 500;
+    loop {
+        p -= 30;
+        assert!(p > 50, "no price made the long liquidatable");
+        quote(env, &lev.k, &mm, &mut lev.live, p, 500);
+        feed_sealed(env, &lev.k, t, t + 120, u128::from(p) * Q / 1000);
+        t += 130;
+        for n in 2..=5u16 {
+            rest(
+                env,
+                &lev.k,
+                &mm,
+                &mut lev.live,
+                place(2, true, p - 10 * n, 5_000_000),
+            );
+        }
+        let i = ix_liquidate(
+            &lev.k,
+            &keeper.pubkey(),
+            trader,
+            MAX_LIQ_EXAMINATIONS,
+            partner,
+        );
+        if let Ok(m) = env.sim(std::slice::from_ref(&i), &[keeper]) {
+            let r = returned(&m);
+            if u64::from_le_bytes(r[10..18].try_into().unwrap()) > 0 {
+                return i;
+            }
+        }
+    }
+}

@@ -25,10 +25,18 @@ pub const ENGINE_BYTES: usize = size_of::<Market>();
 pub const MAX_BOOK_CAPACITY: u32 = 16_384;
 /// A book must hold at least this many slots when created.
 pub const MIN_BOOK_CAPACITY: u32 = 64;
-/// `BookRiskEngine` opens its book with `_initBook(8)`.
-pub const DEFAULT_MAX_FILLS: u8 = 8;
-/// SD-03a: on-chain bound on the taker-cap halvings (EVM `MAX_HALVINGS`).
-pub const MAX_HALVINGS: u64 = 64;
+/// SD-03b: the book's bound on makers one taker examines. `BookRiskEngine` opens its book with
+/// `_initBook(8)`; one leveraged fill costs ≈ 268k CU on-chain, so 4 is what fits a transaction
+/// (owner, 2026-11-30: lower now, optimise the per-fill cost in CP06 and raise it back).
+pub const DEFAULT_MAX_FILLS: u8 = 4;
+/// SD-03a: on-chain bound on the taker-cap halvings (EVM `MAX_HALVINGS = 64`), measured: one
+/// halving costs ≈ 54k CU when IM binds, and `DEFAULT_MAX_FILLS` leveraged fills plus this many
+/// halvings must fit one transaction. A request that finds no passing size within it is rejected.
+pub const MAX_HALVINGS: u64 = 1;
+/// SD-03c: on-chain bound on the makers one liquidation examines (EVM `MAX_EXAMINED = 64`, and
+/// 8 through the production book). A book close costs ≈ 1.19M CU at one examination (owner,
+/// 2026-11-30: lower now, optimise the per-close cost in CP06 and raise it back).
+pub const MAX_LIQ_EXAMINATIONS: u16 = 1;
 
 /// `MarketFactory` immutables and `CollateralVault.governor`.
 #[account]

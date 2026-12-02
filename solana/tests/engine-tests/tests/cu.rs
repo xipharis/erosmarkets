@@ -1,12 +1,18 @@
-//! CP05 compute units: the tour (every instruction) plus the worst-case `place_order`, a taker
-//! that examines `maxFills` = 8 makers with its own orders and failing (expired) makers in front
-//! of the fills. Every instruction must stay under the transaction limit and within 5% of the
-//! committed snapshot `solana/snapshots/engine-cu.json`; `EROS_CU_WRITE=1` rewrites it.
+//! CP05 compute units (SD-03, SD-03a, SD-03b, SD-03c). The tour (every instruction) plus the
+//! worst cases of the bounded work: a taker examining `maxFills` makers (fills, self-trades and
+//! failing makers, on a 1x and on a leveraged market, with the taker-cap halvings), an oversized
+//! request, and a liquidation at its examination cap. Every instruction must stay under the
+//! transaction limit and within 5% of the committed snapshot `solana/snapshots/engine-cu.json`;
+//! `EROS_CU_WRITE=1` rewrites it.
 mod support;
 
+use eros_engine::generated::EngineEvent as E;
+use eros_engine::state::{DEFAULT_MAX_FILLS, MAX_HALVINGS, MAX_LIQ_EXAMINATIONS};
+use solana_keypair::Keypair;
 use solana_signer::Signer;
 use std::collections::BTreeMap;
 use std::path::PathBuf;
+use support::leverage::*;
 use support::*;
 
 const TOLERANCE_PCT: u64 = 5;
@@ -16,7 +22,6 @@ fn snapshot_path() -> PathBuf {
 }
 
 fn examined(m: &litesvm::types::TransactionMetadata) -> (usize, usize, usize) {
-    use eros_engine::generated::EngineEvent as E;
     let ev = engine_events(m);
     let fills = ev.iter().filter(|e| matches!(e, E::Fill { .. })).count();
     let selfs = ev
@@ -34,26 +39,40 @@ fn examined(m: &litesvm::types::TransactionMetadata) -> (usize, usize, usize) {
     (fills, selfs, pruned)
 }
 
-/// Worst case: 2 self-trades and 3 expired makers in front of 3 fills (8 examined).
+fn filled(m: &litesvm::types::TransactionMetadata) -> u64 {
+    engine_events(m)
+        .iter()
+        .map(|e| match e {
+            E::Fill { size, .. } => *size,
+            _ => 0,
+        })
+        .sum()
+}
+
+fn under_limit(name: &str, cu: u64) {
+    println!("{name}: {cu} CU");
+    assert!(
+        cu < u64::from(CU_LIMIT),
+        "{name}: {cu} CU is over the limit"
+    );
+}
+
+/// 1x: one self-trade and one expired maker in front of two fills (`maxFills` examined).
 fn worst_mixed(env: &mut Env) -> u64 {
-    let (k, ws) = env.trading_market(7, 256);
+    let (k, ws) = env.trading_market(4, 256);
     let taker = &ws[0];
-    for tick in [501, 502] {
-        let i = env.ix_place(&taker.pubkey(), &k, place(2, false, tick, 10));
-        env.ok("place_order (rest)", &[i], &[taker]);
-    }
+    let i = env.ix_place(&taker.pubkey(), &k, place(2, false, 501, 10));
+    env.ok("place_order (rest)", &[i], &[taker]);
     let slot = env
         .svm
         .get_sysvar::<anchor_lang::solana_program::clock::Clock>()
         .slot;
-    for (n, w) in ws[1..4].iter().enumerate() {
-        let mut p = place(2, false, 503 + n as u16, 10);
-        p.expiry_slot = slot + 1;
-        let i = env.ix_place(&w.pubkey(), &k, p);
-        env.ok("place_order (rest)", &[i], &[w]);
-    }
-    for (n, w) in ws[4..7].iter().enumerate() {
-        let i = env.ix_place(&w.pubkey(), &k, place(2, false, 506 + n as u16, 10));
+    let mut p = place(2, false, 502, 10);
+    p.expiry_slot = slot + 1;
+    let i = env.ix_place(&ws[1].pubkey(), &k, p);
+    env.ok("place_order (rest)", &[i], &[&ws[1]]);
+    for (n, w) in ws[2..4].iter().enumerate() {
+        let i = env.ix_place(&w.pubkey(), &k, place(2, false, 503 + n as u16, 10));
         env.ok("place_order (rest)", &[i], &[w]);
     }
     for _ in 0..3 {
@@ -61,32 +80,206 @@ fn worst_mixed(env: &mut Env) -> u64 {
     }
     let i = env.ix_place(&taker.pubkey(), &k, place(1, true, 540, 1000));
     let m = env.ok(
-        "place_order (worst: 2 self + 3 expired + 3 fills)",
+        "place_order (worst: 1 self + 1 expired + 2 fills)",
         &[i],
         &[taker],
     );
-    let shape = examined(&m);
-    println!("mixed: fills/self/failing = {shape:?}");
     assert_eq!(
-        shape,
-        (3, 2, 3),
-        "2 self-trades and 3 failing makers in front of 3 fills"
+        examined(&m),
+        (2, 1, 1),
+        "a self-trade and a failing maker in front of two fills"
     );
     m.compute_units_consumed
 }
 
-/// Eight makers, each filled.
+/// 1x: `maxFills` makers, each filled.
 fn worst_fills(env: &mut Env) -> u64 {
-    let (k, ws) = env.trading_market(9, 256);
-    for (n, w) in ws[1..9].iter().enumerate() {
-        let i = env.ix_place(&w.pubkey(), &k, place(2, false, 501 + n as u16, 10));
-        env.ok("place_order (rest)", &[i], &[w]);
+    let n = usize::from(DEFAULT_MAX_FILLS);
+    let (k, ws) = env.trading_market(n + 1, 256);
+    for (i, w) in ws[1..=n].iter().enumerate() {
+        let ix = env.ix_place(&w.pubkey(), &k, place(2, false, 501 + i as u16, 10));
+        env.ok("place_order (rest)", &[ix], &[w]);
     }
-    let i = env.ix_place(&ws[0].pubkey(), &k, place(1, true, 540, 80));
-    let m = env.ok("place_order (worst: 8 fills)", &[i], &[&ws[0]]);
-    let (fills, _, _) = examined(&m);
-    assert_eq!(fills, 8, "the taker examines and fills maxFills makers");
+    let i = env.ix_place(&ws[0].pubkey(), &k, place(1, true, 540, 10 * n as u64));
+    let m = env.ok("place_order (worst: 4 fills)", &[i], &[&ws[0]]);
+    assert_eq!(examined(&m).0, n, "the taker fills maxFills makers");
     m.compute_units_consumed
+}
+
+/// A leveraged market (reserve 100M USDC, so IM binds before the deficit cap) with taker `a`
+/// (1,000 USDC, id 2) and `makers` (1B USDC each, ids 3..).
+fn lev_market(env: &mut Env, makers: usize) -> (Lev, Keypair, Vec<Keypair>) {
+    let (a, a_t) = env.fast_wallet(1_000);
+    let ms: Vec<(Keypair, Pk)> = (0..makers)
+        .map(|_| env.fast_wallet(1_000_000_000))
+        .collect();
+    let mut tr: Vec<(&Keypair, Pk, u64)> = vec![(&a, a_t, 1_000)];
+    for (w, t) in &ms {
+        tr.push((w, *t, 1_000_000_000));
+    }
+    let lev = leveraged_market(env, 100_000_000, &tr);
+    (lev, a, ms.into_iter().map(|(w, _)| w).collect())
+}
+
+/// Leveraged: `maxFills` 1M-lot makers, each filled, by a request one halving above what the
+/// taker may hold, so the halving search runs to the cap before the fills.
+fn lev_fills_halving(env: &mut Env) -> u64 {
+    let n = usize::from(DEFAULT_MAX_FILLS);
+    let (lev, a, ms) = lev_market(env, n);
+    for (i, w) in ms.iter().enumerate() {
+        let ix = env.ix_place(
+            &w.pubkey(),
+            &lev.k,
+            place(2, false, 501 + i as u16, 1_000_000),
+        );
+        env.ok("place_order (rest)", &[ix], &[w]);
+    }
+    let now = env.now();
+    feed_sealed(env, &lev.k, now + 10, now + 80, Q / 2);
+    // 4.1M lots pass; 8.2M need one halving.
+    let i = env.ix_place(&a.pubkey(), &lev.k, place(1, true, 540, 8_200_000));
+    let m = env.ok("place_order (leveraged: 4 fills + 1 halving)", &[i], &[&a]);
+    assert_eq!(examined(&m).0, n, "every examined maker filled");
+    assert_eq!(filled(&m), 4_000_000);
+    m.compute_units_consumed
+}
+
+/// Leveraged: the taker's own order and expired makers fill the whole examination budget.
+fn lev_failing(env: &mut Env) -> u64 {
+    let n = usize::from(DEFAULT_MAX_FILLS);
+    let (lev, a, ms) = lev_market(env, n);
+    let i = env.ix_place(&a.pubkey(), &lev.k, place(2, false, 501, 1_000));
+    env.ok("place_order (rest)", &[i], &[&a]);
+    let slot = env
+        .svm
+        .get_sysvar::<anchor_lang::solana_program::clock::Clock>()
+        .slot;
+    for (i, w) in ms[..n - 1].iter().enumerate() {
+        let mut p = place(2, false, 502 + i as u16, 1_000_000);
+        p.expiry_slot = slot + 1;
+        let ix = env.ix_place(&w.pubkey(), &lev.k, p);
+        env.ok("place_order (rest)", &[ix], &[w]);
+    }
+    let now = env.now();
+    feed_sealed(env, &lev.k, now + 10, now + 80, Q / 2);
+    let i = env.ix_place(&a.pubkey(), &lev.k, place(1, true, 540, 4_000_000));
+    let m = env.ok("place_order (leveraged: 1 self + 3 expired)", &[i], &[&a]);
+    assert_eq!(examined(&m), (0, 1, n - 1), "nothing but failing makers");
+    m.compute_units_consumed
+}
+
+/// Leveraged: a keeper liquidates a below-maintenance long at the examination cap, naming an
+/// ineligible partner first, so the pair check runs before the book close.
+fn lev_liquidation(env: &mut Env) -> u64 {
+    lev_liquidation_at(env).0
+}
+
+fn lev_liquidation_at(env: &mut Env) -> (u64, Lev, Keypair) {
+    let (b, b_t) = env.fast_wallet(1_000_000);
+    let (a, a_t) = env.fast_wallet(1_000);
+    let tr: Vec<(&Keypair, Pk, u64)> = vec![(&a, a_t, 1_000), (&b, b_t, 1_000_000)];
+    let mut lev = leveraged_market(env, 100_000, &tr);
+    leveraged_long(env, &lev, &a, &b, 2);
+    let keeper = kp();
+    env.svm.airdrop(&keeper.pubkey(), 10_000_000_000).unwrap();
+    // Partner 3 (`b`, short and in profit) is not eligible: the pair is skipped.
+    let i = until_liquidatable(env, &mut lev, &keeper, 2, 3);
+    let m = env.ok(
+        "liquidate (leveraged: pair skipped + 1 book examination)",
+        &[i],
+        &[&keeper],
+    );
+    let ev = engine_events(&m);
+    assert!(ev.iter().any(|e| matches!(e, E::PairSkipped { .. })));
+    assert!(u64::from_le_bytes(returned(&m)[10..18].try_into().unwrap()) > 0);
+    (m.compute_units_consumed, lev, keeper)
+}
+
+/// SD-03, SD-03a, SD-03b: a taker at the examination bound, on a 1x and a leveraged market,
+/// with fills, self-trades, expired makers and the halving search, fits one transaction; a
+/// taker asking for more examinations than the book allows is refused.
+#[test]
+fn taker_with_max_fills_failing_makers_fits_cu_limit() {
+    for (name, f) in [
+        ("1x mixed", worst_mixed as fn(&mut Env) -> u64),
+        ("1x fills", worst_fills),
+        ("leveraged fills + halving", lev_fills_halving),
+        ("leveraged failing makers", lev_failing),
+    ] {
+        let mut env = Env::new();
+        under_limit(name, f(&mut env));
+    }
+    let mut env = Env::new();
+    let (k, ws) = env.trading_market(1, 256);
+    let mut p = place(1, true, 540, 10);
+    p.max_fills = DEFAULT_MAX_FILLS + 1;
+    let i = env.ix_place(&ws[0].pubkey(), &k, p);
+    env.fails(
+        "place_order (max_fills + 1)",
+        &[i],
+        &[&ws[0]],
+        "BadMaxFills",
+    );
+}
+
+/// SD-03a: a request the halving search can bring within the taker's limit inside the cap is
+/// downsized and fills; one that needs more halvings than the cap is rejected without a fill,
+/// with the reason the last size tried failed (as EVM `_halve`: here the taker's capacity, IM),
+/// and both fit one transaction.
+#[test]
+fn oversized_taker_request_rejected_or_downsized_within_budget() {
+    let mut env = Env::new();
+    let (lev, a, ms) = lev_market(&mut env, 1);
+    let i = env.ix_place(&ms[0].pubkey(), &lev.k, place(2, false, 505, 4_000_000_000));
+    env.ok("place_order (rest)", &[i], &[&ms[0]]);
+    let now = env.now();
+    feed_sealed(&mut env, &lev.k, now + 10, now + 80, Q / 2);
+    // 8,388,606 lots fail and 4,194,303 pass (one halving: the floor of half).
+    let want = 8_388_606u64;
+    let i = env.ix_place(&a.pubkey(), &lev.k, place(1, true, 505, want));
+    let m = env.sim(&[i], &[&a]).expect("downsized");
+    assert_eq!(filled(&m), want / 2, "downsized by exactly one halving");
+    under_limit("oversized, one halving", m.compute_units_consumed);
+    // Two halvings would be needed: rejected inside the cap, for the last size's reason.
+    let want = want * 2;
+    const { assert!(MAX_HALVINGS < 2) };
+    let i = env.ix_place(&a.pubkey(), &lev.k, place(1, true, 505, want));
+    let m = env.ok("place_order (oversized, rejected)", &[i], &[&a]);
+    assert_eq!(filled(&m), 0);
+    let capacity = eros_math::types::RejectCode::TakerCapacity as u8;
+    assert!(
+        engine_events(&m)
+            .iter()
+            .any(|e| matches!(e, E::OrderRejected { reason, .. } if *reason == capacity)),
+        "{:?}",
+        engine_events(&m)
+    );
+    under_limit("oversized, rejected", m.compute_units_consumed);
+    // The largest request (u32::MAX lots) is rejected the same way.
+    let i = env.ix_place(
+        &a.pubkey(),
+        &lev.k,
+        place(1, true, 505, u64::from(u32::MAX)),
+    );
+    let m = env.ok("place_order (u32::MAX, rejected)", &[i], &[&a]);
+    assert_eq!(filled(&m), 0);
+    under_limit("u32::MAX, rejected", m.compute_units_consumed);
+}
+
+/// SD-03, SD-03c: a liquidation at its examination cap (pair check, then one book close) fits one
+/// transaction; a larger examination budget is refused before any work.
+#[test]
+fn liquidation_at_max_examinations_fits_cu_limit() {
+    let mut env = Env::new();
+    let (cu, lev, keeper) = lev_liquidation_at(&mut env);
+    under_limit("liquidation", cu);
+    let i = ix_liquidate(&lev.k, &keeper.pubkey(), 2, MAX_LIQ_EXAMINATIONS + 1, 0);
+    env.fails(
+        "liquidate (2 examinations)",
+        &[i],
+        &[&keeper],
+        "BadWorkBudget",
+    );
 }
 
 #[test]
@@ -95,7 +288,13 @@ fn every_instruction_fits_and_matches_the_snapshot() {
     let mut env = Env::new();
     support::tour::tour(&mut env);
     measured.extend(env.cu.clone());
-    for f in [worst_mixed as fn(&mut Env) -> u64, worst_fills] {
+    for f in [
+        worst_mixed as fn(&mut Env) -> u64,
+        worst_fills,
+        lev_fills_halving,
+        lev_failing,
+        lev_liquidation,
+    ] {
         let mut env = Env::new();
         f(&mut env);
         for (k, v) in env.cu {

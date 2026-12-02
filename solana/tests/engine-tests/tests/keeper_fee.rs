@@ -148,13 +148,13 @@ fn a_keeper_with_no_deposit_liquidates_then_withdraws_its_fee() {
         r.acct.value
     };
     let lots = |env: &Env| row(env).lots.get();
-    // The taker cap sizes each order down; buy until the NO endpoint is short of backing
+    // Each request is sized to pass within the halving cap (SD-03a); buy until the NO endpoint is short of backing
     // (cash < 0), the condition the eros-risk fixture asserts for a leveraged long.
     for _ in 0..4 {
         if row(&env).cash_q.get() < eros_math::I256::ZERO {
             break;
         }
-        let i = env.ix_place(&a.pubkey(), &k, place(1, true, 500, 20_000_000));
+        let i = env.ix_place(&a.pubkey(), &k, place(1, true, 500, 4_000_000));
         env.ok("place_order (take)", &[i], &[&a]);
     }
     assert!(
