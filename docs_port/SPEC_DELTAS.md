@@ -48,9 +48,9 @@ Status values: `proposed` (chosen by the agent, conservative, no approval needed
   - (c) Keep 64 halvings and split the work over several transactions (rejected: an order's admission must be atomic).
 - **Chosen:** (a). The economics are unchanged: every size that executes still has the all-prefix proof. Only the automatic down-sizing range shrinks.
 - **Spec:** risk_spec "Admission, maintenance and per-account concentration"; book_interface (taker permit).
-- **CP06, parity:** the EVM↔Solana parity harness shows the cap's only observable effect: a request that needs more than one halving down-sizes on EVM (64) and is rejected on Solana (1), and everything after it differs. The parity scenarios therefore keep every request within one halving (`_leveraged_long` in `solana/scripts/scenarios.py`); `oversized_taker_request_rejected_or_downsized_within_budget` (CP05) covers the rejection itself.
+- **CP06, parity:** the EVM↔Solana parity harness shows the cap's only observable effect: a request that needs more than one halving down-sizes on EVM (64) and is rejected on Solana (1), and everything after it differs. The parity scenarios therefore keep every request within one halving (`_leveraged_long` in `solana/scripts/scenarios.py`); `oversized_taker_request_rejected_or_downsized_within_budget` (CP05) covers the rejection itself. The known-divergence scenario `known_divergence_taker_bounds` (CP05–CP07 audit fix 5) pins the difference: a 7,000,000-lot request with cash for 2,000,000 fills 1,750,000 lots on EVM (two halvings), and on Solana it is rejected with no fill and no other change. `parity.sh` checks the hand-derived values on both chains.
 - **Tests:** `taker_with_max_fills_failing_makers_fits_cu_limit` (CP05), `oversized_taker_request_rejected_or_downsized_within_budget` (CP05).
-- **Approval:** **yes**. On 2026-11-29 the owner chose **(a)**: keep automatic down-sizing on-chain, but cap the number of halvings at what fits in one transaction, alongside the rest of the instruction's work. **CP05 measured (2026-11-30, SBF build in LiteSVM):** one halving costs ≈ 54k CU when IM binds (≈ 8k when the deficit cap binds); with `maxFills` = 4 leveraged fills (SD-03b) a taker costs 1,288,905 CU with no halving and 1,344,534 CU with one, and fails with two. **The cap is 1** (`MAX_HALVINGS`, `state.rs`). A request that finds no passing size within it is rejected with the reason its last size failed (as EVM `_halve`; `BelowMinSize` only when the size falls below the minimum), not shrunk further. Clients size orders with the preview kernel (SD-20). CP06 optimises the per-fill cost and raises the cap. **Status:** approved.
+- **Approval:** **yes**. On 2026-11-29 the owner chose **(a)**: keep automatic down-sizing on-chain, but cap the number of halvings at what fits in one transaction, alongside the rest of the instruction's work. **CP05 measured (2026-11-30, SBF build in LiteSVM):** one halving costs ≈ 54k CU when IM binds (≈ 8k when the deficit cap binds); with `maxFills` = 4 leveraged fills (SD-03b) a taker costs 1,288,905 CU with no halving and 1,344,534 CU with one, and fails with two. **The cap is 1** (`MAX_HALVINGS`, `state.rs`). A request that finds no passing size within it is rejected with the reason its last size failed (as EVM `_halve`; `BelowMinSize` only when the size falls below the minimum), not shrunk further. Clients size orders with the preview kernel (SD-20). CP06 optimises the per-fill cost and raises the cap. **Status:** approved (option a). **The value 1 awaits the owner's explicit confirmation:** the ≈ 20 estimate was approved on 2026-11-29, and the CP05–CP07 audit (2026-11-30) found no recorded decision on 1. Asked 2026-11-30.
 
 
 ### SD-03b · Taker examinations: `maxFills` 8 → 4 on-chain (measured)
@@ -59,7 +59,7 @@ Status values: `proposed` (chosen by the agent, conservative, no approval needed
 - **Chosen:** the program opens every book with `max_fills = 4` (`DEFAULT_MAX_FILLS`); a taker asking for more is refused with the book's `BadMaxFills`. The economics are unchanged: a taker's remainder rests (LIMIT) or is dropped (IOC) as for any other bound, and the next transaction continues.
 - **Alternatives:** keep 8 and let leveraged takers fail (rejected: a max-work order must fit); optimise the per-fill cost first (deferred to CP06 by the owner).
 - **Spec:** risk_spec "Time-derived rules and bounded reconciliation" (64 examinations), book_interface (bounded match).
-- **Tests:** `taker_with_max_fills_failing_makers_fits_cu_limit` (CP05), `every_recorded_event_reaches_a_flushed_batch_in_order` (CP05).
+- **Tests:** `taker_with_max_fills_failing_makers_fits_cu_limit` (CP05), `every_recorded_event_reaches_a_flushed_batch_in_order` (CP05). Parity: `known_divergence_taker_bounds` (a 5-maker sweep fills on EVM and is refused with `BadMaxFills` on Solana).
 - **Approval:** yes: the owner chose option (c) on 2026-11-30, lower to 4 now and optimise the per-fill cost in CP06 to raise it back. **Status:** approved.
 
 ### SD-03c · Liquidation examinations: at most 1 per call on-chain (measured)
@@ -68,7 +68,7 @@ Status values: `proposed` (chosen by the agent, conservative, no approval needed
 - **Chosen:** the program refuses `max_examinations > 1` (`MAX_LIQ_EXAMINATIONS`) with the engine's `BadWorkBudget`, before any work. The call stays resumable: a keeper sends one liquidation per maker. Eligibility, pair-then-book-then-takeover order, prices and fees are unchanged.
 - **Alternatives:** keep 64/8 and let calls fail (rejected); optimise the per-close cost first (deferred to CP06).
 - **Spec:** risk_spec "Liquidation algorithm and failure rules".
-- **Tests:** `liquidation_at_max_examinations_fits_cu_limit` (CP05), `a_keeper_with_no_deposit_liquidates_then_withdraws_its_fee` (CP05).
+- **Tests:** `liquidation_at_max_examinations_fits_cu_limit` (CP05), `a_keeper_with_no_deposit_liquidates_then_withdraws_its_fee` (CP05). Parity: `known_divergence_liquidation_examinations` (two examinations close 1,000 lots against two bids on EVM and are refused with `BadWorkBudget` on Solana).
 - **Approval:** yes: the owner chose option (c) on 2026-11-30, lower the cap now and optimise the per-close cost in CP06. **Status:** approved.
 
 ### SD-03d · Rollover batch: at most 2 pages per `roll_pages` (measured)
@@ -95,7 +95,7 @@ Status values: `proposed` (chosen by the agent, conservative, no approval needed
 - **Reason:** Solana has no chain id or 20-byte address.
 - **Spec:** oracle plan §6.3 rule 6, §6.4 (claim).
 - **Tests:** `claim_templates_and_worst_case_lengths_follow_the_token_rules` (CP07).
-- **Approval:** no. **Status:** proposed.
+- **Approval:** **needed**. The worst-case claim bound is 2 bytes tighter than EVM, and the README requires owner approval to narrow a numeric bound (CP05–CP07 audit, 2026-11-30). Asked 2026-11-30. **Status:** proposed, awaiting owner approval.
 
 ### SD-04 · Code-store factory and code hashes → one program, verifiable builds, upgrade authority
 - **EVM:** each market is a new contract created from code split across `EngineCodeStore` + `EngineCodeStoreTail` (Monad's 128 KiB limit). `MarketFactory` checks the creation-code hash; the manifest pins each contract's `codehash`.

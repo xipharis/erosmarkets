@@ -14,7 +14,7 @@ Status values: `not_started` · `in_progress` · `blocked` (say on what) · `unv
 | CP03 | Order book crate | CP02 | done | see turn log | Rust book replays a 900-action Solidity session identically (1,607 lines); invariants and workflows pass; SBF build clean |
 | CP04 | Risk & clearing crate | CP03 | done | `eros-risk`: 89 tests incl. a line-for-line replay of three Solidity `BookRiskEngine` sessions and gates G0–G7 | |
 | CP05 | Engine program | CP04 | done | see turn log (2026-11-30 exit run) | `eros-engine`: 77 instructions (incl. 31 views); 35 LiteSVM workflow tests incl. the IDL-generated account-substitution table, the CU snapshot with leveraged worst cases, and every CP05-named delta test. Bounds lowered by measurement: SD-03a/b/c/d (approved). R4: 7 frontend tests fail on live-RPC state in this environment (frontend unchanged). |
-| CP06 | Engine tests & parity | CP05 | done | see turn log | 9 scenarios identical on EVM and Solana (`parity.sh`), `cu-check.sh`, program-level invariant fuzzing (3 seeds), CI R7/R8. CU optimisation deferred by the owner |
+| CP06 | Engine tests & parity | CP05 | done | see turn log | 9 scenarios identical on EVM and Solana, plus 2 known-divergence scenarios that diverge exactly as written (SD-03a/b/c; CP05–CP07 audit fix 5) (`parity.sh`), `cu-check.sh`, program-level invariant fuzzing (3 seeds), CI R7/R8. CU optimisation deferred by the owner |
 | CP07 | Oracle programs | CP02 | in_progress | | Pieces 1a (registry rules core) and 1b (registry accounts, governance setters, listing-text staging) done; open: `create_market`, resolution, signatures, CRE receiver, treasury, venue, router, faucet |
 | CP08 | Native market on a Solana DEX | CP05, CP07 | not_started | | |
 | CP09 | IDLs, SDKs, manifest | CP05, CP07 | not_started | | |
@@ -43,6 +43,9 @@ Status values: `not_started` · `in_progress` · `blocked` (say on what) · `unv
 | CP05 | D2: `claim` before claims open | done: match EVM, `Unauthorized` (owner, 2026-11-29) |
 | CP05 | D3: who may call `redeem_reserve` | done: match EVM, anyone; the escrow goes to the owner (owner, 2026-11-29) |
 | CP02 → CP05 | **SD-03a**: the taker-cap halving search exceeds one transaction's compute (measured) | done: option (a), cap halvings on-chain (owner, 2026-11-29) |
+| CP05 (SD-03a) | Confirm or change the on-chain halving cap **`MAX_HALVINGS = 1`**. About 20 was estimated when (a) was approved, and there is no recorded decision on 1. With 1, a request that needs two or more halvings is rejected on Solana, where EVM would size it down (`known_divergence_taker_bounds`). | open (asked 2026-11-30) |
+| CP07 (SD-26) | Approve the claim-length bound being 2 bytes tighter on Solana (a numeric bound narrowed) | open (asked 2026-11-30) |
+| CP05–CP07 | Reconcile `port/solana` (4acf10f, plus the CP00–CP04 audit fixes) with `port/solana-cp05-cp07` (CP05 re-implemented, CP06, CP07) | open: the owner merges these (2026-11-30) |
 | CP02 | Where to build the preview-math package (CP02 task 5) | done: now, in CP02 (owner, 2026-11-29) |
 | CP00 (R3) | Optional: `numpy` in the local Python for `reference/tests/audit` (CI installs it) | open |
 | CP12, CP13 | A browser wallet or Privy test login that the agent's browser profile can use on localnet and devnet | open |
@@ -503,6 +506,25 @@ Status values: `not_started` · `in_progress` · `blocked` (say on what) · `unv
 - **Commands → exit:** `anchor build -p eros_oracle` → 0 (IDL committed to `solana/idl/eros_oracle.json`); `cargo test -p eros-oracle-tests` → 0; `cargo test -p eros-oracle-core` → 0; clippy `-D warnings` and fmt → 0. CI: R9 runs the oracle tests in the on-chain job; the host job excludes them (they need the SBF build).
 - **Standing suite:** R1–R4, R12 not rerun (EVM tree, reference and frontend untouched).
 - **Next:** piece 2, the resolution state machine (trust sets first, which `create_market` needs).
+
+### 2026-11-30 Claude — CP05–CP07 audit fixes (branch `port/solana-cp05-cp07`)
+- **Did (the audit's fix list):**
+  - Fix 6: `close_listing_text` lets the current lister or governance close an unconsumed `MarketText`. The rent goes back to the lister who opened it, and a consumed text is never closed (`TextConsumed`), so a lister change no longer strands a `market_id`.
+  - Fix 5: parity gains known-divergence scenarios (`parity.py` `diverge`/`evm_expect`):
+    - `known_divergence_taker_bounds`: a 5-maker sweep (SD-03b) and a 7,000,000-lot request that needs two halvings (SD-03a).
+    - `known_divergence_liquidation_examinations`: two examinations (SD-03c).
+    - Both chains' lines are written down by hand. On Solana the refused step leaves no trace: its lines equal an EVM run with that step as a no-op. The full EVM run must differ from that no-op run.
+  - Fix 3: CI runs on this branch; the SBF build step runs under `bash -eo pipefail`.
+  - Fix 4: `evm-deep.yml` runs on an `evm-deep-*` tag push (the same text as on `port/solana`).
+  - Fix 7: SD-26 is marked as needing approval, and SD-03a's value 1 as awaiting the owner.
+  - Fix 8 (in part): the MAPPING SD-11 wording. The CP04 test gaps and STATUS SHA/CI fixes landed on `port/solana` (0a2a8b0) and arrive with the owner's merge.
+- **Tests (written first):**
+  - `a_replaced_listers_unconsumed_text_is_closed_and_restaged`. It is green, and it fails when the rent-receiver check is removed.
+  - Each `check_divergence` rule fails when its expectation is broken (wrong line, chains converging, no EVM effect).
+- **Commands → exit:** `anchor build` → 0 (oracle IDL committed); `cargo test -p eros-oracle-tests` → 0 (2); `bash solana/scripts/parity.sh` → 0 (11/11: 9 identical, 2 diverging as written); `cargo test --workspace --no-fail-fast` → 0 (172); `cu-check.sh` → 0; fmt and clippy `-D warnings` → 0; `check_deltas`, `check_mapping`, `gen_engine_bindings --check`, `scenarios.py --check` → 0; `FOUNDRY_PROFILE=ci forge test` in `contracts/` → 0 (931 passed, 16 skipped).
+- **Real vs mock:** everything on LiteSVM and the unchanged Solidity engine; no live network. R12 skipped (nothing the browser reads changed).
+- **Open (owner):** the merge of the two CP05 histories; `MAX_HALVINGS = 1`; SD-26.
+- **Next:** the per-fill CU optimisation (owner, 2026-11-30), then CP07 pieces 2–7.
 
 Add newest entries at the bottom. Copy this template:
 

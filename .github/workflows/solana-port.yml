@@ -4,7 +4,8 @@ name: solana-port
 
 on:
   push:
-    branches: [port/solana]
+    # port/solana-cp05-cp07 holds CP05-CP07 until the owner reconciles it with port/solana.
+    branches: [port/solana, port/solana-cp05-cp07]
   pull_request:
     branches: [port/solana]
 
@@ -163,7 +164,12 @@ jobs:
         with:
           workspaces: solana
       - name: Build every program for SBF (fail on stack-frame overflow, which cargo-build-sbf only prints)
+        # `shell: bash` runs `bash -eo pipefail`, so a failed cargo-build-sbf fails the step even
+        # though its output is piped through tee (the default shell has no pipefail). Stale .so files
+        # restored by rust-cache are removed first, so the hashes below come from this build.
+        shell: bash
         run: |
+          rm -f target/deploy/*.so
           : > sbf-build.log
           for p in programs/*/ tests/math-bench/; do
             cargo-build-sbf --tools-version v1.57 --manifest-path "$p/Cargo.toml" --sbf-out-dir target/deploy 2>&1 | tee -a sbf-build.log

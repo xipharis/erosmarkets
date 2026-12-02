@@ -368,3 +368,48 @@ pub fn run_stage_listing_chunk(
         .copy_from_slice(&bytes);
     Ok(())
 }
+
+/// Audit fix (CP07): close a staged listing text that `create_market` has not consumed, so a
+/// lister change never strands its `market_id`. The current lister or governance may close it; the
+/// rent goes back to the lister who opened it and paid for it. A consumed text is never closed.
+#[event_cpi]
+#[derive(Accounts)]
+#[instruction(market_id: [u8; 32])]
+pub struct CloseListingText<'info> {
+    /// The current lister or governance (checked in the handler).
+    pub authority: Signer<'info>,
+    #[account(seeds = [ORACLE_SEED], bump = config.bump)]
+    pub config: Account<'info, OracleConfig>,
+    #[account(
+        mut,
+        seeds = [MARKET_TEXT_SEED, market_id.as_ref()],
+        bump,
+        close = rent_receiver,
+    )]
+    pub text: Account<'info, MarketText>,
+    /// CHECK: must be the lister that opened the text (it paid the rent); checked in the handler.
+    #[account(mut)]
+    pub rent_receiver: UncheckedAccount<'info>,
+}
+
+#[event]
+pub struct ListingTextClosed {
+    pub market_id: [u8; 32],
+    pub by: Pubkey,
+}
+
+pub fn run_close_listing_text(ctx: Context<CloseListingText>, market_id: [u8; 32]) -> Result<()> {
+    let a = &ctx.accounts;
+    let by = a.authority.key();
+    if by != a.config.lister && by != a.config.governance {
+        return err!(OracleError::Unauthorized);
+    }
+    if a.rent_receiver.key() != a.text.lister {
+        return err!(OracleError::Unauthorized);
+    }
+    if a.text.consumed {
+        return err!(OracleError::TextConsumed);
+    }
+    emit_cpi!(ListingTextClosed { market_id, by });
+    Ok(())
+}

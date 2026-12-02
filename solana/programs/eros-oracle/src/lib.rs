@@ -88,4 +88,9 @@ pub mod eros_oracle {
     ) -> Result<()> {
         registry::run_stage_listing_chunk(ctx, market_id, offset, bytes)
     }
+
+    /// Audit fix (CP07): the current lister or governance closes an unconsumed staged text.
+    pub fn close_listing_text(ctx: Context<CloseListingText>, market_id: [u8; 32]) -> Result<()> {
+        registry::run_close_listing_text(ctx, market_id)
+    }
 }

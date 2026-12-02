@@ -5,6 +5,14 @@ CP04 harness) and on the eros-engine program (LiteSVM, `tests/engine-tests/tests
 Both print canonical lines (`R|<step>|ok|<ret>` / `R|<step>|revert|<Error>`, then the `S|` final
 state); any difference fails. Lines go to solana/target/parity/<name>.{evm,solana}.txt.
 
+Known divergences (audit fix 5): a scenario may list `diverge` steps, where a Solana work bound
+(SD-03a/b/c) makes the program refuse what EVM does. Such a scenario must then match exactly as
+written: each listed step's line is the written `evm` line on EVM and the written `solana` line on
+the program; the program's other lines equal an EVM run with the listed steps replaced by a no-op
+(a refused step leaves no trace on Solana); `evm_expect` checkpoints hold on the full EVM run; and
+the full EVM run's final state differs from the no-op run (the divergence is real). Anything else,
+including the chains converging, fails.
+
 Chain-specific fields: none are compared. Order ids (gen << 24 | slot) and trader ids are
 identical by construction; slots are the scenario's block numbers on both chains (SD-01).
 
@@ -63,9 +71,11 @@ OPS = {
     "withdraw_keeper": lambda s: [h.WITHDRAW_KEEPER],
     "activate_market": lambda s: [h.ACTIVATE_MARKET],
     "withdraw": lambda s: [WITHDRAW, s["who"], s["atoms"]],
+    "nop": lambda s: [NOP],
 }
 # Steps the CP04 harness has no code for, added to the generated parity harness only.
 WITHDRAW = 31
+NOP = 32  # the no-op a known-divergence step becomes in the EVM comparison run
 
 
 def scenarios() -> list[dict]:
@@ -99,8 +109,11 @@ def harness(scs: list[dict]) -> str:
                          "            vm.prank(_who(r[1]));\n"
                          "            try vault.withdraw(r[2]) { _ok(i, \"0\"); } catch (bytes memory err) { _rev(i, err); }\n"
                          "        }\n"
+                         "        else if (k == 32) {\n"
+                         "            _ok(i, \"0\");\n"
+                         "        }\n"
                          "        _drain();\n    }\n\n    function _final()"))
-    assert "k == 31" in body, "withdraw step not inserted"
+    assert "k == 31" in body and "k == 32" in body, "withdraw / nop steps not inserted"
     parts = [body]
     for n, sc in enumerate(scs):
         rs = rows(sc)
@@ -148,6 +161,50 @@ def run_evm(scs: list[dict]) -> dict[str, list[str]]:
     return out
 
 
+def minus(sc: dict) -> dict:
+    """The scenario with its known-divergence steps replaced by a no-op (same step indices)."""
+    skip = {d["step"] for d in sc["diverge"]}
+    steps = [{"op": "nop"} if i in skip else st for i, st in enumerate(sc["steps"])]
+    return {**sc, "name": sc["name"] + "~minus", "steps": steps}
+
+
+def line_for(lines: list[str], step: int) -> str:
+    return next((l for l in lines if l.startswith(f"R|{step}|")), "")
+
+
+def checkpoint(lines: list[str], e: dict) -> tuple[str, str]:
+    """The same checkpoint rule as parity.rs: a step's line, or an account's (lots, cashQ)."""
+    if "step" in e:
+        want = f"R|{e['step']}|revert|{e['revert']}" if "revert" in e else f"R|{e['step']}|ok|{e['ret']}"
+        return want, line_for(lines, e["step"])
+    f = next((l for l in lines if l.startswith(f"S|Acct|{e['acct']}|")), "").split("|")
+    return f"{e['lots']}|{e['cash_q']}", "|".join(f[3:5])
+
+
+def check_divergence(sc: dict, sol: list[str], evm: list[str], evm_minus: list[str]) -> list[str]:
+    """Every way a known-divergence scenario can fail to match what it wrote down."""
+    bad = []
+    steps = {d["step"] for d in sc["diverge"]}
+    for d in sc["diverge"]:
+        i = d["step"]
+        for side, lines in (("evm", evm), ("solana", sol)):
+            want, got = f"R|{i}|{d[side]}", line_for(lines, i)
+            if got != want:
+                bad.append(f"step {i} on {side}: want {want}, got {got or '(none)'}")
+    keep = lambda ls: [l for l in ls if not any(l.startswith(f"R|{i}|") for i in steps)]
+    if keep(sol) != keep(evm_minus):
+        bad.append("Solana differs from EVM with the divergent steps as no-ops:")
+        bad += ["   " + d for d in list(difflib.unified_diff(keep(evm_minus), keep(sol), "evm~minus",
+                                                             "solana", lineterm="", n=1))[:30]]
+    for e in sc.get("evm_expect", []):
+        want, got = checkpoint(evm, e)
+        if got != want:
+            bad.append(f"EVM checkpoint {e}: want {want}, got {got}")
+    if [l for l in evm if l[:2] == "S|"] == [l for l in evm_minus if l[:2] == "S|"]:
+        bad.append("the divergent steps change nothing on EVM: not a real divergence")
+    return bad
+
+
 def run_solana() -> None:
     env = {**os.environ, "CARGO_PROFILE_DEV_DEBUG": "0"}
     proc = subprocess.run(["cargo", "test", "-p", "eros-engine-tests", "--test", "parity"],
@@ -160,14 +217,25 @@ def run_solana() -> None:
 def main() -> int:
     scs = scenarios()
     OUT.mkdir(parents=True, exist_ok=True)
-    evm = run_evm(scs)
-    for sc in scs:
+    minuses = [minus(sc) for sc in scs if sc.get("diverge")]
+    evm = run_evm(scs + minuses)
+    for sc in scs + minuses:
         (OUT / f"{sc['name']}.evm.txt").write_text("\n".join(evm[sc["name"]]) + "\n")
     run_solana()
     bad = 0
     for sc in scs:
         name = sc["name"]
         sol = (OUT / f"{name}.solana.txt").read_text().splitlines()
+        if sc.get("diverge"):
+            why = check_divergence(sc, sol, evm[name], evm[name + "~minus"])
+            if not why:
+                print(f"{name}: known divergence exactly as written ({len(sc['diverge'])} steps)")
+                continue
+            bad += 1
+            print(f"{name}: NOT AS WRITTEN")
+            for w in why:
+                print("   " + w)
+            continue
         if sol == evm[name]:
             print(f"{name}: identical ({len(sol)} lines)")
             continue
@@ -175,7 +243,7 @@ def main() -> int:
         print(f"{name}: DIFFERENT")
         for d in list(difflib.unified_diff(evm[name], sol, "evm", "solana", lineterm="", n=1))[:40]:
             print("   " + d)
-    print(f"parity: {len(scs) - bad}/{len(scs)} scenarios identical")
+    print(f"parity: {len(scs) - bad}/{len(scs)} scenarios identical or diverging as written")
     return 1 if bad else 0
 
 

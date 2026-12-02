@@ -98,6 +98,98 @@
       ]
     },
     {
+      "name": "close_listing_text",
+      "docs": [
+        "Audit fix (CP07): the current lister or governance closes an unconsumed staged text."
+      ],
+      "discriminator": [
+        87,
+        140,
+        205,
+        120,
+        200,
+        86,
+        62,
+        156
+      ],
+      "accounts": [
+        {
+          "name": "authority",
+          "docs": [
+            "The current lister or governance (checked in the handler)."
+          ],
+          "signer": true
+        },
+        {
+          "name": "config",
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  111,
+                  114,
+                  97,
+                  99,
+                  108,
+                  101
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "name": "text",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  109,
+                  97,
+                  114,
+                  107,
+                  101,
+                  116,
+                  95,
+                  116,
+                  101,
+                  120,
+                  116
+                ]
+              },
+              {
+                "kind": "arg",
+                "path": "market_id"
+              }
+            ]
+          }
+        },
+        {
+          "name": "rent_receiver",
+          "writable": true
+        },
+        {
+          "name": "event_authority"
+        },
+        {
+          "name": "program"
+        }
+      ],
+      "args": [
+        {
+          "name": "market_id",
+          "type": {
+            "array": [
+              "u8",
+              32
+            ]
+          }
+        }
+      ]
+    },
+    {
       "name": "initialize_oracle",
       "docs": [
         "`MarketRegistry` / `ResolutionOracle` constructors (the upgrade authority only)."
@@ -922,6 +1014,19 @@
       ]
     },
     {
+      "name": "ListingTextClosed",
+      "discriminator": [
+        164,
+        142,
+        199,
+        178,
+        38,
+        145,
+        192,
+        197
+      ]
+    },
+    {
       "name": "ProviderSet",
       "discriminator": [
         10,
@@ -1276,6 +1381,27 @@
         "fields": [
           {
             "name": "lister",
+            "type": "pubkey"
+          }
+        ]
+      }
+    },
+    {
+      "name": "ListingTextClosed",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "market_id",
+            "type": {
+              "array": [
+                "u8",
+                32
+              ]
+            }
+          },
+          {
+            "name": "by",
             "type": "pubkey"
           }
         ]
