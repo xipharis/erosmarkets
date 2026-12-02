@@ -160,6 +160,10 @@ Findings:
   | `place_order`, 4 fills (1x) | 646,026 | |
   | `liquidate`, pair skipped + 1 book examination (leveraged) | 1,324,654 | 1 examination (SD-03c) |
   | `place_order`, 2 halvings needed → rejected | 186,137 | |
+  | `floor_sweep`, 32 accounts (1x, no takeover) | 840,240 | page 32 |
+  | `prepare_snapshot_chunk`, 32 accounts | 489,473 | page 32 |
+  | `roll_page`, 32 accounts | 488,530 | page 32 |
+  | `prepare_payout_chunk`, 32 accounts | 233,978 | page 32 |
 
   The owner's option (c) (2026-11-30): these bounds now, the per-fill and per-close cost optimised in CP06 to raise them.
 - **Registration:** the 1,024th trader's first allocation (deposit + allocate in one transaction, full owner scan) costs 82,620 CU.

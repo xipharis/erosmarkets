@@ -1410,6 +1410,19 @@ impl Env {
         (k, ws)
     }
 
+    /// Finish a rollover already begun: pages until done, then finish.
+    pub fn roll_rest(&mut self, k: &MarketKeys) {
+        loop {
+            let i = self.ix_keep(k, eros_engine::instruction::RollPage { maximum: 32 });
+            let m = self.ok("roll_page", &[i], &[]);
+            if returned(&m) == [1] {
+                break;
+            }
+        }
+        let i = self.ix_keep(k, eros_engine::instruction::FinishRollover {});
+        self.ok("finish_rollover", &[i], &[]);
+    }
+
     /// One complete rollover: begin, pages until done, finish.
     pub fn roll(&mut self, k: &MarketKeys) {
         let i = self.ix_keep(k, eros_engine::instruction::BeginRollover {});

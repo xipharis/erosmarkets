@@ -8,6 +8,7 @@ mod support;
 
 use eros_engine::generated::EngineEvent as E;
 use eros_engine::state::{DEFAULT_MAX_FILLS, MAX_HALVINGS, MAX_LIQ_EXAMINATIONS};
+use solana_instruction::Instruction;
 use solana_keypair::Keypair;
 use solana_signer::Signer;
 use std::collections::BTreeMap;
@@ -195,6 +196,128 @@ fn lev_liquidation_at(env: &mut Env) -> (u64, Lev, Keypair) {
     (m.compute_units_consumed, lev, keeper)
 }
 
+/// Sweeps at the page bound (32 accounts, the EVM `MAX_PAGE`): a 1x market resolving in a day,
+/// 34 traders each holding a position, one page of each sweep: a rollover page, the floor sweep at
+/// T − 12 h, the halt snapshot chunk and, after YES, the payout chunk. Returns the largest.
+fn sweeps_32(env: &mut Env) -> u64 {
+    use eros_engine::instruction as ixn;
+    const PAGE: u64 = 32;
+    env.init_global();
+    let t0 = env.now();
+    let t = t0 + 86_400;
+    let k = env.new_market_with(1, 256, |l| {
+        l.scheduled_t = t as u64;
+        l.deployment_cap_x = le(1);
+        l.max_liq_lots_per_slot = 0;
+    });
+    let (lp, lp_t) = env.fast_wallet(100_000);
+    let ixs = [
+        env.ix_deposit(&lp.pubkey(), &lp_t, 100_000 * USDC),
+        env.ix_allocate_reserve(&lp.pubkey(), &k, 100_000 * USDC),
+    ];
+    env.ok("deposit+allocate_reserve", &ixs, &[&lp]);
+    let gov = env.governance.insecure_clone();
+    let i = env.ix_activate_market(&gov.pubkey(), &k);
+    env.ok("activate_market", &[i], &[&gov]);
+    let mut ws = Vec::new();
+    for _ in 0..34 {
+        let (w, tk) = env.fast_wallet(100);
+        let ixs = [
+            env.ix_deposit(&w.pubkey(), &tk, 100 * USDC),
+            env.ix_allocate(&w.pubkey(), &k, 100 * USDC),
+        ];
+        env.ok("deposit+allocate", &ixs, &[&w]);
+        ws.push(w);
+    }
+    env.feed(&k, t0, t0 + 60, Q / 2);
+    // Every trader holds a position: pairs trade 100 lots at 0.500, fully backed.
+    for p in ws.chunks(2) {
+        let i = env.ix_place(&p[0].pubkey(), &k, place(2, false, 500, 100));
+        env.ok("place_order (rest)", &[i], &[&p[0]]);
+        let i = env.ix_place(&p[1].pubkey(), &k, place(1, true, 500, 100));
+        env.ok("place_order (take)", &[i], &[&p[1]]);
+    }
+    let mut worst = 0;
+    let mut page = |env: &mut Env, name: &str, i: Instruction| {
+        let m = env.ok(name, &[i], &[]);
+        worst = worst.max(m.compute_units_consumed);
+        m
+    };
+    // One rollover page of 32 participants.
+    let end = env.engine(&k.market).acct.epoch.end as i64;
+    env.set_time(end);
+    let i = env.ix_keep(&k, ixn::BeginRollover {});
+    env.ok("begin_rollover", &[i], &[]);
+    let i = env.ix_keep(
+        &k,
+        ixn::RollPage {
+            maximum: PAGE as u8,
+        },
+    );
+    let m = page(env, "roll_page (32 accounts)", i);
+    assert_eq!(returned(&m), [0], "more than one page of participants");
+    env.roll_rest(&k);
+    // The floor sweep at T - 12 h.
+    env.advance(&k, t - 43_200);
+    env.feed(&k, t - 43_200, t - 43_140, Q / 2);
+    let i = env.ix_keep(&k, ixn::FloorSweep { max_accounts: PAGE });
+    page(env, "floor_sweep (32 accounts)", i);
+    // The sweep holds more than one page; finish it (a rollover waits for it).
+    loop {
+        let i = env.ix_keep(&k, ixn::FloorSweep { max_accounts: PAGE });
+        let m = env.ok("floor_sweep", &[i], &[]);
+        if returned(&m) == [eros_risk::liquidation::FLOOR_RECONCILED] {
+            break;
+        }
+    }
+    // Halt at T, a snapshot chunk, YES, a payout chunk.
+    env.advance(&k, t - 3_600);
+    env.set_time(t);
+    let i = env.ix_keep(&k, ixn::MaterializeScheduledHalt {});
+    env.ok("materialize_scheduled_halt", &[i], &[]);
+    let i = env.ix_keep(&k, ixn::PrepareSnapshotChunk { max_accounts: PAGE });
+    let m = page(env, "prepare_snapshot_chunk (32 accounts)", i);
+    assert_eq!(
+        u64::from_le_bytes(returned(&m)[..8].try_into().unwrap()),
+        PAGE
+    );
+    loop {
+        let i = env.ix_keep(&k, ixn::PrepareSnapshotChunk { max_accounts: PAGE });
+        if returned(&env.ok("prepare_snapshot_chunk", &[i], &[]))[16] == 1 {
+            break;
+        }
+    }
+    let res = env.resolution.insecure_clone();
+    let i = env.ix_resolve(&res.pubkey(), &k, ixn::Settle { outcome: 1 });
+    env.ok("settle", &[i], &[&res]);
+    let i = env.ix_prepare_payout(&k, PAGE);
+    let m = page(env, "prepare_payout_chunk (32 accounts)", i);
+    assert_eq!(
+        u64::from_le_bytes(returned(&m)[..8].try_into().unwrap()),
+        PAGE
+    );
+    worst
+}
+
+/// SD-03: every sweep at its page bound (32 accounts) fits one transaction.
+#[test]
+fn sweep_chunk_at_max_accounts_fits_cu_limit() {
+    let mut env = Env::new();
+    sweeps_32(&mut env);
+    for (k, v) in &env.cu {
+        if k.ends_with("(32 accounts)") {
+            under_limit(k, *v);
+        }
+    }
+    assert_eq!(
+        env.cu
+            .keys()
+            .filter(|k| k.ends_with("(32 accounts)"))
+            .count(),
+        4
+    );
+}
+
 /// SD-03, SD-03a, SD-03b: a taker at the examination bound, on a 1x and a leveraged market,
 /// with fills, self-trades, expired makers and the halving search, fits one transaction; a
 /// taker asking for more examinations than the book allows is refused.
@@ -294,6 +417,7 @@ fn every_instruction_fits_and_matches_the_snapshot() {
         lev_fills_halving,
         lev_failing,
         lev_liquidation,
+        sweeps_32,
     ] {
         let mut env = Env::new();
         f(&mut env);

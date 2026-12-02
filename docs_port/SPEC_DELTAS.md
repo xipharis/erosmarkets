@@ -32,7 +32,7 @@ Status values: `proposed` (chosen by the agent, conservative, no approval needed
 - **Solana:** at most 1.4M compute units per transaction (requested with ComputeBudget), a 32 KiB default heap (up to 256 KiB on request) and 4 KiB stack frames.
 - **Chosen:** keep every bound as a parameter, with the same meaning. CP02 and CP05 measure CU per unit of work, and each bound gets an on-chain maximum that fits with a margin. The engine default `maxFills = 8` is kept if it fits. **Lowering any default or maximum below its EVM value needs owner approval**, recorded as a sub-delta (SD-03a, …) with the measurement. Hot paths avoid heap allocation; large structs are zero-copy or boxed.
 - **Spec:** book_interface (bounded match); risk_spec "Halt work: constant-size freeze, later bounded account work".
-- **CP05, measured:** see SD-03b (taker examinations) and SD-03c (liquidation examinations). Sweeps keep the EVM page of 32 (measured by `sweep_chunk_at_max_accounts_fits_cu_limit`).
+- **CP05, measured:** see SD-03b (taker examinations) and SD-03c (liquidation examinations). Sweeps keep the EVM page of 32: measured on a 1x market with 34 positions, `floor_sweep` 840,240 CU, `prepare_snapshot_chunk` 489,473, `roll_page` 488,530, `prepare_payout_chunk` 233,978 (`sweep_chunk_at_max_accounts_fits_cu_limit`). The floor sweep's takeover branch (leveraged deficient accounts) is not in that measurement; CP06's program-level fuzzing covers it.
 - **Tests:** `taker_with_max_fills_failing_makers_fits_cu_limit` (CP05), `sweep_chunk_at_max_accounts_fits_cu_limit` (CP05), `liquidation_at_max_examinations_fits_cu_limit` (CP05).
 - **Approval:** only if a default or maximum must fall. **Status:** proposed.
 

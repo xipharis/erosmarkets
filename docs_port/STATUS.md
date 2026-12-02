@@ -417,6 +417,12 @@ Status values: `not_started` · `in_progress` · `blocked` (say on what) · `unv
 - **Real vs mock:** program, book, engine, SPL Token real (LiteSVM, Agave 4.1.2).
 - **Next:** sweep CU at 32 accounts, `backstop_fund`, `roll_pages`, the engine views, the remaining CP05 delta tests.
 
+### 2026-11-30 Claude — CP05 (sweeps at the page bound)
+- **Did:** `sweep_chunk_at_max_accounts_fits_cu_limit`: a 1x market resolving in a day, 34 traders with positions; one 32-account page of `roll_page`, `floor_sweep` (T − 12 h), `prepare_snapshot_chunk` and `prepare_payout_chunk` (after YES), each under the limit (max 840,240 CU, the floor sweep), and added to the CU snapshot. Helper `Env::roll_rest`. The EVM page of 32 is kept; the floor sweep's takeover branch is not measured here (noted in SD-03).
+- **Tests (command → exit code):** `cargo test -p eros-engine-tests` → 0 (23); `EROS_CU_WRITE=1 … --test cu` → 0; `cargo clippy --workspace --all-targets -- -D warnings` → 0; `cargo fmt --all --check` → 0.
+- **Standing suite:** R1–R4 not rerun (untouched); R12 skipped (nothing the browser reads changed).
+- **Next:** `backstop_fund`, `roll_pages`, the engine views, the remaining CP05 delta tests.
+
 Add newest entries at the bottom. Copy this template:
 
 ```
