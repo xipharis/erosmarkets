@@ -1,6 +1,6 @@
 {
  "name": "known_divergence_liquidation_examinations",
- "about": "Audit fix 5, on the leveraged market of fee_escrow_and_keeper_fees: the long becomes eligible at the fifth 0.030 drop, where two makers bid 500 lots each. A keeper asks for two examinations (EVM up to 64, Solana 1, SD-03c): EVM closes 1,000 lots against both bids, Solana refuses the request.",
+ "about": "Audit fix 5, on the leveraged market of fee_escrow_and_keeper_fees: the long becomes eligible at the fifth 0.030 drop, where four makers bid 500 lots each. A keeper asks for four examinations (EVM up to 64, Solana 3, SD-03c): EVM closes 2,000 lots against all four bids, Solana refuses the request.",
  "listing": {
   "scheduled_t_secs": 864000
  },
@@ -49,6 +49,28 @@
   {
    "op": "allocate",
    "who": 4,
+   "atoms": 1000000000000,
+   "reserve": 0
+  },
+  {
+   "op": "deposit",
+   "who": 5,
+   "atoms": 1000000000000
+  },
+  {
+   "op": "allocate",
+   "who": 5,
+   "atoms": 1000000000000,
+   "reserve": 0
+  },
+  {
+   "op": "deposit",
+   "who": 6,
+   "atoms": 1000000000000
+  },
+  {
+   "op": "allocate",
+   "who": 6,
    "atoms": 1000000000000,
    "reserve": 0
   },
@@ -3125,26 +3147,48 @@
    "expiry": 0
   },
   {
+   "op": "place",
+   "who": 5,
+   "kind": 2,
+   "buy": 1,
+   "reduce": 0,
+   "tick": 340,
+   "size": 500,
+   "max_fills": 4,
+   "expiry": 0
+  },
+  {
+   "op": "place",
+   "who": 6,
+   "kind": 2,
+   "buy": 1,
+   "reduce": 0,
+   "tick": 340,
+   "size": 500,
+   "max_fills": 4,
+   "expiry": 0
+  },
+  {
    "op": "liquidate",
    "trader": 1,
    "max_lots": 4611686018427387904,
-   "max_exam": 2,
+   "max_exam": 4,
    "partner": 0
   }
  ],
  "expect": [],
  "diverge": [
   {
-   "step": 704,
-   "evm": "ok|2,0,1000",
+   "step": 710,
+   "evm": "ok|2,0,2000",
    "solana": "revert|BadWorkBudget",
-   "why": "SD-03c: EVM examines both 500-lot bids and closes 1,000 lots; Solana bounds a liquidation to one examination and refuses a request for two"
+   "why": "SD-03c: EVM examines all four 500-lot bids and closes 2,000 lots; Solana bounds a liquidation to three examinations and refuses a request for four"
   }
  ],
  "evm_expect": [
   {
-   "step": 704,
-   "ret": "2,0,1000"
+   "step": 710,
+   "ret": "2,0,2000"
   }
  ]
 }

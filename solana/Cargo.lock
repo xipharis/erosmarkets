@@ -1517,6 +1517,7 @@ dependencies = [
 name = "eros-math"
 version = "0.1.0"
 dependencies = [
+ "eros-prof",
  "ethnum",
  "proptest",
  "ruint",
@@ -1627,6 +1628,13 @@ dependencies = [
  "solana-system-program",
  "solana-transaction",
  "solana-transaction-context",
+]
+
+[[package]]
+name = "eros-prof"
+version = "0.1.0"
+dependencies = [
+ "solana-define-syscall 5.4.0",
 ]
 
 [[package]]

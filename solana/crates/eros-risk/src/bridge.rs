@@ -106,6 +106,7 @@ impl<H: Host> Engine<'_, H> {
 
     /// `_addr(id)` as a row.
     pub fn row_of_id(&self, id: u32) -> R<usize> {
+        eros_math::prof!(b"rowof");
         let n = self.m.acct.participant_count;
         if id == 0 || u64::from(id) > n {
             return Err(RiskError::UnknownTrader(id));
@@ -296,6 +297,7 @@ impl<H: Host> Engine<'_, H> {
         d_cash_q: I256,
         d_lots: I256,
     ) -> R<CoverageInput> {
+        eros_math::prof!(b"covfor");
         let a = self.acct(row);
         let v = Value {
             lots: position(I256::from(a.value.lots.get()).ck_add(d_lots)?)?,
@@ -315,6 +317,7 @@ impl<H: Host> Engine<'_, H> {
 
     /// `_acctReplaceContribution`: unchanged aggregates in the current epoch are a no-op.
     pub fn acct_replace_contribution(&mut self, trader: u32, sums: &OrderSums) -> R<()> {
+        eros_math::prof!(b"replcon");
         let row = self.row_of_id(trader)?;
         self.remember(row);
         let next = orders_of(sums);
@@ -384,6 +387,7 @@ impl<H: Host> Engine<'_, H> {
 
     /// `_previewAccrual`: the funding step `_advanceFunding` would post at `at` (B-D02).
     pub fn preview_accrual(&self, at: u64) -> R<PreviewAccrual> {
+        eros_math::prof!(b"pvaccr");
         let s = &self.m.acct;
         let mut p = PreviewAccrual {
             funding_index: s.funding_f_q.get(),
@@ -440,6 +444,7 @@ impl<H: Host> Engine<'_, H> {
         d_lots: I256,
         at: u64,
     ) -> R<CoverageInput> {
+        eros_math::prof!(b"prevcov");
         let row = self.row_of_id(trader)?;
         if !on(self.m.acct.active) {
             return self.coverage_for(row, sums, d_cash_q, d_lots);

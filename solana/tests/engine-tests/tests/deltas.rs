@@ -162,47 +162,73 @@ fn deposit_requires_owner_signature_not_allowance() {
     assert_eq!(env.free_atoms(&owner.pubkey()), u128::from(10 * USDC));
 }
 
-/// SD-14: the largest `batch` fits one 1,232-byte transaction and the compute limit; one more
-/// action is refused. The book bounds a batch at `maxBatchActions = min(maxFills, 32)` (as EVM
-/// `Book.maxBatchActions`), so with `maxFills` = 4 (SD-03b) that is 4 actions.
+/// SD-14, SD-03e: the largest `batch` fits one 1,232-byte transaction and the compute limit. The
+/// book bounds a batch at `maxBatchActions = min(maxFills, 32)` actions (as EVM
+/// `Book.maxBatchActions`: 8 with `maxFills` = 8, SD-03b); the program at `MAX_BATCH_PLACES` = 3
+/// places and `MAX_BATCH_FILLS` = 6 fills over the places that can match (SD-03e). So the
+/// largest is 5 cancels and 3 places. A fourth place or a seventh fill step is refused by the
+/// program, a ninth action by the book.
 #[test]
 fn max_size_batch_fits_one_transaction() {
+    use eros_engine::instructions::trade::{MAX_BATCH_FILLS, MAX_BATCH_PLACES};
     let mut env = Env::new();
     let (k, ws) = env.trading_market(1, 256);
     let w = &ws[0];
-    let n = usize::from(DEFAULT_MAX_FILLS);
-    let places: Vec<eros_engine::PlaceArgs> =
-        (0..n).map(|i| place(2, true, 480 + i as u16, 1)).collect();
-    let i = env.ix_trade(
-        &w.pubkey(),
-        &k,
-        ixn::Batch {
-            cancels: vec![],
-            places: places.clone(),
-        },
-    );
+    let actions = usize::from(DEFAULT_MAX_FILLS);
+    let n_places = MAX_BATCH_PLACES;
+    let n_cancels = actions - n_places;
+    let mut ids = Vec::new();
+    for i in 0..=n_cancels {
+        let ix = env.ix_place(&w.pubkey(), &k, place(2, true, 400 + i as u16, 1));
+        let m = env.ok("place_order (rest)", &[ix], &[w]);
+        ids.push(u32::from_le_bytes(returned(&m)[..4].try_into().unwrap()));
+    }
+    // Limit bids below every ask (none rest): they examine nothing, but count as fill steps.
+    let per = (MAX_BATCH_FILLS as usize / n_places) as u8;
+    let places: Vec<eros_engine::PlaceArgs> = (0..n_places)
+        .map(|i| {
+            let mut p = place(0, true, 480 + i as u16, 1);
+            p.max_fills = per;
+            p
+        })
+        .collect();
+    let batch = |cancels: &[u32], places: &[eros_engine::PlaceArgs]| ixn::Batch {
+        cancels: cancels.to_vec(),
+        places: places.to_vec(),
+    };
+    let i = env.ix_trade(&w.pubkey(), &k, batch(&ids[..n_cancels], &places));
     let msg = Message::new(
         &[compute_budget(CU_LIMIT), i.clone()],
         Some(&env.payer.pubkey()),
     );
     let tx = Transaction::new_unsigned(msg);
     let size = bincode_size(&tx);
-    println!("batch of {n}: {size} bytes");
+    println!("batch of {n_cancels} cancels + {n_places} places: {size} bytes");
     assert!(size <= 1232, "{size} bytes");
-    let m = env.ok("batch (max)", &[i], &[w]);
-    println!("batch of {n}: {} CU", m.compute_units_consumed);
-    assert!(m.compute_units_consumed < u64::from(CU_LIMIT));
-    let mut more = places;
+    let sim = env.sim(std::slice::from_ref(&i), &[w]).expect("max batch");
+    println!("max batch: {} CU", sim.compute_units_consumed);
+    assert!(sim.compute_units_consumed < u64::from(CU_LIMIT));
+    // A fourth place: the program's place bound.
+    let mut more = places.clone();
     more.push(place(2, true, 470, 1));
-    let i = env.ix_trade(
-        &w.pubkey(),
-        &k,
-        ixn::Batch {
-            cancels: vec![],
-            places: more,
-        },
+    let i = env.ix_trade(&w.pubkey(), &k, batch(&[], &more));
+    env.fails("batch (places + 1)", &[i], &[w], "BadArgument");
+    // A seventh fill step: the program's fill bound. A post-only place counts none.
+    let mut steps = places.clone();
+    steps[0].max_fills = per + 1;
+    let i = env.ix_trade(&w.pubkey(), &k, batch(&[], &steps));
+    env.fails("batch (fills + 1)", &[i], &[w], "BadArgument");
+    steps[0].kind = 2;
+    let i = env.ix_trade(&w.pubkey(), &k, batch(&[], &steps));
+    assert!(
+        env.sim(&[i], &[w]).is_ok(),
+        "post-only places count no steps"
     );
-    env.fails("batch (max + 1)", &[i], &[w], "BatchActionLimit");
+    // A ninth action: the book's bound.
+    let i = env.ix_trade(&w.pubkey(), &k, batch(&ids[..=n_cancels], &places));
+    env.fails("batch (actions + 1)", &[i], &[w], "BatchActionLimit");
+    let i = env.ix_trade(&w.pubkey(), &k, batch(&ids[..n_cancels], &places));
+    env.ok("batch (max)", &[i], &[w]);
 }
 
 /// Wire size of a transaction with its signatures (`bincode` of `Transaction`): one 64-byte

@@ -9,6 +9,11 @@ rust-version.workspace = true
 [dependencies]
 ethnum.workspace = true
 ruint.workspace = true
+# CU profiling probes only (feature `cu-profile`, see src/prof.rs); never in a production build.
+eros-prof = { path = "../eros-prof", optional = true }
+
+[features]
+cu-profile = ["dep:eros-prof"]
 
 [dev-dependencies]
 proptest.workspace = true

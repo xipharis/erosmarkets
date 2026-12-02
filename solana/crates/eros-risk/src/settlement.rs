@@ -76,12 +76,14 @@ impl<H: Host> Engine<'_, H> {
 
     /// `halt()` (resolution authority): an early halt before T.
     pub fn halt(&mut self, caller: &Addr) -> R<()> {
+        self.thaw_pricing();
         self.only_resolution_authority(caller)?;
         self.materialize_halt(true)
     }
 
     /// `materializeScheduledHalt()` (permissionless, at or after T).
     pub fn materialize_scheduled_halt(&mut self) -> R<()> {
+        self.thaw_pricing();
         if self.clock() < self.m.acct.scheduled_t {
             return Err(RiskError::ScheduledHaltNotYet);
         }
@@ -90,6 +92,7 @@ impl<H: Host> Engine<'_, H> {
 
     /// `settle(Y)` (resolution authority): Y = 0 NO, 1 YES.
     pub fn settle(&mut self, caller: &Addr, y: u8) -> R<bool> {
+        self.thaw_pricing();
         self.only_resolution_authority(caller)?;
         let o = lifecycle::outcome_from_y(y)?;
         self.accept_finality(o)
@@ -97,12 +100,14 @@ impl<H: Host> Engine<'_, H> {
 
     /// `settleInvalid()` (resolution authority; also used for Voided).
     pub fn settle_invalid(&mut self, caller: &Addr) -> R<bool> {
+        self.thaw_pricing();
         self.only_resolution_authority(caller)?;
         self.accept_finality(FinalOutcome::Invalid)
     }
 
     /// `_acceptFinality`: halts first (a no-op if already halted); a conflicting outcome errors.
     fn accept_finality(&mut self, o: FinalOutcome) -> R<bool> {
+        self.thaw_pricing();
         self.materialize_halt(true)?;
         let (stored, newly) = lifecycle::accept_finality(self.final_outcome(), o)?;
         self.m.res.final_outcome = stored as u8;
@@ -120,6 +125,7 @@ impl<H: Host> Engine<'_, H> {
 
     /// `_materializeHalt`: idempotent, constant-size freeze.
     fn materialize_halt(&mut self, by_oracle: bool) -> R<()> {
+        self.thaw_pricing();
         if on(self.m.res.halted) {
             return Ok(());
         }
@@ -190,6 +196,7 @@ impl<H: Host> Engine<'_, H> {
     /// `captureInvalidPrice()` (permissionless): the listed window's TWAP, else the disclosed
     /// fallback after T + grace; captured once, never revised.
     pub fn capture_invalid_price(&mut self) -> R<(InvalidReadiness, bool)> {
+        self.thaw_pricing();
         if on(self.m.res.invalid_captured) {
             return Ok((self.captured_status(), true));
         }
@@ -227,6 +234,7 @@ impl<H: Host> Engine<'_, H> {
     }
 
     fn capture(&mut self, price: U256, reason: u8, tw: &Twap) -> R<()> {
+        self.thaw_pricing();
         if price > WAD {
             return Err(RiskError::BadUnits);
         }
@@ -290,6 +298,7 @@ impl<H: Host> Engine<'_, H> {
 
     /// `prepareSnapshotChunk(maxAccounts)`: may run before finality and before the price.
     pub fn prepare_snapshot_chunk(&mut self, max_accounts: u64) -> R<JobProgress> {
+        self.thaw_pricing();
         if max_accounts == 0 || max_accounts > MAX_CHUNK {
             return Err(RiskError::BadChunk);
         }
@@ -332,6 +341,7 @@ impl<H: Host> Engine<'_, H> {
 
     /// `preparePayoutChunk(maxAccounts)`: only after finality and the required price.
     pub fn prepare_payout_chunk(&mut self, max_accounts: u64) -> R<JobProgress> {
+        self.thaw_pricing();
         if max_accounts == 0 || max_accounts > MAX_CHUNK {
             return Err(RiskError::BadChunk);
         }
@@ -376,6 +386,7 @@ impl<H: Host> Engine<'_, H> {
 
     /// `finishPreparation()`: enable claims atomically, or report RECOVERY_REQUIRED.
     pub fn finish_preparation(&mut self) -> R<bool> {
+        self.thaw_pricing();
         if on(self.m.risk.claims_enabled) {
             return Ok(true);
         }
@@ -411,6 +422,7 @@ impl<H: Host> Engine<'_, H> {
 
     /// `_acctFinishPreparation`: the reserve pages (at most 256 holders = 8 pages of 32).
     fn acct_finish_preparation(&mut self) -> R<FinishResult> {
+        self.thaw_pricing();
         let st = &self.m.settle;
         if on(st.recovery_required) && !on(st.use_recovery) {
             return Ok(FinishResult {
@@ -526,6 +538,7 @@ impl<H: Host> Engine<'_, H> {
 
     /// `selectConversionMode()`: always `ConversionDisabled` in v1.
     pub fn select_conversion_mode(&mut self) -> R<()> {
+        self.thaw_pricing();
         Err(RiskError::ConversionDisabled)
     }
 }

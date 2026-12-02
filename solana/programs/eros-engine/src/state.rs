@@ -25,22 +25,41 @@ pub const ENGINE_BYTES: usize = size_of::<Market>();
 pub const MAX_BOOK_CAPACITY: u32 = 16_384;
 /// A book must hold at least this many slots when created.
 pub const MIN_BOOK_CAPACITY: u32 = 64;
-/// SD-03b: the book's bound on makers one taker examines. `BookRiskEngine` opens its book with
-/// `_initBook(8)`; one leveraged fill costs ≈ 268k CU on-chain, so 4 is what fits a transaction
-/// (owner, 2026-11-30: lower now, optimise the per-fill cost in CP06 and raise it back).
-pub const DEFAULT_MAX_FILLS: u8 = 4;
-/// SD-03a: on-chain bound on the taker-cap halvings (EVM `MAX_HALVINGS = 64`), measured: one
-/// halving costs ≈ 54k CU when IM binds, and `DEFAULT_MAX_FILLS` leveraged fills plus this many
-/// halvings must fit one transaction. A request that finds no passing size within it is rejected.
-pub const MAX_HALVINGS: u64 = 1;
+/// SD-03b: the book's bound on makers one taker examines, the EVM value (`_initBook(8)`). After
+/// the CP06 CU optimisation a leveraged fill costs ≈ 104k CU: 8 fills with 8 halvings measure
+/// 1,229,336 CU (owner, 2026-11-30: raised from 4 to 8).
+#[cfg(not(feature = "bounds-probe"))]
+pub const DEFAULT_MAX_FILLS: u8 = 8;
+/// The EVM value, in measurement builds only (`bounds-probe`, never deployed).
+#[cfg(feature = "bounds-probe")]
+pub const DEFAULT_MAX_FILLS: u8 = 8;
+/// SD-03a/SD-03e: on-chain bound on the taker-cap halvings per instruction, shared by every place
+/// of a batch (EVM `MAX_HALVINGS = 64` per order). A halving costs ≈ 37k CU after the CP06
+/// optimisation; `DEFAULT_MAX_FILLS` leveraged fills plus this many halvings measure 1,229,336
+/// CU (owner, 2026-11-30: raised from 1 to 8). A request that finds no passing size within the
+/// remaining budget is rejected.
+#[cfg(not(feature = "bounds-probe"))]
+pub const MAX_HALVINGS: u64 = 8;
+/// The EVM value, in measurement builds only (`bounds-probe`, never deployed).
+#[cfg(feature = "bounds-probe")]
+pub const MAX_HALVINGS: u64 = 64;
 /// SD-03c: on-chain bound on the makers one liquidation examines (EVM `MAX_EXAMINED = 64`, and
-/// 8 through the production book). A book close costs ≈ 1.19M CU at one examination (owner,
-/// 2026-11-30: lower now, optimise the per-close cost in CP06 and raise it back).
-pub const MAX_LIQ_EXAMINATIONS: u16 = 1;
+/// 8 through the production book). After the CP06 optimisation each examination that closes
+/// costs ≈ 260k CU: 3 measure 1,176,912 CU, 4 exceed the limit (owner, 2026-11-30: 1 → 3).
+#[cfg(not(feature = "bounds-probe"))]
+pub const MAX_LIQ_EXAMINATIONS: u16 = 3;
+/// The EVM value, in measurement builds only (`bounds-probe`, never deployed).
+#[cfg(feature = "bounds-probe")]
+pub const MAX_LIQ_EXAMINATIONS: u16 = 64;
 
 /// SD-03d: rollover pages one `roll_pages` call runs (EVM `RolloverBatcher` allows 32). A page of
-/// 32 participants costs ≈ 0.49M CU, so two pages plus begin and finish fit one transaction.
-pub const MAX_ROLL_PAGES: u8 = 2;
+/// 32 participants with positions costs ≈ 274k CU after the CP06 optimisation: 4 pages measure
+/// 1,112,742 CU (owner, 2026-11-30: 2 → 4).
+#[cfg(not(feature = "bounds-probe"))]
+pub const MAX_ROLL_PAGES: u8 = 4;
+/// The EVM value, in measurement builds only (`bounds-probe`, never deployed).
+#[cfg(feature = "bounds-probe")]
+pub const MAX_ROLL_PAGES: u8 = 32;
 
 pub const BACKSTOP_SEED: &[u8] = b"backstop";
 

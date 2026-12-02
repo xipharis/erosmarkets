@@ -286,10 +286,11 @@ fn the_large_accounts_are_checked_then_the_engine_and_book_open() {
         ),
         (k.id, k.market, vault_pda(), hash)
     );
-    // `_initBook(4)`: the EVM's 8, lowered to what fits a transaction (SD-03b).
+    // `_initBook(8)`: the EVM value, which fits a transaction after the CP06 CU optimisation
+    // (SD-03b).
     let ev = engine_events(&meta);
     assert!(
-        ev.contains(&EngineEvent::MaxFillsSet { max_fills: 4 }),
+        ev.contains(&EngineEvent::MaxFillsSet { max_fills: 8 }),
         "{ev:?}"
     );
 
@@ -309,7 +310,10 @@ fn the_large_accounts_are_checked_then_the_engine_and_book_open() {
     assert_eq!(e.cfg.listing_hash, hash);
     assert_eq!(e.cfg.market_key, k.market.to_bytes());
     assert_eq!(e.price.profile, 1, "FastTestnet (SD-19)");
-    assert_eq!(e.cfg.max_halvings, 1, "the measured halving cap (SD-03a)");
+    assert_eq!(
+        e.cfg.max_halvings, 8,
+        "the measured halving cap (SD-03a, owner 2026-11-30)"
+    );
     assert_eq!(e.acct.active, 0, "activation is a separate step");
     for (acct, want) in [
         (&k.book, k.market),
@@ -326,7 +330,7 @@ fn the_large_accounts_are_checked_then_the_engine_and_book_open() {
     let hdr: eros_book::BookHeader = bytemuck::pod_read_unaligned(
         &d[HEADER_BYTES..HEADER_BYTES + std::mem::size_of::<eros_book::BookHeader>()],
     );
-    assert_eq!((hdr.initialized, hdr.max_fills, hdr.len), (1, 4, 1));
+    assert_eq!((hdr.initialized, hdr.max_fills, hdr.len), (1, 8, 1));
 
     // Re-initialisation: the same accounts are no longer zero; fresh ones meet a live market.
     env.next_slot();

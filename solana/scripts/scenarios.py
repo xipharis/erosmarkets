@@ -350,8 +350,8 @@ def fast_startup() -> S:
 
 def _leveraged_long(s: S, t: int, who: int, seller: int) -> int:
     """`who` buys 4,000,000 lots at 0.500 (2,000 USDC notional on 1,000 USDC: 2x) from `seller`'s
-    20,000,000-lot ask. One request that passes at full size: a second one would need more
-    halvings than the Solana cap allows (SD-03a: 1, EVM 64), and the chains would rightly differ."""
+    20,000,000-lot ask. One request that passes at full size, inside every Solana bound (the
+    differences are pinned by the known-divergence scenarios instead)."""
     s.place(seller, 2, False, 500, 20_000_000, rests=True)
     for k in range(1, 9):
         sealed(s, t + 10 * k, 500)
@@ -417,10 +417,10 @@ def fee_escrow_and_keeper_fees() -> S:
 
 def known_divergence_taker_bounds() -> S:
     s = S("known_divergence_taker_bounds",
-          "Audit fix 5, on a fully backed market. (1) A taker asks to sweep 5 makers (EVM maxFills 8, "
-          "Solana 4, SD-03b): EVM fills all five, Solana refuses the order. (2) A taker asks for "
-          "7,000,000 lots at 0.500 with cash for 2,000,000: EVM halves twice to 1,750,000 and fills, "
-          "Solana's single halving (SD-03a) reaches 3,500,000, which still fails, and rejects it.")
+          "Audit fix 5, on a fully backed market. (1) A taker sweeps 5 makers: identical since "
+          "maxFills is 8 on both chains (SD-03b). (2) A taker asks for 896,000,000 lots at 0.500 "
+          "with cash for 2,000,000: EVM halves nine times to 1,750,000 and fills; Solana's eight "
+          "halvings (SD-03a) reach 3,500,000, which still fails, and it rejects the order.")
     s.fund(LP, 100_000 * USDC, reserve=True)
     s.op("activate_market")
     for w in range(1, 8):
@@ -429,24 +429,24 @@ def known_divergence_taker_bounds() -> S:
     s.feed_window(0, 60, 500)
     for w in range(2, 7):  # five makers, 100 lots each at 0.510 .. 0.514
         s.place(w, 2, False, 508 + w, 100, rests=True)
-    sweep = s.place(1, 1, True, 514, 500, max_fills=5)
-    s.diverges(sweep, "ok|0", "revert|BadMaxFills",
-               "SD-03b: a taker may examine 8 makers on EVM and 4 on Solana; 5 is refused whole")
+    s.place(1, 1, True, 514, 500, max_fills=5)
     s.place(8, 2, False, 500, 2_000_000, rests=True)
-    big = s.place(7, 1, True, 500, 7_000_000)
+    # 896,000,000 = 1,750,000 * 2^9: after 8 halvings 3,500,000 (fails), after 9 1,750,000.
+    big = s.place(7, 1, True, 500, 896_000_000)
     s.diverges(big, "ok|0", "ok|0",
-               "SD-03a: EVM halves up to 64 times (7M, 3.5M, 1.75M passes); Solana stops after one "
-               "halving at 3.5M, which fails, and the IOC is rejected without a fill")
-    # EVM: taker 1 pays 100 x (510 + 511 + 512 + 513 + 514) = 256,000 atoms for 500 lots; each maker
-    # w sells 100 at 508 + w. Taker 7 pays 1,750,000 x 500 = 875,000,000 atoms; maker 8 receives it.
-    s.evm_acct(1, 500, (1_000 * USDC - 256_000) * Q)
-    for w in range(2, 7):
-        s.evm_acct(w, -100, (1_000 * USDC + 100 * (508 + w)) * Q)
+               "SD-03a: EVM halves up to 64 times (nine here, to 1,750,000, which passes); Solana "
+               "stops after eight at 3,500,000, which fails, and the IOC is rejected without a fill")
+    # Both chains: taker 1 pays 100 x (510 + 511 + 512 + 513 + 514) = 256,000 atoms for 500 lots;
+    # each maker w sells 100 at 508 + w.
+    for chk in (s.acct, s.evm_acct):
+        chk(1, 500, (1_000 * USDC - 256_000) * Q)
+        for w in range(2, 7):
+            chk(w, -100, (1_000 * USDC + 100 * (508 + w)) * Q)
+    # EVM: taker 7 pays 1,750,000 x 500 = 875,000,000 atoms; maker 8 receives it.
     s.evm_acct(7, 1_750_000, (1_000 * USDC - 875_000_000) * Q)
     s.evm_acct(8, -1_750_000, (2_000 * USDC + 875_000_000) * Q)
-    # Solana: neither taker trades, so every account holds exactly what it deposited.
-    for w in (1, 7):
-        s.acct(w, 0, 1_000 * USDC * Q)
+    # Solana: taker 7 and maker 8 hold exactly what they deposited.
+    s.acct(7, 0, 1_000 * USDC * Q)
     s.acct(8, 0, 2_000 * USDC * Q)
     return s
 
@@ -454,23 +454,25 @@ def known_divergence_taker_bounds() -> S:
 def known_divergence_liquidation_examinations() -> S:
     s = S("known_divergence_liquidation_examinations",
           "Audit fix 5, on the leveraged market of fee_escrow_and_keeper_fees: the long becomes "
-          "eligible at the fifth 0.030 drop, where two makers bid 500 lots each. A keeper asks for "
-          "two examinations (EVM up to 64, Solana 1, SD-03c): EVM closes 1,000 lots against both "
-          "bids, Solana refuses the request.",
+          "eligible at the fifth 0.030 drop, where four makers bid 500 lots each. A keeper asks for "
+          "four examinations (EVM up to 64, Solana 3, SD-03c): EVM closes 2,000 lots against all "
+          "four bids, Solana refuses the request.",
           horizon=10 * 86_400)
-    t = leverage_on(s, 500, 100_000, {1: 1_000, 3: 1_000_000, 4: 1_000_000})
+    t = leverage_on(s, 500, 100_000, {1: 1_000, 3: 1_000_000, 4: 1_000_000, 5: 1_000_000,
+                                      6: 1_000_000})
     t = _leveraged_long(s, t, 1, 3)
     t = _drops(s, t, 1, 0, 4)  # four drops, not yet eligible (as fee_escrow_and_keeper_fees)
     p = 500 - 5 * 30
     quote(s, p, 500)
     for k in range(13):
         sealed(s, t + 10 * k, p)
-    s.place(4, 2, True, p - 10, 500, rests=True)  # a second bid behind the market maker's
-    liq = s.op("liquidate", trader=1, max_lots=2**62, max_exam=2, partner=0)
-    s.diverges(liq, "ok|2,0,1000", "revert|BadWorkBudget",
-               "SD-03c: EVM examines both 500-lot bids and closes 1,000 lots; Solana bounds a "
-               "liquidation to one examination and refuses a request for two")
-    s.evm_ret(liq, "2,0,1000")
+    for w in (4, 5, 6):  # three more 500-lot bids behind the market maker's
+        s.place(w, 2, True, p - 10, 500, rests=True)
+    liq = s.op("liquidate", trader=1, max_lots=2**62, max_exam=4, partner=0)
+    s.diverges(liq, "ok|2,0,2000", "revert|BadWorkBudget",
+               "SD-03c: EVM examines all four 500-lot bids and closes 2,000 lots; Solana bounds a "
+               "liquidation to three examinations and refuses a request for four")
+    s.evm_ret(liq, "2,0,2000")
     return s
 
 

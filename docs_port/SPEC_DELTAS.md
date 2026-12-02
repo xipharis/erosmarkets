@@ -33,6 +33,24 @@ Status values: `proposed` (chosen by the agent, conservative, no approval needed
 - **Chosen:** keep every bound as a parameter, with the same meaning. CP02 and CP05 measure CU per unit of work, and each bound gets an on-chain maximum that fits with a margin. The engine default `maxFills = 8` is kept if it fits. **Lowering any default or maximum below its EVM value needs owner approval**, recorded as a sub-delta (SD-03a, …) with the measurement. Hot paths avoid heap allocation; large structs are zero-copy or boxed.
 - **Spec:** book_interface (bounded match); risk_spec "Halt work: constant-size freeze, later bounded account work".
 - **CP05, measured:** see SD-03b (taker examinations) and SD-03c (liquidation examinations). Sweeps keep the EVM page of 32: measured on a 1x market with 34 positions, `floor_sweep` 840,240 CU, `prepare_snapshot_chunk` 489,473, `roll_page` 488,530, `prepare_payout_chunk` 233,978 (`sweep_chunk_at_max_accounts_fits_cu_limit`). The floor sweep's takeover branch (leveraged deficient accounts) is not in that measurement; CP06's program-level fuzzing covers it.
+- **CP06 CU optimisation (2026-11-30, owner: "I want this optimization to happen"). This is not a delta: every result is bit-identical, and no stored width changes.**
+  - (1) `_pricingContext` is memoised per instruction from the end of `risk_begin_action`. Every method that writes one of its inputs empties the memo. Debug builds recompute and assert equality on each hit, so every host test checks it.
+  - (2) `eros_math::num` computes divide, remainder, multiply, `mul_div`, `mul_div_up` and `sqrt` natively when the operands fit 64 or 128 bits, and does 64-bit-limb long division when only the divisor fits 64 bits. Otherwise it uses the 256/512-bit path. Unsigned division and Rust's truncating signed division are the same operation at every width, and `i128::MIN / -1` takes the 256-bit path. The proptest `fast_paths.rs` checks every width mix against the 256/512-bit operations.
+  - Measured (`engine-cu.json` rewritten):
+
+    | Case | Before | After |
+    |---|---|---|
+    | Leveraged 4 fills + 1 halving | 1,334,025 CU | 556,382 CU |
+    | Leveraged liquidation, 1 examination | 1,318,434 CU | 656,873 CU |
+    | `roll_page` (32 accounts) | 488,824 CU | 281,222 CU |
+    | `floor_sweep` (32 accounts) | 838,286 CU | 357,488 CU |
+
+  - With the costs this low, the owner raised the bounds on 2026-11-30:
+    - `maxFills` 4 → 8 (SD-03b)
+    - halvings 1 → 8 per instruction (SD-03a)
+    - liquidation examinations 1 → 3 (SD-03c)
+    - rollover pages 2 → 4 (SD-03d)
+    - new batch bounds (SD-03e)
 - **Tests:** `taker_with_max_fills_failing_makers_fits_cu_limit` (CP05), `sweep_chunk_at_max_accounts_fits_cu_limit` (CP05), `liquidation_at_max_examinations_fits_cu_limit` (CP05).
 - **Approval:** only if a default or maximum must fall. **Status:** proposed.
 
@@ -49,36 +67,51 @@ Status values: `proposed` (chosen by the agent, conservative, no approval needed
 - **Chosen:** (a). The economics are unchanged: every size that executes still has the all-prefix proof. Only the automatic down-sizing range shrinks.
 - **Spec:** risk_spec "Admission, maintenance and per-account concentration"; book_interface (taker permit).
 - **CP06, parity:** the EVM↔Solana parity harness shows the cap's only observable effect: a request that needs more than one halving down-sizes on EVM (64) and is rejected on Solana (1), and everything after it differs. The parity scenarios therefore keep every request within one halving (`_leveraged_long` in `solana/scripts/scenarios.py`); `oversized_taker_request_rejected_or_downsized_within_budget` (CP05) covers the rejection itself. The known-divergence scenario `known_divergence_taker_bounds` (CP05–CP07 audit fix 5) pins the difference: a 7,000,000-lot request with cash for 2,000,000 fills 1,750,000 lots on EVM (two halvings), and on Solana it is rejected with no fill and no other change. `parity.sh` checks the hand-derived values on both chains.
-- **Tests:** `taker_with_max_fills_failing_makers_fits_cu_limit` (CP05), `oversized_taker_request_rejected_or_downsized_within_budget` (CP05).
-- **Approval:** **yes**. On 2026-11-29 the owner chose **(a)**: keep automatic down-sizing on-chain, but cap the number of halvings at what fits in one transaction, alongside the rest of the instruction's work. **CP05 measured (2026-11-30, SBF build in LiteSVM):** one halving costs ≈ 54k CU when IM binds (≈ 8k when the deficit cap binds); with `maxFills` = 4 leveraged fills (SD-03b) a taker costs 1,288,905 CU with no halving and 1,344,534 CU with one, and fails with two. **The cap is 1** (`MAX_HALVINGS`, `state.rs`). A request that finds no passing size within it is rejected with the reason its last size failed (as EVM `_halve`; `BelowMinSize` only when the size falls below the minimum), not shrunk further. Clients size orders with the preview kernel (SD-20). CP06 optimises the per-fill cost and raises the cap. **Status:** approved (option a). **The value 1 awaits the owner's explicit confirmation:** the ≈ 20 estimate was approved on 2026-11-29, and the CP05–CP07 audit (2026-11-30) found no recorded decision on 1. Asked 2026-11-30.
+- **Tests:** `taker_with_max_fills_failing_makers_fits_cu_limit` (CP05), `oversized_taker_request_rejected_or_downsized_within_budget` (CP05: 2^30 − 1 lots are downsized by exactly 8 halvings; 2^31 − 1 are rejected), `batch_places_share_the_halving_budget` (CP06). Parity: `known_divergence_taker_bounds` (896,000,000 lots need 9 halvings: EVM fills 1,750,000; Solana rejects).
+- **Approval:** **yes**. On 2026-11-29 the owner chose **(a)**: keep automatic down-sizing on-chain, but cap the number of halvings at what fits in one transaction, alongside the rest of the instruction's work. **CP05 measured (2026-11-30, SBF build in LiteSVM):** one halving costs ≈ 54k CU when IM binds (≈ 8k when the deficit cap binds); with `maxFills` = 4 leveraged fills (SD-03b) a taker costs 1,288,905 CU with no halving and 1,344,534 CU with one, and fails with two. **The cap is 1** (`MAX_HALVINGS`, `state.rs`). A request that finds no passing size within it is rejected with the reason its last size failed (as EVM `_halve`; `BelowMinSize` only when the size falls below the minimum), not shrunk further. Clients size orders with the preview kernel (SD-20). **CP06 (2026-11-30):** after the CU optimisation (SD-03 note) a halving costs ≈ 37k CU. **The cap is 8 halvings per instruction**, shared by every place of a batch (SD-03e). 8 leveraged fills plus 8 halvings measure 1,228,221 CU (12% headroom). The owner approved 8 on 2026-11-30, which replaces the CP05 value of 1. **Status:** approved.
 
 
 ### SD-03b · Taker examinations: `maxFills` 8 → 4 on-chain (measured)
 - **EVM:** `BookRiskEngine` opens its book with `_initBook(8)`: a taker examines at most 8 makers.
 - **Solana (measured in CP05, SBF build in LiteSVM, Agave 4.1.2):** on a 1x market a fill costs ≈ 150k CU (8 fills 1,229,528 CU). On a leveraged market (calibrated 5x profile) a fill re-runs the maker and taker margin and coverage checks and costs ≈ 268k CU: 4 fills 1,244,439–1,288,905 CU, 5 or more exceed the 1.4M CU transaction limit.
-- **Chosen:** the program opens every book with `max_fills = 4` (`DEFAULT_MAX_FILLS`); a taker asking for more is refused with the book's `BadMaxFills`. The economics are unchanged: a taker's remainder rests (LIMIT) or is dropped (IOC) as for any other bound, and the next transaction continues.
+- **Chosen:** CP05 opened every book with `max_fills = 4`. **CP06: the EVM value 8** (`DEFAULT_MAX_FILLS`), now that a leveraged fill costs ≈ 104k CU (8 fills + 8 halvings: 1,228,221 CU). A taker asking for more is refused with the book's `BadMaxFills`, as on EVM. A batch has its own fill bound (SD-03e). The economics are unchanged: a taker's remainder rests (LIMIT) or is dropped (IOC) as for any other bound, and the next transaction continues.
 - **Alternatives:** keep 8 and let leveraged takers fail (rejected: a max-work order must fit); optimise the per-fill cost first (deferred to CP06 by the owner).
 - **Spec:** risk_spec "Time-derived rules and bounded reconciliation" (64 examinations), book_interface (bounded match).
-- **Tests:** `taker_with_max_fills_failing_makers_fits_cu_limit` (CP05), `every_recorded_event_reaches_a_flushed_batch_in_order` (CP05). Parity: `known_divergence_taker_bounds` (a 5-maker sweep fills on EVM and is refused with `BadMaxFills` on Solana).
-- **Approval:** yes: the owner chose option (c) on 2026-11-30, lower to 4 now and optimise the per-fill cost in CP06 to raise it back. **Status:** approved.
+- **Tests:** `taker_with_max_fills_failing_makers_fits_cu_limit` (CP05), `every_recorded_event_reaches_a_flushed_batch_in_order` (CP05). Parity: `known_divergence_taker_bounds` (a 5-maker sweep, now identical on both chains).
+- **Approval:** yes. On 2026-11-30 the owner chose option (c): lower to 4 now, and optimise the per-fill cost in CP06 to raise it back. After the optimisation the owner approved the EVM value, 8 (2026-11-30). The bound is no longer below EVM. **Status:** approved.
 
 ### SD-03c · Liquidation examinations: at most 1 per call on-chain (measured)
 - **EVM:** `liquidate(…, maxExaminations, …)` accepts up to `MAX_EXAMINED` = 64, and the production book bounds the forced IOC at its `maxFills` = 8.
 - **Solana (measured in CP05):** a leveraged liquidation that checks a pair and closes into the book costs 1,324,654 CU at one examination and exceeds 1.4M CU at two.
-- **Chosen:** the program refuses `max_examinations > 1` (`MAX_LIQ_EXAMINATIONS`) with the engine's `BadWorkBudget`, before any work. The call stays resumable: a keeper sends one liquidation per maker. Eligibility, pair-then-book-then-takeover order, prices and fees are unchanged.
+- **Chosen:** the program refuses `max_examinations > 3` (`MAX_LIQ_EXAMINATIONS`; 1 in CP05) with the engine's `BadWorkBudget`, before any work. **CP06 measured:** each examination that closes costs ≈ 260k CU. Three closing examinations measure 1,176,049 CU (16% headroom), and four exceed the limit (1,438,760). The call stays resumable: a keeper sends one liquidation per maker. Eligibility, pair-then-book-then-takeover order, prices and fees are unchanged.
 - **Alternatives:** keep 64/8 and let calls fail (rejected); optimise the per-close cost first (deferred to CP06).
 - **Spec:** risk_spec "Liquidation algorithm and failure rules".
-- **Tests:** `liquidation_at_max_examinations_fits_cu_limit` (CP05), `a_keeper_with_no_deposit_liquidates_then_withdraws_its_fee` (CP05). Parity: `known_divergence_liquidation_examinations` (two examinations close 1,000 lots against two bids on EVM and are refused with `BadWorkBudget` on Solana).
-- **Approval:** yes: the owner chose option (c) on 2026-11-30, lower the cap now and optimise the per-close cost in CP06. **Status:** approved.
+- **Tests:** `liquidation_at_max_examinations_fits_cu_limit` (CP05), `a_keeper_with_no_deposit_liquidates_then_withdraws_its_fee` (CP05). Parity: `known_divergence_liquidation_examinations` (four examinations close 2,000 lots against four bids on EVM and are refused with `BadWorkBudget` on Solana).
+- **Approval:** yes. On 2026-11-30 the owner chose option (c): lower the cap now, and optimise the per-close cost in CP06. After the optimisation the owner approved 3 (2026-11-30). **Status:** approved.
 
 ### SD-03d · Rollover batch: at most 2 pages per `roll_pages` (measured)
 - **EVM:** `RolloverBatcher.rollover(…, maxPages)` accepts 1..=32 pages of 32 participants per call.
 - **Solana (measured in CP05):** one page of 32 participants with positions costs 488,530 CU (`sweep_chunk_at_max_accounts_fits_cu_limit`); two full pages of 32 cost 661,568 CU without positions (`roll_pages_leaves_the_same_market_state_as_single_steps`). Two pages with positions plus begin and finish ≈ 1.05M CU; three exceed the 1.4M CU limit.
-- **Chosen:** `roll_pages` accepts `max_pages` 1..=2 (`MAX_ROLL_PAGES`, `InvalidBounds` beyond), with the EVM helper's (epoch, work, cursor) guards (`StaleSnapshot`) and progress checks (`InvalidProgress`). A rollover of 1,024 participants takes 16 batches instead of 1; each batch resumes from the cursor. The single-step `begin_rollover`/`roll_page`/`finish_rollover` are unchanged.
+- **Chosen:** `roll_pages` accepts `max_pages` 1..=4 (`MAX_ROLL_PAGES`; 2 in CP05; `InvalidBounds` beyond), with the EVM helper's (epoch, work, cursor) guards (`StaleSnapshot`) and progress checks (`InvalidProgress`). A rollover of 1,024 participants takes 8 batches instead of 1; each batch resumes from the cursor. **CP06 measured:** 4 full pages of 32 participants holding positions cost 1,125,273 CU (20% headroom), and 5 cost 1,400,897. The single-step `begin_rollover`/`roll_page`/`finish_rollover` are unchanged.
 - **Alternatives:** keep 32 and let large batches fail (rejected).
 - **Spec:** risk_spec "Epoch rollover is a real state" (bounded sweep); MAPPING `RolloverBatcher`.
 - **Tests:** `roll_pages_batches_a_rollover_under_stale_snapshot_guards` (CP05), `roll_pages_leaves_the_same_market_state_as_single_steps` (CP05).
-- **Approval:** yes: a maximum below the EVM value (SD-03 rule). The owner approved 2 pages per call on 2026-11-30. **Status:** approved
+- **Approval:** yes: a maximum below the EVM value (SD-03 rule). The owner approved 2 pages per call on 2026-11-30, then 4 after the CP06 optimisation (2026-11-30). **Status:** approved
+
+### SD-03e · Batch bounds: at most 3 places and 6 fill steps per `batch`, sharing one halving budget (measured)
+- **EVM:** `Book.batch` bounds a batch at `maxBatchActions = min(maxFills, 32)` actions and the places' `maxFills` sum at `maxFills`. Each place runs its own admission, with up to 64 halvings.
+- **Solana (measured in CP06, after the CU optimisation):**
+  - With `maxFills` = 8 and 8 halvings, a batch could still examine 8 makers and halve 8 times per place, and each place's admission adds ≈ 86k CU.
+  - 4 places × 2 fills + 8 halvings measure 1,486,415 CU, over the limit; 4 places with 4 halvings each measure 1,477,249.
+- **Chosen (owner, 2026-11-30, option A):**
+  - `batch` takes at most 3 places (`MAX_BATCH_PLACES`), and the places that can match may examine at most 6 makers in total (`MAX_BATCH_FILLS`, the sum of their `max_fills`; post-only places count none, as the book's `requestedSteps`).
+  - All places of one instruction share `MAX_HALVINGS` = 8: a place finds whatever budget the earlier places left, and is rejected for its last size's reason if no size passes within it.
+  - Both bounds refuse with `BadArgument` before any work. A single `place_order` keeps 8 fills and 8 halvings.
+  - Worst case: 3 places × 2 fills + 8 halvings, 1,194,416 CU (15% headroom).
+- **Alternatives:** (B) 4 places, 6 fills and 4 halvings per batch (1,134,988 CU); keep 4 places with 6 fills and 8 halvings (1,280,895 CU, under 10% headroom).
+- **Spec:** book_interface (batch); risk_spec "Admission, maintenance and per-account concentration" (the halving search).
+- **Tests:** `max_size_batch_fits_one_transaction` (CP06: 5 cancels + 3 places fit; a 4th place, a 7th fill step and a 9th action are refused), `batch_places_share_the_halving_budget` (CP06), `taker_with_max_fills_failing_makers_fits_cu_limit` (CP06: the batch at its bounds).
+- **Approval:** **yes**, the owner chose option A on 2026-11-30. **Status:** approved.
 
 ### SD-25 · Listing hashes keep the EVM encoding (keccak256 of the ABI encoding)
 - **EVM:** `specHash = keccak256(abi.encode(feed))`, `rulesHash = keccak256(bytes(rules))`, `gateHash = keccak256(abi.encode(modelIdHashes, promptHash, calibratorHash, highConfBps))`, `sourceHash = keccak256(abi.encode(specHash, keccak256(abi.encode(allowList))))`.
@@ -209,7 +242,8 @@ Status values: `proposed` (chosen by the agent, conservative, no approval needed
   - Batch maxima are derived from the byte budget and enforced on-chain with a typed error. `batch` is already bounded by `maxBatchActions`.
   - Committee threshold signatures each need an Ed25519 precompile entry (~144 B with the message).
   - Keeper batches pass markets as remaining accounts, and each item reports its own result.
-- **CP05, measured:** the book bounds a batch at `maxBatchActions = min(maxFills, 32)` (as EVM), so with `maxFills` = 4 (SD-03b) a batch holds 4 actions (EVM: 8); a 4-place batch is 642 bytes and 248,217 CU, and a fifth action is refused (`BatchActionLimit`). The program's own `MAX_BATCH` (16) is only an instruction-data bound above that. Open for CP06 (with the SD-03b per-fill optimisation): a batch of crossing orders can examine `maxFills` makers per place, which on a leveraged market does not fit one transaction; such a transaction fails whole (atomic), at the caller's cost.
+- **CP05, measured:** the book bounds a batch at `maxBatchActions = min(maxFills, 32)` (as EVM), so with `maxFills` = 4 (SD-03b) a batch held 4 actions; a 4-place batch was 642 bytes and 248,217 CU, and a fifth action was refused (`BatchActionLimit`). The program's own `MAX_BATCH` (16) is only an instruction-data bound above that.
+- **CP06:** `maxFills` is 8, so a batch holds 8 actions (as EVM), of which at most 3 places with 6 fill steps in all (SD-03e). The largest batch, 5 cancels and 3 places, fits 1,232 bytes. The CP05 open case, a batch of crossing leveraged orders that did not fit one transaction, is closed by SD-03e (worst case 1,194,416 CU).
 - **Tests:** `max_size_batch_fits_one_transaction` (CP05), `finalize_many_max_batch_fits_and_isolates_failures` (CP07), `reviewed_proposal_with_threshold_sigs_fits` (CP07).
 - **Approval:** only if a batch limit lands below what current services use. **Status:** proposed.
 

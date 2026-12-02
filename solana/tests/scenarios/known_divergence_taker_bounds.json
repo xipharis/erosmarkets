@@ -1,6 +1,6 @@
 {
  "name": "known_divergence_taker_bounds",
- "about": "Audit fix 5, on a fully backed market. (1) A taker asks to sweep 5 makers (EVM maxFills 8, Solana 4, SD-03b): EVM fills all five, Solana refuses the order. (2) A taker asks for 7,000,000 lots at 0.500 with cash for 2,000,000: EVM halves twice to 1,750,000 and fills, Solana's single halving (SD-03a) reaches 3,500,000, which still fails, and rejects it.",
+ "about": "Audit fix 5, on a fully backed market. (1) A taker sweeps 5 makers: identical since maxFills is 8 on both chains (SD-03b). (2) A taker asks for 896,000,000 lots at 0.500 with cash for 2,000,000: EVM halves nine times to 1,750,000 and fills; Solana's eight halvings (SD-03a) reach 3,500,000, which still fails, and it rejects the order.",
  "listing": {
   "scheduled_t_secs": 86400
  },
@@ -275,7 +275,7 @@
    "buy": 1,
    "reduce": 0,
    "tick": 500,
-   "size": 7000000,
+   "size": 896000000,
    "max_fills": 4,
    "expiry": 0
   }
@@ -283,8 +283,33 @@
  "expect": [
   {
    "acct": 1,
-   "lots": "0",
-   "cash_q": "1000000000000000000000000000"
+   "lots": "500",
+   "cash_q": "999744000000000000000000000"
+  },
+  {
+   "acct": 2,
+   "lots": "-100",
+   "cash_q": "1000051000000000000000000000"
+  },
+  {
+   "acct": 3,
+   "lots": "-100",
+   "cash_q": "1000051100000000000000000000"
+  },
+  {
+   "acct": 4,
+   "lots": "-100",
+   "cash_q": "1000051200000000000000000000"
+  },
+  {
+   "acct": 5,
+   "lots": "-100",
+   "cash_q": "1000051300000000000000000000"
+  },
+  {
+   "acct": 6,
+   "lots": "-100",
+   "cash_q": "1000051400000000000000000000"
   },
   {
    "acct": 7,
@@ -299,16 +324,10 @@
  ],
  "diverge": [
   {
-   "step": 45,
-   "evm": "ok|0",
-   "solana": "revert|BadMaxFills",
-   "why": "SD-03b: a taker may examine 8 makers on EVM and 4 on Solana; 5 is refused whole"
-  },
-  {
    "step": 47,
    "evm": "ok|0",
    "solana": "ok|0",
-   "why": "SD-03a: EVM halves up to 64 times (7M, 3.5M, 1.75M passes); Solana stops after one halving at 3.5M, which fails, and the IOC is rejected without a fill"
+   "why": "SD-03a: EVM halves up to 64 times (nine here, to 1,750,000, which passes); Solana stops after eight at 3,500,000, which fails, and the IOC is rejected without a fill"
   }
  ],
  "evm_expect": [

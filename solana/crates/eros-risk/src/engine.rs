@@ -27,6 +27,15 @@ pub struct Engine<'a, H: Host> {
     pub(crate) auth: Auth,
     /// BookRiskAdapter `_actionCtx`: the frozen context of the running action.
     pub(crate) ctx: Option<crate::context::RiskContext>,
+    /// CU optimisation (technique 1): `_pricingContext` memo, filled at the end of
+    /// `risk_begin_action` and emptied by every method that writes one of its inputs (risk,
+    /// price, sample and config state, the observation rings). `_pricingContext` is a pure view
+    /// of those inputs and of the instruction's fixed clock, so a memo hit equals a fresh
+    /// computation; debug builds (every host test) recompute and assert it on each hit.
+    pub(crate) pmemo: core::cell::Cell<Option<crate::context::RiskContext>>,
+    /// SD-03e: taker-cap halvings already spent in this instruction (a batch's places share
+    /// `max_halvings`).
+    pub(crate) halvings_used: core::cell::Cell<u64>,
     /// LiquidationBookAdapter `_liqActive/_liqKeeper/_liqTarget` (reset after every close).
     pub(crate) liq: LiqCtx,
     /// Owner -> row hints supplied by the program from its `TraderIndex` accounts, so a lookup
@@ -82,6 +91,8 @@ impl<'a, H: Host> Engine<'a, H> {
             now,
             auth: Auth::default(),
             ctx: None,
+            pmemo: core::cell::Cell::new(None),
+            halvings_used: core::cell::Cell::new(0),
             liq: LiqCtx::default(),
             hints: [(ZERO_ADDR, 0); MAX_HINTS],
             hint_len: 0,

@@ -13,7 +13,7 @@ Status values: `not_started` · `in_progress` · `blocked` (say on what) · `unv
 | CP02 | Math kernel crate | CP01 | done | see turn log | Kernel bit-exact vs Python reference and Solidity; SBF build; CU measured; WASM preview package passes the same vectors |
 | CP03 | Order book crate | CP02 | done | see turn log | Rust book replays a 900-action Solidity session identically (1,607 lines); invariants and workflows pass; SBF build clean |
 | CP04 | Risk & clearing crate | CP03 | done | `eros-risk`: 89 tests incl. a line-for-line replay of three Solidity `BookRiskEngine` sessions and gates G0–G7 | |
-| CP05 | Engine program | CP04 | done | see turn log (2026-11-30 exit run) | `eros-engine`: 77 instructions (incl. 31 views); 35 LiteSVM workflow tests incl. the IDL-generated account-substitution table, the CU snapshot with leveraged worst cases, and every CP05-named delta test. Bounds lowered by measurement: SD-03a/b/c/d (approved). R4: 7 frontend tests fail on live-RPC state in this environment (frontend unchanged). |
+| CP05 | Engine program | CP04 | done | see turn log (2026-11-30 exit run) | `eros-engine`: 77 instructions (incl. 31 views); 35 LiteSVM workflow tests incl. the IDL-generated account-substitution table, the CU snapshot with leveraged worst cases, and every CP05-named delta test. Bounds: CP05 lowered them by measurement; CP06's CU optimisation raised them (owner, 2026-11-30): maxFills 8, 8 halvings per instruction, 3 liquidation examinations, 4 rollover pages, batch ≤ 3 places / 6 fills (SD-03a–e). R4: 7 frontend tests fail on live-RPC state in this environment (frontend unchanged). |
 | CP06 | Engine tests & parity | CP05 | done | see turn log | 9 scenarios identical on EVM and Solana, plus 2 known-divergence scenarios that diverge exactly as written (SD-03a/b/c; CP05–CP07 audit fix 5) (`parity.sh`), `cu-check.sh`, program-level invariant fuzzing (3 seeds), CI R7/R8. CU optimisation deferred by the owner |
 | CP07 | Oracle programs | CP02 | in_progress | | Pieces 1a (registry rules core) and 1b (registry accounts, governance setters, listing-text staging) done; open: `create_market`, resolution, signatures, CRE receiver, treasury, venue, router, faucet |
 | CP08 | Native market on a Solana DEX | CP05, CP07 | not_started | | |
@@ -43,7 +43,8 @@ Status values: `not_started` · `in_progress` · `blocked` (say on what) · `unv
 | CP05 | D2: `claim` before claims open | done: match EVM, `Unauthorized` (owner, 2026-11-29) |
 | CP05 | D3: who may call `redeem_reserve` | done: match EVM, anyone; the escrow goes to the owner (owner, 2026-11-29) |
 | CP02 → CP05 | **SD-03a**: the taker-cap halving search exceeds one transaction's compute (measured) | done: option (a), cap halvings on-chain (owner, 2026-11-29) |
-| CP05 (SD-03a) | Confirm or change the on-chain halving cap **`MAX_HALVINGS = 1`**. About 20 was estimated when (a) was approved, and there is no recorded decision on 1. With 1, a request that needs two or more halvings is rejected on Solana, where EVM would size it down (`known_divergence_taker_bounds`). | open (asked 2026-11-30) |
+| CP05 (SD-03a) | Confirm or change the on-chain halving cap `MAX_HALVINGS = 1` | done: after the CP06 CU optimisation, 8 per instruction, shared in a batch (owner, 2026-11-30) |
+| CP06 (SD-03a–e) | New work bounds after the CU optimisation | done: maxFills 8, halvings 8, liquidation examinations 3, rollover pages 4; batches option A, at most 3 places and 6 fills (owner, 2026-11-30) |
 | CP07 (SD-26) | Approve the claim-length bound being 2 bytes tighter on Solana (a numeric bound narrowed) | open (asked 2026-11-30) |
 | CP05–CP07 | Reconcile `port/solana` (4acf10f, plus the CP00–CP04 audit fixes) with `port/solana-cp05-cp07` (CP05 re-implemented, CP06, CP07) | open: the owner merges these (2026-11-30) |
 | CP02 | Where to build the preview-math package (CP02 task 5) | done: now, in CP02 (owner, 2026-11-29) |
@@ -525,6 +526,55 @@ Status values: `not_started` · `in_progress` · `blocked` (say on what) · `unv
 - **Real vs mock:** everything on LiteSVM and the unchanged Solidity engine; no live network. R12 skipped (nothing the browser reads changed).
 - **Open (owner):** the merge of the two CP05 histories; `MAX_HALVINGS = 1`; SD-26.
 - **Next:** the per-fill CU optimisation (owner, 2026-11-30), then CP07 pieces 2–7.
+
+### 2026-11-30 Claude — CP06 CU optimisation (per-fill and per-close cost; owner: do it now)
+- **Step 0 (profile):**
+  - `eros_math::prof!` probes log CU per scope in `cu-profile` builds only, and compile to nothing otherwise. The syscalls are in the profile-only crate `eros-prof`, outside the workspace's `unsafe` ban, and no deployed build links it.
+  - `solana/scripts/cu_profile.py <test> "<tx>"` prints a table per tag.
+  - On the worst leveraged taker (4 fills + 1 halving, 1,334,025 CU): `_pricingContext` was recomputed 31 times (≈ 495k, 37%), then `side_margin` (≈ 184k), coverage deficits (80 calls, 3.1k each) and coverage slacks. Event pushes and the 2 event CPIs come to ≈ 22k.
+- **Did:**
+  - (1) A per-instruction `_pricingContext` memo: 1,334,025 → 887,967 (−446k).
+  - (2) Native 64/128-bit fast paths in `eros_math::num`:
+    - div/rem/`mul_div`/`sqrt`: → 860,755.
+    - 128-bit products and 64-bit-limb long division: → 556,382.
+  - Both are bit-identical (SD-03 note in SPEC_DELTAS). The snapshot was rewritten with `EROS_CU_WRITE=1`.
+- **After:**
+
+  | Case | CU |
+  |---|---|
+  | Liquidation | 656,873 |
+  | `roll_page` 32 accounts | 281,222 |
+  | `floor_sweep` 32 | 357,488 |
+  | Snapshot chunk 32 | ≈ 282k |
+
+- **Bound probes (`probe_bounds`, an `--ignored` test against a `bounds-probe` build with the EVM bounds):**
+  - Leveraged taker, 8 fills: 933,297 with no halving, 1,083,332 with 4 halvings and 1,229,336 with 8. That is about 104k per fill and 37k per halving.
+  - Liquidation: 657,340 / 917,173 / 1,176,912 / 1,438,760 at 1 / 2 / 3 / 4 examinations.
+  - `roll_pages`: 838,866 / 1,112,742 / 1,400,897 at 3 / 4 / 5 pages.
+  - Batch of k crossing places, each running its own halving search: 878,691 (k = 4), 1,346,186 (6), 1,854,050 (8), and 1,477,249 at k = 4 with 4 halvings each. Batch work multiplies per place.
+- **Tests:**
+  - New proptest `eros-math/tests/fast_paths.rs` (4,096 cases per property, fixed seed): every width mix against the 256/512-bit operations, plus the boundaries. It fails when a limb is swapped.
+  - The memo's debug assertion fires when the memo is deliberately corrupted.
+- **Commands → exit:** `cargo test --workspace --no-fail-fast` → 0 (177 passed, the probe ignored); `cargo test -p eros-risk` → 0 (94, differential replay included); `bash solana/scripts/cu-check.sh` → 0; `bash solana/scripts/parity.sh` → 0 (11/11); `cargo test -p eros-engine-tests` → 0 (fuzz seeds 0x45524f530601/02/03 included); fmt and clippy `-D warnings` → 0; `check_deltas`, `check_mapping`, `gen_engine_bindings --check` → 0. R1–R4 and R12 not rerun: the EVM tree, reference and frontend are unchanged.
+- **Real vs mock:** LiteSVM on the pinned runtime; no live network.
+- **Bounds (owner, 2026-11-30):** `DEFAULT_MAX_FILLS` 8, `MAX_HALVINGS` 8 per instruction, shared by a batch's places (`Engine::halvings_used`), `MAX_LIQ_EXAMINATIONS` 3, `MAX_ROLL_PAGES` 4, and new batch bounds (`MAX_BATCH_PLACES` 3, `MAX_BATCH_FILLS` 6; SD-03e, option A, after the measured 4-place batch reached 1,486,415 CU). Worst cases now in `engine-cu.json`:
+
+  | Case | CU | Headroom |
+  |---|---|---|
+  | 8 fills + 8 halvings | 1,228,221 | 12% |
+  | 3 liquidation examinations | 1,176,049 | 16% |
+  | 4 rollover pages × 32 | 1,125,273 | 20% |
+  | Batch, 3 places × 2 fills + 8 halvings | 1,194,416 | 15% |
+
+- **Tests for the bounds:**
+  - `batch_places_share_the_halving_budget`.
+  - `max_size_batch_fits_one_transaction` (5 cancels + 3 places; a 4th place, a 7th step and a 9th action are refused).
+  - The oversized-taker test: 2^30 − 1 lots are downsized by exactly 8 halvings; 2^31 − 1 are rejected.
+  - The bootstrap test expects `MaxFillsSet { 8 }`.
+  - The known-divergence scenarios are rebuilt for the new bounds:
+    - 896,000,000 lots need 9 halvings; the 5-maker sweep is now identical.
+    - 4 examinations, where EVM closes 2,000 lots.
+- **Next:** the remaining hot spots (`side_margin`, coverage slacks) if more headroom is wanted; then CP07.
 
 Add newest entries at the bottom. Copy this template:
 

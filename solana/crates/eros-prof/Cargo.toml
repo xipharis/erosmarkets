@@ -1,0 +1,18 @@
+[package]
+name = "eros-prof"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+rust-version.workspace = true
+description = "CU profiling syscalls for profile builds only (eros-math feature `cu-profile`); never in a deployed program."
+
+[dependencies]
+solana-define-syscall = "=5.4.0"
+
+# Not `[lints] workspace = true`: the two syscall wrappers below need `unsafe`, which the
+# workspace forbids. This crate is only linked when `cu-profile` is on, and no deployed build
+# turns it on (CU optimisation step 0, 2026-11-30).
+
+[lints.rust]
+unexpected_cfgs = { level = "warn", check-cfg = ['cfg(target_os, values("solana"))'] }

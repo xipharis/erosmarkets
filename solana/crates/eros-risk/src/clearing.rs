@@ -79,6 +79,7 @@ impl<H: Host> Engine<'_, H> {
 
     /// `_requireDecision`.
     pub fn require_decision(&self, d: &Decision) -> R<()> {
+        eros_math::prof!(b"reqdec");
         if !self.risk_accept(d)? {
             return Err(RiskError::Rejected);
         }
@@ -232,6 +233,7 @@ impl<H: Host> Engine<'_, H> {
 
     /// `_pairedFill`: one paired trade with both accounts' post-fill order aggregates.
     pub fn paired_fill(&mut self, p: &PairInput, c: &Context) -> R<()> {
+        eros_math::prof!(b"pairfill");
         self.live()?;
         self.validate_context(c)?;
         self.advance_funding(c.at, c.fresh_through)?;
@@ -249,6 +251,7 @@ impl<H: Host> Engine<'_, H> {
     }
 
     fn approve_trade_pair(&self, p: &PairInput, c: &Context) -> R<()> {
+        eros_math::prof!(b"apprpair");
         let (bv, sv) = (
             self.acct(p.buyer).value.get(),
             self.acct(p.seller).value.get(),
@@ -392,6 +395,7 @@ impl<H: Host> Engine<'_, H> {
     /// atom per lot (half to the keeper side via the reserve) only if both reductions stay
     /// allowed with it, else neither pays.
     pub fn liquidation_pair(&mut self, p: &PairInput, keeper: &Addr, c: &Context) -> R<U256> {
+        eros_math::prof!(b"liqpair");
         self.live()?;
         self.validate_context(c)?;
         if p.lots == 0 || p.buyer == p.seller {

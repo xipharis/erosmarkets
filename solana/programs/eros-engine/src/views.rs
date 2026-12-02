@@ -177,6 +177,7 @@ impl EventBuf {
     }
 
     pub fn push(&mut self, e: &Event) {
+        eros_math::prof!(b"evpush");
         if self.overflow {
             return;
         }
@@ -264,6 +265,7 @@ pub fn event_cpi<'info>(
     body: &[u8],
     data: &mut Vec<u8>,
 ) -> Result<()> {
+    eros_math::prof!(b"evcpi");
     if n == 0 {
         return Ok(());
     }

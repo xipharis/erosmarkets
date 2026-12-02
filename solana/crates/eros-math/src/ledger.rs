@@ -82,6 +82,7 @@ pub struct Orders {
 
 /// `CoverageMath.deficits`: order-aware endpoint deficits (d0 NO, d1 YES).
 pub fn deficits(a: &Value, o: &Orders) -> Res<(U256, U256)> {
+    crate::prof!(b"ldefic");
     let c = a.cash_q.ck_sub(signed(o.fee_cap_q)?)?;
     let d0 = positive(signed(o.bid_value_q)?.ck_sub(c)?);
     let inner = c

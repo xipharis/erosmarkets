@@ -20,6 +20,10 @@ idl-build = ["anchor-lang/idl-build", "anchor-spl/idl-build"]
 anchor-debug = []
 custom-heap = []
 custom-panic = []
+# CU profiling probes (eros_math::prof); profile builds only, never deployed.
+cu-profile = ["eros-math/cu-profile"]
+# Measurement builds with the EVM work bounds, to find what fits (never deployed).
+bounds-probe = []
 
 [dependencies]
 anchor-lang = { workspace = true, features = ["event-cpi", "init-if-needed"] }
