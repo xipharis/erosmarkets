@@ -13,7 +13,7 @@ Status values: `not_started` · `in_progress` · `blocked` (say on what) · `unv
 | CP02 | Math kernel crate | CP01 | done | see turn log | Kernel bit-exact vs Python reference and Solidity; SBF build; CU measured; WASM preview package passes the same vectors |
 | CP03 | Order book crate | CP02 | done | see turn log | Rust book replays a 900-action Solidity session identically (1,607 lines); invariants and workflows pass; SBF build clean |
 | CP04 | Risk & clearing crate | CP03 | done | `eros-risk`: 89 tests incl. a line-for-line replay of three Solidity `BookRiskEngine` sessions and gates G0–G7 | |
-| CP05 | Engine program | CP04 | in_progress | `eros-engine`: 45 instructions over `eros-risk`/`eros-book`; 11 LiteSVM workflow tests incl. a 1,287-case account-substitution table and the CU snapshot | Open: `roll_pages`, `backstop_fund`, the engine `view_*` instructions, the CP05-named delta tests, R12 |
+| CP05 | Engine program | CP04 | in_progress | `eros-engine`: 45 instructions over `eros-risk`/`eros-book`; 11 LiteSVM workflow tests incl. a 1,287-case account-substitution table and the CU snapshot | Open: the engine `view_*` instructions, the CP05-named delta tests, R12 |
 | CP06 | Engine tests & parity | CP05 | not_started | | |
 | CP07 | Oracle programs | CP02 | not_started | | |
 | CP08 | Native market on a Solana DEX | CP05, CP07 | not_started | | |
@@ -34,6 +34,7 @@ Status values: `not_started` · `in_progress` · `blocked` (say on what) · `unv
 | CP00 | Push `port/solana` so the CI workflow runs (CP00's "CI green" criterion) | open |
 | CP01 → CP07 | **SD-11**: approve or reject the `eros-venue` trust model (Eros arbiter multisig decides disputed assertions instead of UMA's token-holder vote) | done: option (A) only, for now (owner, 2026-11-29) |
 | CP01 → CP03/CP05 | **SD-05**: approve the maximum live orders per market (proposed 16,384; `CAPACITY.md` §1) | done: approved 16,384 (owner, 2026-11-29) |
+| CP05 | **SD-03d**: `roll_pages` takes at most 2 pages per call (EVM helper: 32) — measured | open |
 | CP01 → CP15 | **SD-04**: production upgrade policy for the programs (not needed for devnet) | open: owner chose to decide later, at CP14/CP15 (2026-11-29) |
 | CP04 | **SD-24**: approve storing nine bounded counters (cursors, counts, the sampling slot) as `u64` instead of `uint256` (docs only; the code already does it) | done: approved (owner, 2026-11-29) |
 | CP05 | Worst-case 8-fill trade at 1,229,518 CU (~12% headroom): when to optimise the per-fill cost | done: after the remaining CP05 items, in CP06; no `maxFills` change (owner, 2026-11-29) |
@@ -422,6 +423,15 @@ Status values: `not_started` · `in_progress` · `blocked` (say on what) · `unv
 - **Tests (command → exit code):** `cargo test -p eros-engine-tests` → 0 (23); `EROS_CU_WRITE=1 … --test cu` → 0; `cargo clippy --workspace --all-targets -- -D warnings` → 0; `cargo fmt --all --check` → 0.
 - **Standing suite:** R1–R4 not rerun (untouched); R12 skipped (nothing the browser reads changed).
 - **Next:** `backstop_fund`, `roll_pages`, the engine views, the remaining CP05 delta tests.
+
+### 2026-11-30 Claude — CP05 (`backstop_fund`, `roll_pages`)
+- **Did:**
+  - `backstop_fund(atoms)` (`BackstopPool.fund`): `Global.backstop_allocator` only (`Unauthorized`); SPL `transfer_checked` into the backstop token account (`["backstop","token"]`, owned by the `["backstop"]` PDA, created on first use); per-market `BackstopLedger` (`["backstop", market]`) earmark; event `BackstopFunded`. Not recognized collateral. (`draw` stays internal and unused, as in the EVM engine.)
+  - `roll_pages(expected_epoch, expected_work, expected_cursor, max_pages)` (`RolloverBatcher.rollover`): the EVM guards and progress checks; program errors `InvalidBounds`, `StaleSnapshot`, `InvalidProgress` (bindings generator); event `RolloverAdvanced`; returns (pages, completed). `max_pages` ≤ 2 from measurement (SD-03d, needs owner approval).
+  - Tests (written first): `backstop_fund_earmarks_atoms_per_market_outside_custody`, `roll_pages_batches_a_rollover_under_stale_snapshot_guards`, `roll_pages_leaves_the_same_market_state_as_single_steps` (64 participants; trader rows and accounting state identical to single steps). Both instructions are in the tour (substitution table, CU snapshot).
+- **Tests (command → exit code):** `anchor build -p eros_engine` → 0 (IDL regenerated); `cargo test -p eros-engine-tests` → 0 (26); `EROS_CU_WRITE=1 … --test cu` → 0; clippy `-D warnings` → 0; fmt → 0; `gen_engine_bindings.py --check` → 0; `gen_mapping.py` + `check_mapping.py` → 0; `check_deltas.py` → 0.
+- **Standing suite:** R1–R4 not rerun (untouched); R12 skipped (nothing the browser reads changed).
+- **Next:** the engine `view_*` instructions; the remaining CP05 delta tests.
 
 Add newest entries at the bottom. Copy this template:
 

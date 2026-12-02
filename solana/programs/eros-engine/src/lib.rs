@@ -148,6 +148,23 @@ pub mod eros_engine {
         views::check_program(&ctx.accounts.program.to_account_info())?;
         instructions::keeper::run_roll_page(ctx, maximum)
     }
+    /// `RolloverBatcher.rollover`: begin, up to `max_pages` pages, finish (SD-03d bounds pages).
+    pub fn roll_pages(
+        ctx: Context<Keep>,
+        expected_epoch: u64,
+        expected_work: u8,
+        expected_cursor: u64,
+        max_pages: u8,
+    ) -> Result<()> {
+        views::check_program(&ctx.accounts.program.to_account_info())?;
+        instructions::keeper::run_roll_pages(
+            ctx,
+            expected_epoch,
+            expected_work,
+            expected_cursor,
+            max_pages,
+        )
+    }
     pub fn finish_rollover(ctx: Context<Keep>) -> Result<()> {
         views::check_program(&ctx.accounts.program.to_account_info())?;
         instructions::keeper::run_finish_rollover(ctx)
@@ -192,6 +209,12 @@ pub mod eros_engine {
     pub fn submit_observation(ctx: Context<SubmitObservation>, obs: ObservationArgs) -> Result<()> {
         views::check_program(&ctx.accounts.program.to_account_info())?;
         instructions::keeper::run_submit_observation(ctx, obs)
+    }
+
+    /// `BackstopPool.fund(engine, atoms)` (`Global.backstop_allocator` only).
+    pub fn backstop_fund(ctx: Context<BackstopFund>, atoms: u64) -> Result<()> {
+        views::check_program(&ctx.accounts.program.to_account_info())?;
+        instructions::keeper::run_backstop_fund(ctx, atoms)
     }
 
     // ---------------------------------------------------------------- resolution (oracle only)

@@ -35,7 +35,7 @@ Chain-forced deviations are numbered in [`SPEC_DELTAS.md`](SPEC_DELTAS.md) (`SD-
 | `ReserveVault` | zero-copy, **keypair account** | created by the client, address stored in `Market` | `ReserveVault` holders (≤ 256: `shares`, `noticeAt`, `noticedShares`, `preparedAtoms`, `redeemed`, claim atoms) and totals (SD-23; replaces the per-holder `ReserveShare` PDA). |
 | `KeeperLedger` | zero-copy | PDA `["keeper", market, keeper]` | `keeperQ[keeper]` of one market; created on the keeper's first liquidation (SD-23). |
 | `ParamsBuffer` | zero-copy | PDA `["params", market]` | A risk profile written in chunks by governance before `stage_risk_params` (SD-22). |
-| `BackstopPool` | Anchor account | PDA `["backstop"]` | `earmarkedAtoms`/`spentAtoms` per market are stored on the `Market`. |
+| `BackstopPool` | Anchor account | PDA `["backstop"]` (authority of the backstop token account) | `earmarkedAtoms`/`spentAtoms` per market are stored in a `BackstopLedger` PDA `["backstop", market]` (CP05: not on `Market`, which stays under the 10 KiB PDA limit). |
 | backstop token account | SPL token account | PDA `["backstop", "token"]` | Backstop funds. |
 
 Large zero-copy accounts use **keypair addresses**: a PDA can't be created above 10 KiB in one instruction. The client creates them in the same transaction as the instruction that initialises them (`#[account(zero)]`). The program checks owner, size, discriminator and the address stored in `Market` (`has_one`). This is the standard pattern for on-chain order books (SD-05).

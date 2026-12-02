@@ -70,6 +70,15 @@ Status values: `proposed` (chosen by the agent, conservative, no approval needed
 - **Tests:** `liquidation_at_max_examinations_fits_cu_limit` (CP05), `a_keeper_with_no_deposit_liquidates_then_withdraws_its_fee` (CP05).
 - **Approval:** yes: the owner chose option (c) on 2026-11-30, lower the cap now and optimise the per-close cost in CP06. **Status:** approved.
 
+### SD-03d · Rollover batch: at most 2 pages per `roll_pages` (measured)
+- **EVM:** `RolloverBatcher.rollover(…, maxPages)` accepts 1..=32 pages of 32 participants per call.
+- **Solana (measured in CP05):** one page of 32 participants with positions costs 488,530 CU (`sweep_chunk_at_max_accounts_fits_cu_limit`); two full pages of 32 cost 661,568 CU without positions (`roll_pages_leaves_the_same_market_state_as_single_steps`). Two pages with positions plus begin and finish ≈ 1.05M CU; three exceed the 1.4M CU limit.
+- **Chosen:** `roll_pages` accepts `max_pages` 1..=2 (`MAX_ROLL_PAGES`, `InvalidBounds` beyond), with the EVM helper's (epoch, work, cursor) guards (`StaleSnapshot`) and progress checks (`InvalidProgress`). A rollover of 1,024 participants takes 16 batches instead of 1; each batch resumes from the cursor. The single-step `begin_rollover`/`roll_page`/`finish_rollover` are unchanged.
+- **Alternatives:** keep 32 and let large batches fail (rejected).
+- **Spec:** risk_spec "Epoch rollover is a real state" (bounded sweep); MAPPING `RolloverBatcher`.
+- **Tests:** `roll_pages_batches_a_rollover_under_stale_snapshot_guards` (CP05), `roll_pages_leaves_the_same_market_state_as_single_steps` (CP05).
+- **Approval:** yes: a maximum below the EVM value (SD-03 rule). **Status:** needs-approval
+
 ### SD-04 · Code-store factory and code hashes → one program, verifiable builds, upgrade authority
 - **EVM:** each market is a new contract created from code split across `EngineCodeStore` + `EngineCodeStoreTail` (Monad's 128 KiB limit). `MarketFactory` checks the creation-code hash; the manifest pins each contract's `codehash`.
 - **Solana:** one deployed `eros-engine` program serves every market. `create_market` creates accounts, not code. The manifest pins each program's **verifiable-build hash** and **upgrade authority** instead of a `codehash`.

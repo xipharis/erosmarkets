@@ -38,6 +38,26 @@ pub const MAX_HALVINGS: u64 = 1;
 /// 2026-11-30: lower now, optimise the per-close cost in CP06 and raise it back).
 pub const MAX_LIQ_EXAMINATIONS: u16 = 1;
 
+/// SD-03d: rollover pages one `roll_pages` call runs (EVM `RolloverBatcher` allows 32). A page of
+/// 32 participants costs ≈ 0.49M CU, so two pages plus begin and finish fit one transaction.
+pub const MAX_ROLL_PAGES: u8 = 2;
+
+pub const BACKSTOP_SEED: &[u8] = b"backstop";
+
+/// `BackstopPool.earmarkedAtoms[engine]` / `spentAtoms[engine]` of one market, PDA
+/// `["backstop", market]`. The atoms sit in the backstop token account (`["backstop", "token"]`,
+/// owned by the `["backstop"]` PDA), outside the collateral vault's recognized custody.
+#[account(zero_copy)]
+#[repr(C)]
+pub struct BackstopLedger {
+    pub market: Pubkey,
+    pub earmarked_atoms: u64,
+    pub spent_atoms: u64,
+    pub bump: u8,
+    pub _pad: [u8; 7],
+}
+pub const BACKSTOP_LEDGER_SPACE: usize = 8 + size_of::<BackstopLedger>();
+
 /// `MarketFactory` immutables and `CollateralVault.governor`.
 #[account]
 #[derive(InitSpace)]

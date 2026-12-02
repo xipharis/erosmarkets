@@ -1360,6 +1360,59 @@ impl Env {
         )
     }
 
+    /// `backstop_fund`: `allocator` earmarks `atoms` from `from` to market `k`.
+    pub fn ix_backstop_fund(
+        &self,
+        allocator: &Pk,
+        from: &Pk,
+        k: &MarketKeys,
+        atoms: u64,
+    ) -> Instruction {
+        ix(
+            eros_engine::accounts::BackstopFund {
+                allocator: *allocator,
+                global: global_pda(),
+                market: k.market,
+                ledger: pda(&[eros_engine::state::BACKSTOP_SEED, k.market.as_ref()]),
+                backstop: pda(&[eros_engine::state::BACKSTOP_SEED]),
+                backstop_token: pda(&[
+                    eros_engine::state::BACKSTOP_SEED,
+                    eros_engine::state::VAULT_TOKEN_SEED,
+                ]),
+                from: *from,
+                mint: self.mint,
+                token_program: anchor_spl::token::spl_token::ID,
+                system_program: solana_sdk_ids::system_program::id(),
+                event_authority: event_authority(),
+                program: id(),
+            },
+            eros_engine::instruction::BackstopFund { atoms },
+        )
+    }
+
+    /// `roll_pages` with the caller's expected (epoch, work, cursor).
+    pub fn ix_roll_pages(
+        k: &MarketKeys,
+        epoch: u64,
+        work: u8,
+        cursor: u64,
+        max_pages: u8,
+    ) -> Instruction {
+        ix(
+            eros_engine::accounts::Keep {
+                core: Env::core(k),
+                event_authority: event_authority(),
+                program: id(),
+            },
+            eros_engine::instruction::RollPages {
+                expected_epoch: epoch,
+                expected_work: work,
+                expected_cursor: cursor,
+                max_pages,
+            },
+        )
+    }
+
     /// `grow_book`: `payer` adds `additional` order slots to `book` (normally `k.book`).
     pub fn ix_grow_book(
         &self,

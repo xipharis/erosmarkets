@@ -113,6 +113,204 @@ pub fn run_withdraw_treasury(ctx: Context<Keep>) -> Result<()> {
     Ok(())
 }
 
+// ------------------------------------------------------------------------- roll_pages
+
+/// `RolloverBatcher.RolloverAdvanced`.
+#[event]
+pub struct RolloverAdvanced {
+    pub engine: Pubkey,
+    pub epoch: u64,
+    pub cursor: u64,
+    pub count: u64,
+    pub pages: u8,
+    pub completed: bool,
+}
+
+/// `RolloverBatcher.rollover(engine, expectedEpoch, expectedWork, expectedCursor, maxPages)`:
+/// begin (when `expected_work` is 0), up to `max_pages` pages of 32, and finish once the sweep is
+/// complete, guarded by the caller's snapshot. Returns (pages, completed).
+pub fn run_roll_pages(
+    ctx: Context<Keep>,
+    expected_epoch: u64,
+    expected_work: u8,
+    expected_cursor: u64,
+    max_pages: u8,
+) -> Result<()> {
+    if max_pages == 0 || max_pages > MAX_ROLL_PAGES || expected_work > 1 {
+        return err!(EngineError::InvalidBounds);
+    }
+    {
+        let mk = ctx.accounts.core.market.load()?;
+        let m: &eros_risk::Market =
+            bytemuck::try_from_bytes(&mk.engine).map_err(|_| EngineError::BadAccount)?;
+        let a = &m.acct;
+        if a.epoch.id != expected_epoch
+            || a.work() as u8 != expected_work
+            || a.cursor != expected_cursor
+        {
+            return err!(EngineError::StaleSnapshot);
+        }
+    }
+    const SWEEPING: u8 = eros_math::types::AccountingState::RolloverSweep as u8;
+    let (pages, completed, next, count, ok) = keep(&ctx, |e| {
+        if expected_work == 0 {
+            e.begin_rollover()?;
+        }
+        let (mut next, count) = (e.m.acct.cursor, e.m.acct.sweep_count);
+        if e.m.acct.work() as u8 != SWEEPING || count > 1024 || next > count {
+            return Ok((0, false, next, count, false));
+        }
+        let mut pages = 0u8;
+        while next < count && pages < max_pages {
+            let wanted = next.saturating_add(32).min(count);
+            let done = e.roll_page(32)?;
+            next = e.m.acct.cursor;
+            if next != wanted
+                || e.m.acct.sweep_count != count
+                || e.m.acct.work() as u8 != SWEEPING
+                || done != (next == count)
+            {
+                return Ok((pages, false, next, count, false));
+            }
+            pages = pages.saturating_add(1);
+        }
+        let mut completed = false;
+        if next == count {
+            e.finish_rollover()?;
+            let a = &e.m.acct;
+            if a.epoch.id != expected_epoch.saturating_add(1)
+                || a.work() as u8 != 0
+                || a.cursor != count
+            {
+                return Ok((pages, false, next, count, false));
+            }
+            completed = true;
+        }
+        Ok((pages, completed, next, count, true))
+    })?;
+    if !ok {
+        return err!(EngineError::InvalidProgress);
+    }
+    emit_one(
+        &ctx.accounts.event_authority.to_account_info(),
+        &ctx.accounts.program.to_account_info(),
+        RolloverAdvanced {
+            engine: ctx.accounts.core.market.key(),
+            epoch: expected_epoch,
+            cursor: next,
+            count,
+            pages,
+            completed,
+        },
+    )?;
+    set_return_data(&[pages, u8::from(completed)]);
+    Ok(())
+}
+
+// ------------------------------------------------------------------------- backstop_fund
+
+/// `BackstopPool.fund(engine, atoms)`: only `Global.backstop_allocator`.
+#[event_cpi]
+#[derive(Accounts)]
+pub struct BackstopFund<'info> {
+    #[account(mut)]
+    pub allocator: Signer<'info>,
+    #[account(
+        seeds = [GLOBAL_SEED],
+        bump = global.bump,
+        constraint = global.backstop_allocator == allocator.key() @ EngineError::Unauthorized,
+    )]
+    pub global: Box<Account<'info, Global>>,
+    #[account(
+        seeds = [MARKET_SEED, market.load()?.market_id.as_ref()],
+        bump = market.load()?.bump,
+        constraint = market.load()?.status == STATUS_LIVE @ EngineError::DeploymentFailed,
+    )]
+    pub market: AccountLoader<'info, MarketAccount>,
+    #[account(
+        init_if_needed,
+        payer = allocator,
+        space = BACKSTOP_LEDGER_SPACE,
+        seeds = [BACKSTOP_SEED, market.key().as_ref()],
+        bump,
+    )]
+    pub ledger: AccountLoader<'info, BackstopLedger>,
+    /// CHECK: the backstop authority PDA (no data; it only owns the backstop token account).
+    #[account(seeds = [BACKSTOP_SEED], bump)]
+    pub backstop: UncheckedAccount<'info>,
+    #[account(
+        init_if_needed,
+        payer = allocator,
+        seeds = [BACKSTOP_SEED, VAULT_TOKEN_SEED],
+        bump,
+        token::mint = mint,
+        token::authority = backstop,
+        token::token_program = token_program,
+    )]
+    pub backstop_token: Box<Account<'info, anchor_spl::token::TokenAccount>>,
+    #[account(mut, token::mint = mint, token::authority = allocator)]
+    pub from: Box<Account<'info, anchor_spl::token::TokenAccount>>,
+    #[account(address = global.mint @ EngineError::BadMint, mint::decimals = global.decimals)]
+    pub mint: Box<Account<'info, anchor_spl::token::Mint>>,
+    pub token_program: Program<'info, anchor_spl::token::Token>,
+    pub system_program: Program<'info, System>,
+}
+
+/// `BackstopFunded`: `atoms` earmarked to `market`.
+#[event]
+pub struct BackstopFunded {
+    pub market: Pubkey,
+    pub atoms: u64,
+    pub earmarked_atoms: u64,
+}
+
+pub fn run_backstop_fund(ctx: Context<BackstopFund>, atoms: u64) -> Result<()> {
+    let a = &ctx.accounts;
+    if atoms == 0 {
+        return err!(EngineError::BadArgument);
+    }
+    let market = a.market.key();
+    let earmarked = {
+        let fresh = a.ledger.as_ref().try_borrow_data()?[..8] == [0u8; 8];
+        let mut l = if fresh {
+            let mut l = a.ledger.load_init()?;
+            l.market = market;
+            l.bump = ctx.bumps.ledger;
+            l
+        } else {
+            a.ledger.load_mut()?
+        };
+        l.earmarked_atoms = l
+            .earmarked_atoms
+            .checked_add(atoms)
+            .ok_or(EngineError::BadArgument)?;
+        l.earmarked_atoms
+    };
+    // The exact amount arrives: SPL `transfer_checked` moves exactly `atoms` (no fee mints).
+    anchor_spl::token::transfer_checked(
+        CpiContext::new(
+            a.token_program.key(),
+            anchor_spl::token::TransferChecked {
+                from: a.from.to_account_info(),
+                mint: a.mint.to_account_info(),
+                to: a.backstop_token.to_account_info(),
+                authority: a.allocator.to_account_info(),
+            },
+        ),
+        atoms,
+        a.global.decimals,
+    )?;
+    emit_one(
+        &a.event_authority.to_account_info(),
+        &a.program.to_account_info(),
+        BackstopFunded {
+            market,
+            atoms,
+            earmarked_atoms: earmarked,
+        },
+    )
+}
+
 fn progress(p: &eros_risk::bridge::JobProgress) {
     let mut out = [0u8; 17];
     out[..8].copy_from_slice(&p.cursor.to_le_bytes());

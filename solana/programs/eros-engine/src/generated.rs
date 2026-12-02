@@ -940,6 +940,12 @@ pub enum EngineError {
     BadSignatureInstruction,
     #[msg("an instruction argument is out of range")]
     BadArgument,
+    #[msg("the batch bounds are out of range")]
+    InvalidBounds,
+    #[msg("the expected epoch, work or cursor is not the market's")]
+    StaleSnapshot,
+    #[msg("the batch did not progress as the sweep requires")]
+    InvalidProgress,
     #[msg("an engine error with no program error code (a generator bug)")]
     Unknown,
     #[msg("BadState")]
@@ -1111,6 +1117,9 @@ pub fn by_name(name: &str) -> EngineError {
         "EventBufferFull" => EngineError::EventBufferFull,
         "BadSignatureInstruction" => EngineError::BadSignatureInstruction,
         "BadArgument" => EngineError::BadArgument,
+        "InvalidBounds" => EngineError::InvalidBounds,
+        "StaleSnapshot" => EngineError::StaleSnapshot,
+        "InvalidProgress" => EngineError::InvalidProgress,
         "Unknown" => EngineError::Unknown,
         "BadState" => EngineError::BadState,
         "BadUnits" => EngineError::BadUnits,
