@@ -10,6 +10,10 @@ import { address, createKeyPairSignerFromBytes, createSolanaRpc, type Instructio
 import { assertLocalSolanaWrites, createSolanaChain } from '@eros/chain/solana';
 import { SolanaTxJournal, SolanaTxService, type SolanaFeeBudget, type TxRecord } from '@eros/solana-tx';
 
+class NativeOperationStopped extends Error {
+  constructor(readonly record: TxRecord) { super('NATIVE_OPERATION_' + (record.outcome ?? record.status) + ':' + record.signature); }
+}
+
 /** CP10 installs this once before invoking the existing native policy loops. */
 export async function durableNativeTransport(c: DexChain, stateDirectory: string,
   roles: { name: string; keypair: Keypair; budget: SolanaFeeBudget }[]) {
@@ -20,9 +24,15 @@ export async function durableNativeTransport(c: DexChain, stateDirectory: string
   const services = new Map<string, { journal: SolanaTxJournal; service: SolanaTxService; signer: TransactionSigner }>();
   const settle = async (service: SolanaTxService, initial: TxRecord) => {
     let record = initial;
-    while (record.status !== 'finalized') { await sleep(200); record = await service.resume(record.id); }
-    if (record.outcome !== 'succeeded' || !record.receipt) throw new Error('NATIVE_FINALIZED_OPERATION_FAILED:' + record.signature);
-    return record.signature;
+    while (record.status === 'pending' || record.status === 'confirmed') {
+      record = await service.resume(record.id, { rebuild: false });
+      if (record.status !== 'pending' && record.status !== 'confirmed') break;
+      // A missing receipt after expiry is still unresolved, never permission to
+      // rebuild. Retain it for the next pass without holding startup indefinitely.
+      if (BigInt(await c.rpc.getBlockHeight('finalized')) > record.lastValidBlockHeight) break;
+      await sleep(200);
+    }
+    return record;
   };
   try {
     for (const role of roles) {
@@ -32,15 +42,18 @@ export async function durableNativeTransport(c: DexChain, stateDirectory: string
       const service = new SolanaTxService({ chain: createSolanaChain({ rpcUrl: c.rpc.rpcEndpoint, signer, commitment: 'finalized' }),
         rpc: createSolanaRpc(c.rpc.rpcEndpoint), signer, journal });
       services.set(signer.address, { journal, service, signer });
-      // Reconcile every recorded send before the restarted policy loop reads a new plan.
-      for (const record of journal.list()) {
-        if (record.status !== 'finalized') await settle(service, record);
-        else if (record.outcome !== 'succeeded') throw new Error('NATIVE_FINALIZED_OPERATION_FAILED:' + record.signature);
-      }
+      // Reconcile unfinished sends before the restarted policy loop reads a new plan.
+      // Terminal outcomes are already durable in the journal; no separate work
+      // queue or notification needs an acknowledgement on this state-driven path.
+      for (const record of journal.pending()) await settle(service, record);
     }
     c.setSendPort(async (payer, instructions, extra) => {
       const runtime = services.get(payer.publicKey.toBase58());
       if (!runtime || extra.length) throw new Error('NATIVE_UNCONFIGURED_SIGNER_ROLE');
+      for (const pending of runtime.journal.pending()) {
+        const record = await settle(runtime.service, pending);
+        if (record.status === 'pending' || record.status === 'confirmed') throw new NativeOperationStopped(record);
+      }
       const { signer } = runtime;
       const converted: Instruction[] = instructions.map(ix => ({ programAddress: address(ix.programId.toBase58()), data: ix.data,
         accounts: ix.keys.map(meta => {
@@ -59,7 +72,10 @@ export async function durableNativeTransport(c: DexChain, stateDirectory: string
       const sample = c.engineIdl.instructions.find(ix => ix.name === 'sample_perp')!.discriminator;
       if (instructions.some(ix => ix.programId.equals(c.engineId) && ix.data.subarray(0, 8).equals(Buffer.from(sample))))
         hash.update(String(await c.rpc.getSlot('finalized')));
-      return settle(runtime.service, await runtime.service.submit({ id: 'native:' + hash.digest('hex'), instructions: converted }));
+      const id = 'native:' + hash.digest('hex');
+      const record = await settle(runtime.service, runtime.journal.get(id) ?? await runtime.service.submit({ id, instructions: converted }));
+      if (record.outcome !== 'succeeded' || !record.receipt) throw new NativeOperationStopped(record);
+      return record.signature;
     });
     return { close() { for (const { journal } of services.values()) journal.close(); } };
   } catch (error) { for (const { journal } of services.values()) journal.close(); throw error; }
@@ -191,6 +207,15 @@ export class NativeKeeper {
   }
 
   async pass(crank: () => Promise<string[]>) {
+    try { return await this.runPass(crank); }
+    catch (error) {
+      if (!(error instanceof NativeOperationStopped)) throw error;
+      const { id, signature, status, outcome } = error.record;
+      return { operation: { id, signature, status, outcome } };
+    }
+  }
+
+  private async runPass(crank: () => Promise<string[]>) {
     const c = this.chain, owner = this.keeper.publicKey;
     // getBalance returns a JSON u64. Node 24 exposes the original integer token to the
     // reviver even above 2^53, where web3's legacy numeric balance can lose lamports.

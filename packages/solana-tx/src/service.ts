@@ -12,7 +12,7 @@ function requestBytes(request: SolanaTxRequest): StoredRequest {
   if (!request.id.trim() || !request.instructions.length) throw new Error('An operation id and instructions are required.');
   return { id: request.id, instructions: request.instructions.map(ix => ({ programAddress: ix.programAddress,
     accounts: (ix.accounts ?? []).map(a => ({ address: a.address, role: a.role })), data: Array.from(ix.data ?? []) })),
-    ...(request.lookupTables && { lookupTables: Object.fromEntries(Object.entries(request.lookupTables).sort(([a], [b]) => a.localeCompare(b))) }) };
+    ...(request.lookupTables && { lookupTables: Object.fromEntries(Object.entries(request.lookupTables).sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0)) }) };
 }
 
 /** One call does one reconciliation/broadcast step. The caller schedules later steps. */
@@ -97,16 +97,22 @@ export class SolanaTxService {
     const quote = priorityFeeQuote({ recent: recent.map(f => f.prioritizationFee), computeUnitLimit,
       baseFeeLamports: baseFee.value, availableFeeLamports: available, maxPriorityFeeMicroLamports: budget.maxPriorityFeeMicroLamports });
     lease.assert();
-    const built = await chain.buildTx({ instructions, lookupTables, computeUnitLimit, computeUnitPriceMicroLamports: quote.microLamports });
-    const fee = await rpc.getFeeForMessage(getBase64Decoder().decode(built.transaction.messageBytes) as TransactionMessageBytesBase64,
+    const request = { instructions, lookupTables, computeUnitLimit, computeUnitPriceMicroLamports: quote.microLamports };
+    const priced = await chain.buildSimulationTx(request);
+    const fee = await rpc.getFeeForMessage(getBase64Decoder().decode(priced.transaction.messageBytes) as TransactionMessageBytesBase64,
       { commitment: 'confirmed' }).send();
-    if (fee.value === null || fee.value > available) throw new Error('Final signed Solana fee quote exceeds the remaining budget.');
+    if (fee.value === null || fee.value > available) throw new Error('Final Solana fee quote exceeds the remaining budget.');
     const balance = await rpc.getBalance(signer.address, { commitment: 'finalized' }).send();
     if (balance.value < fee.value + budget.minBalanceLamports + this.journal.pendingFeeLamports()) {
       throw new Error('Solana role balance is below its fee and reserve requirement.');
     }
-    const attempt: StoredAttempt = { transaction: serializeSolanaTransaction(built), createdSlot: sim.context.slot,
-      computeUnitLimit, computeUnitPriceMicroLamports: quote.microLamports, feeLamports: fee.value, status: 'pending' };
+    // Reserve the full remaining per-message allowance immediately after signing.
+    // Broadcast prices the exact signed message before reducing that reservation.
+    lease.assert();
+    const built = await chain.buildTx(request);
+    const signedAtMs = Date.now();
+    const attempt: StoredAttempt = { transaction: serializeSolanaTransaction(built), createdSlot: sim.context.slot, signedAtMs,
+      computeUnitLimit, computeUnitPriceMicroLamports: quote.microLamports, feeLamports: available, status: 'pending' };
     op.attempts.push(attempt); op.status = 'pending'; delete op.outcome;
     this.journal.save(op, lease, attempt);
   }
@@ -193,7 +199,17 @@ export class SolanaTxService {
     lease.assert();
     const attempt = op.attempts[op.attempts.length - 1];
     try {
-      await this.options.chain.send(restoreSolanaTransaction(attempt.transaction));
+      const built = restoreSolanaTransaction(attempt.transaction), { rpc, signer } = this.options;
+      const fee = await rpc.getFeeForMessage(getBase64Decoder().decode(built.transaction.messageBytes) as TransactionMessageBytesBase64,
+        { commitment: 'confirmed' }).send();
+      if (fee.value === null || fee.value > attempt.feeLamports) throw new Error('Final signed Solana fee quote exceeds its reservation.');
+      const balance = await rpc.getBalance(signer.address, { commitment: 'finalized' }).send();
+      if (balance.value < fee.value + this.journal.budget.minBalanceLamports + this.journal.pendingFeeLamports() - attempt.feeLamports) {
+        throw new Error('Solana role balance is below its fee and reserve requirement.');
+      }
+      attempt.feeLamports = fee.value;
+      this.journal.save(op, lease);
+      await this.options.chain.send(built);
       delete attempt.error;
     } catch (error) {
       // A timeout or rejected HTTP response says nothing about whether the

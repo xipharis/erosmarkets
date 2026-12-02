@@ -1,9 +1,9 @@
-import { lstatSync, mkdirSync, readFileSync, realpathSync } from 'node:fs'
+import { mkdirSync, readFileSync, realpathSync } from 'node:fs'
 import { join, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { address, createSolanaRpc } from '@solana/kit'
 import { assertLocalSolanaWrites, createSolanaChain } from '@eros/chain/solana'
-import { ProgramEventScanner, readSolanaRoleSigner, SolanaTxJournal, SolanaTxService, type SolanaFeeBudget } from '@eros/solana-tx'
+import { assertPrivatePath, parseFeeBudget, ProgramEventScanner, readSolanaRoleSigner, SolanaTxJournal, SolanaTxService, type SolanaFeeBudget } from '@eros/solana-tx'
 import { parseSolanaManifest, verifySolanaManifest, type ManifestTrust } from '@eros/solana-clients/manifest'
 import { SolanaRegistry, oracleProgram } from './solana-registry.js'
 import { serviceLock } from './solana-lock.js'
@@ -31,17 +31,10 @@ export async function openSolanaService(role: string, path = process.env.SOLANA_
   if (manifest.programs.oracle.address !== oracleProgram) throw new Error('Solana service program does not match generated clients')
   const signer = await serviceSigner({ path: config.keypair, role, ...(config.signerAddress ? { expectedAddress: address(config.signerAddress) } : {}) })
   const chain = createSolanaChain({ rpcUrl: config.rpcUrl, signer, commitment: 'finalized' })
-  const fields: (keyof SolanaFeeBudget)[] = ['computeUnitMarginBps', 'maxPriorityFeeMicroLamports', 'maxFeeLamports', 'totalFeeLamports', 'maxTransactions', 'minBalanceLamports']
-  if (!config.budget || Object.keys(config.budget).length !== fields.length) throw new Error('Every Solana fee budget field is required')
-  const budget = Object.fromEntries(fields.map(key => {
-    const value = config.budget[key]
-    if (typeof value !== 'string' || !/^(0|[1-9]\d*)$/.test(value)) throw new Error('Solana fee budgets must be explicit unsigned integers')
-    return [key, BigInt(value)]
-  })) as SolanaFeeBudget
+  const budget = parseFeeBudget(config.budget)
   const dir = join(config.stateDir, role)
   mkdirSync(dir, { recursive: true, mode: 0o700 })
-  const stat = lstatSync(dir)
-  if (!stat.isDirectory() || stat.isSymbolicLink() || (stat.mode & 0o077) !== 0 || stat.uid !== process.getuid?.()) throw new Error('Unsafe Solana service directory')
+  assertPrivatePath(dir, { dir: true })
   const unlock = serviceLock(join(dir, 'service-lock.sqlite'))
   let journal: SolanaTxJournal | undefined
   try {

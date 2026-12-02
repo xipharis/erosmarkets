@@ -1,25 +1,11 @@
-# One service image, with separate EVM and Solana supervisor configurations.
-# Private keys, provider credentials and journals are runtime mounts only.
-FROM --platform=linux/amd64 oven/bun:1.3.13-debian@sha256:550178b0d9fefc73c8758eb1ee9bb7eff90747ba1008d80a5bb76695b3fd9265 AS bun
-# Retained solely for the selectable EVM native-market service until CP15.
-FROM --platform=linux/amd64 ghcr.io/foundry-rs/foundry:v1.8.3@sha256:3c903c1f8a4be9b11bf067a15e63589896d2446b775bb7da7466a7346179220c AS foundry
+# Solana worker only: docker build --target solana .
+# The default EVM stages retain the 046f0c5 runtime setup.
+FROM --platform=linux/amd64 oven/bun:1.3.13-debian@sha256:550178b0d9fefc73c8758eb1ee9bb7eff90747ba1008d80a5bb76695b3fd9265 AS solana-bun
 
-FROM --platform=linux/amd64 node:24.21.0-bookworm-slim@sha256:51b1100cc2a83d370c6a60952e3f2989c8a43159d0e38586e090f3b3326efefd AS solana-cli
-RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates curl bzip2 \
+FROM --platform=linux/amd64 node:24.21.0-bookworm-slim@sha256:51b1100cc2a83d370c6a60952e3f2989c8a43159d0e38586e090f3b3326efefd AS solana
+RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates tar \
  && rm -rf /var/lib/apt/lists/*
-# Official Agave 4.1.2 linux-x86_64 release and its published asset SHA-256.
-# https://github.com/anza-xyz/agave/releases/tag/v4.1.2
-RUN curl -fL --retry 3 https://github.com/anza-xyz/agave/releases/download/v4.1.2/solana-release-x86_64-unknown-linux-gnu.tar.bz2 -o /tmp/solana.tar.bz2 \
- && echo "5991d027a686eb419a709a479178b33eb83501e8a2bfbf599a81a286bfcbf770  /tmp/solana.tar.bz2" | sha256sum -c - \
- && tar -xjf /tmp/solana.tar.bz2 -C /opt \
- && rm /tmp/solana.tar.bz2
-
-FROM --platform=linux/amd64 node:24.21.0-bookworm-slim@sha256:51b1100cc2a83d370c6a60952e3f2989c8a43159d0e38586e090f3b3326efefd
-RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates tar libssl3 libudev1 \
- && rm -rf /var/lib/apt/lists/*
-COPY --from=bun /usr/local/bin/bun /usr/local/bin/bun
-COPY --from=solana-cli /opt/solana-release/bin/solana /usr/local/bin/solana
-COPY --from=foundry /usr/local/bin/cast /usr/local/bin/cast
+COPY --from=solana-bun /usr/local/bin/bun /usr/local/bin/bun
 WORKDIR /app
 
 # Build file dependencies before either package manager packs them.
@@ -46,9 +32,56 @@ RUN npm ci --prefix frontend --ignore-scripts --no-audit --no-fund
 
 COPY . .
 RUN npm run build --prefix packages/pricefeed \
- && solana --version | grep '4.1.2' \
- && cast --version | grep '1.8.3'
+ && npm run build:solana --prefix oracle/services/market-ops
 RUN test ! -e tmp && mkdir -p tmp && grep -qx '/tmp/' .gitignore
 
 ENV NODE_ENV=production EROS_CONTAINER_MODE=1
+CMD ["node", "scripts/ops/solana-supervisor.mjs", "run", "/etc/secrets/solana-supervisor.json"]
+
+# Always-on Monad testnet market supervisor (publisher, keeper, maker). Render Background Worker.
+# The persistent disk is mounted at /app/tmp. Secrets come from Render secret files at runtime;
+# see docs/integration/RENDER_WORKER.md. Never bake keys, RPC URLs or journals into the image.
+FROM oven/bun:1.3.13-debian AS bun
+# `cast` for the native perp keeper (scripts/native-market); same Foundry release the repo pins.
+FROM ghcr.io/foundry-rs/foundry:v1.8.3 AS foundry
+
+FROM node:24.21.0-bookworm-slim
+RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates tar && rm -rf /var/lib/apt/lists/*
+COPY --from=bun /usr/local/bin/bun /usr/local/bin/bun
+COPY --from=foundry /usr/local/bin/cast /usr/local/bin/cast
+WORKDIR /app
+
+# Build local file dependencies before installing EVM services.
+COPY solana/clients solana/clients
+COPY packages/chain packages/chain
+COPY packages/solana-tx packages/solana-tx
+RUN npm ci --prefix solana/clients --ignore-scripts --no-audit --no-fund \
+ && npm run build --prefix solana/clients \
+ && npm ci --prefix packages/chain --ignore-scripts --no-audit --no-fund \
+ && npm run build --prefix packages/chain \
+ && npm ci --prefix packages/solana-tx --ignore-scripts --no-audit --no-fund \
+ && npm run build --prefix packages/solana-tx
+
+# Dependencies first for layer caching: pricefeed (Node 24, node:sqlite), oracle workspace
+# (market-ops for the keeper, run by Bun) and viem for the maker.
+COPY oracle/packages oracle/packages
+COPY packages/pricefeed/package.json packages/pricefeed/package-lock.json packages/pricefeed/
+RUN cd packages/pricefeed && npm ci --no-audit --no-fund
+COPY oracle/package.json oracle/bun.lock oracle/
+COPY oracle/services oracle/services
+COPY oracle/e2e/package.json oracle/e2e/
+COPY oracle/workflows/listen/package.json oracle/workflows/listen/
+RUN cd oracle && bun install --frozen-lockfile --ignore-scripts
+# The maker resolves viem through frontend/; install only that package at the lockfile's version.
+RUN mkdir -p /opt/viem frontend && cd /opt/viem && npm init -y >/dev/null \
+ && npm install --no-audit --no-fund --ignore-scripts --save-exact viem@2.57.2 \
+ && mv node_modules /app/frontend/node_modules
+
+COPY . .
+RUN cd packages/pricefeed && npm run build
+# The disk mounts here; the image must hold no private state, and /tmp/ must stay ignored.
+RUN test ! -e tmp && mkdir -p tmp && grep -qx '/tmp/' .gitignore
+
+ENV NODE_ENV=production EROS_CONTAINER_MODE=1
+# No inbound ports: the supervisor polls the frontend's activity route.
 CMD ["node", "scripts/ops/render-entrypoint.mjs"]

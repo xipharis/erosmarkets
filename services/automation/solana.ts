@@ -16,15 +16,8 @@ async function main() {
     else if (command === "create-rule") console.log({ id: await service.addRule(input.user, input.wallet, input.engine, input.rule) });
     else if (command === "reconcile") console.log(await service.reconcile(input.id));
     else if (command === "cancel-rule") console.log({ cancelled: service.store.prepare("UPDATE rules SET status='cancelled',message='Cancelled by owner' WHERE id=? AND user=? AND status='active'").run(input.id, input.user).changes });
-    else {
-      let stopped = false;
-      process.on("SIGINT", () => { stopped = true; }); process.on("SIGTERM", () => { stopped = true; });
-      do {
-        await service.process();
-        if (command === "once") break;
-        await new Promise(resolve => setTimeout(resolve, 1500));
-      } while (!stopped);
-    }
+    else if (command === "run") await service.run();
+    else await service.process();
   } finally { service.close(); }
 }
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {

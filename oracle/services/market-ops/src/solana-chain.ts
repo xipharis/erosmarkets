@@ -1,17 +1,14 @@
 import { createHash } from 'node:crypto'
-import { createSolanaRpc, getAddressEncoder, getBase64EncodedWireTransaction, getBase64Encoder, getProgramDerivedAddress, getU32Encoder, type Address,
+import { createSolanaRpc, getAddressEncoder, getBase64EncodedWireTransaction, getBase64Encoder, getU32Encoder, type Address,
   type AddressesByLookupTableAddress, type Decoder, type Instruction, type ReadonlyUint8Array, type TransactionSigner } from '@solana/kit'
 import { assertLocalSolanaWrites, createSolanaChain } from '@eros/chain/solana'
-import type { SolanaTxService } from '@eros/solana-tx'
+import { pda, now, type SolanaTxService } from '@eros/solana-tx'
 import * as engine from '@eros/solana-clients/engine'
 import * as oracle from '@eros/solana-clients/oracle'
 import { decodeEngineListing, decodeEngineServiceState } from '@eros/solana-clients/layouts'
 import { SolanaTransactionError } from '@eros/solana-clients/errors'
 
-export const bytesHex = (bytes: ReadonlyUint8Array) => `0x${Buffer.from(bytes).toString('hex')}` as const
 export const stateHash = (bytes: ReadonlyUint8Array) => `0x${createHash('sha256').update(Uint8Array.from(bytes)).digest('hex')}` as const
-export const pda = async (programAddress: Address, ...seeds: (string | Uint8Array)[]) =>
-  (await getProgramDerivedAddress({ programAddress, seeds }))[0]
 export const keyBytes = (key: Address) => Uint8Array.from(getAddressEncoder().encode(key))
 export const u32 = (value: number) => Uint8Array.from(getU32Encoder().encode(value))
 
@@ -74,12 +71,7 @@ export class SolanaMarketChain {
     return returned ? Buffer.from(getBase64Encoder().encode(returned.data[0])) : Buffer.alloc(0)
   }
 
-  async now() {
-    const slot = await this.rpc.getSlot({ commitment: 'finalized' }).send()
-    const now = await this.rpc.getBlockTime(slot).send()
-    if (now === null || now < 0n) throw new Error('SOLANA_CLOCK_UNAVAILABLE')
-    return now
-  }
+  now() { return now(this.rpc) }
 
   async oracleCore() {
     const key = await pda(oracle.EROS_ORACLE_PROGRAM_ADDRESS, 'market_core', this.id)

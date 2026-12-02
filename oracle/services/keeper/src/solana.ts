@@ -10,7 +10,8 @@ import { resolutionPlanner, RState } from './jobs/resolution'
 import { enginePlanner, CHUNK } from './jobs/engine'
 import type { Job, MarketView } from './types'
 import { SolanaTransactionError } from '@eros/solana-clients/errors'
-import { bytesHex, keyBytes, pda, stateHash, u32, type SolanaMarketSnapshot, SolanaMarketChain } from '../../market-ops/src/solana-chain'
+import { bytesHex, pda } from '@eros/solana-tx'
+import { keyBytes, stateHash, u32, type SolanaMarketSnapshot, SolanaMarketChain } from '../../market-ops/src/solana-chain'
 import { SolanaOpsStore } from '../../market-ops/src/solana-store'
 import { SolanaMarketOps } from '../../market-ops/src/solana'
 
@@ -145,7 +146,7 @@ export class SolanaKeeper {
   }
 
   async tick() {
-    const pending = await this.store.reconcile(this.market.options.tx)
+    const pending = await this.operations.reconcile()
     if (pending) return { action: 'reconcile', record: pending }
     const s = await this.market.snapshot(), ctx = await this.context(s)
     const resolved = await resolutionPlanner()(ctx.view)

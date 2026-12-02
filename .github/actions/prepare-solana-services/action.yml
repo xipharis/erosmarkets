@@ -1,6 +1,9 @@
 name: Prepare Solana services
 description: Build local package dependencies and optionally restore this run's validator programs.
 inputs:
+  workflow:
+    description: 'Dependencies for frontend, cp09, transport-publisher, market-ops, native, or resolution.'
+    required: true
   validator:
     description: Install Agave and restore verified SBF artifacts for real validator workflows.
     default: 'false'
@@ -20,36 +23,51 @@ runs:
         path: ~/.bun/install/cache
         key: bun-${{ hashFiles('**/bun.lock') }}
         restore-keys: bun-
-    - name: Install pinned Rust and WASM target
+    - name: Install pinned Rust
+      if: inputs.validator == 'true'
       shell: bash
       working-directory: solana
-      run: |
-        rustup show active-toolchain
-        rustup target add wasm32-unknown-unknown
-    - uses: taiki-e/install-action@v2
-      with:
-        tool: wasm-bindgen@0.2.130
+      run: rustup show active-toolchain
     - uses: Swatinem/rust-cache@v2
+      if: inputs.validator == 'true'
       with:
         workspaces: solana
         cache-targets: 'false'
         prefix-key: cp10-registry-only
     - name: Build local packages before installing consumers
       shell: bash
+      env:
+        PREPARE_WORKFLOW: ${{ inputs.workflow }}
       run: |
+        case "$PREPARE_WORKFLOW" in
+          frontend) packages=(packages/risk-sdk packages/pricefeed frontend solana/tests/cp09) ;;
+          cp09) packages=(packages/risk-sdk packages/pricefeed solana/tests/cp09) ;;
+          # The shared validator driver uses pricefeed's Node and CP09's tsx loader.
+          transport-publisher|market-ops) packages=(packages/pricefeed solana/tests/cp09) ;;
+          native) packages=(packages/pricefeed frontend) ;;
+          resolution) packages=() ;;
+          *) echo "Unknown service workflow: $PREPARE_WORKFLOW" >&2; exit 1 ;;
+        esac
         for package in solana/clients packages/chain packages/solana-tx; do
           npm ci --prefix "$package" --no-audit --no-fund
           npm run build --prefix "$package"
         done
-        sh solana/clients/preview-math/build.sh
         (cd oracle && bun install --frozen-lockfile)
-        for workflow in resolution dryrun; do
-          (cd "oracle/workflows/$workflow" && bun install --frozen-lockfile)
-        done
-        for package in packages/risk-sdk packages/pricefeed frontend solana/tests/cp09; do
+        if [[ "$PREPARE_WORKFLOW" == frontend || "$PREPARE_WORKFLOW" == resolution ]]; then
+          (cd oracle/workflows/resolution && bun install --frozen-lockfile)
+        fi
+        if [[ "$PREPARE_WORKFLOW" == frontend ]]; then
+          (cd oracle/workflows/dryrun && bun install --frozen-lockfile)
+        fi
+        for package in "${packages[@]}"; do
           npm ci --prefix "$package" --no-audit --no-fund
         done
-        npm run build --prefix packages/pricefeed
+        if [[ "$PREPARE_WORKFLOW" == transport-publisher || "$PREPARE_WORKFLOW" == native ]]; then
+          npm run build --prefix packages/pricefeed
+        fi
+        if [[ "$PREPARE_WORKFLOW" == frontend || "$PREPARE_WORKFLOW" == market-ops ]]; then
+          npm run build:solana --prefix oracle/services/market-ops
+        fi
     - name: Cache validator CLI
       if: inputs.validator == 'true'
       id: agave

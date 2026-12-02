@@ -38,7 +38,7 @@ type IdlInstruction = { name: string; discriminator: number[]; accounts: unknown
 type PolicyIdl = { instructions: IdlInstruction[]; types?: { name: string; type: unknown }[] };
 type SolanaCondition = { field_source: "solana_program_instruction" | "solana_instruction_data";
   field: string; operator: "eq" | "in" | "lte"; value: string | string[]; idl?: PolicyIdl };
-export type SolanaPolicy = { version: "1.0"; name: string; chain_type: "solana";
+type SolanaPolicy = { version: "1.0"; name: string; chain_type: "solana";
   rules: { name: string; method: "signTransaction"; action: "ALLOW"; conditions: SolanaCondition[] }[] };
 
 function policyIdl(name: string): PolicyIdl {

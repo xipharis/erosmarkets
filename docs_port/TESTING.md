@@ -52,6 +52,8 @@ npm ci --prefix solana/clients
 npm run build --prefix solana/clients
 npm ci --prefix packages/chain
 npm run build --prefix packages/chain
+npm ci --prefix packages/solana-tx
+npm run build --prefix packages/solana-tx
 sh solana/clients/preview-math/build.sh
 npm ci --prefix packages/risk-sdk
 (cd oracle && bun install --frozen-lockfile)
@@ -88,7 +90,7 @@ Passing automated workflows does not replace R12.
 
 ## CP10 service validation
 
-Use the CP09 pinned tools above, with Node **24.21.0** first on `PATH`. Solana service journals use `node:sqlite`, which pinned Bun 1.3.13 does not implement; the additive Solana launchers and Node workflow tests use Node plus pinned tsx. Existing EVM/Bun launch commands remain selectable. Build `solana/clients`, `packages/chain` and `packages/solana-tx` in that order before installing local file dependencies. Repack the frontend and Bun workspace after changing those compiled packages; a successful source build alone does not refresh a packed dependency. Keep the existing `frontend/.npmrc` during frozen installs.
+Use the CP09 pinned tools above, with Node **24.21.0** first on `PATH`. Solana service journals use `node:sqlite`, which pinned Bun 1.3.13 does not implement; the additive Solana launchers and Node workflow tests use Node plus pinned tsx. Existing EVM/Bun launch commands remain selectable. Build `solana/clients`, then `packages/chain`, then `packages/solana-tx`, and only then install `frontend` and `oracle`. Repack the frontend and Bun workspace after changing those compiled packages; a successful source build alone does not refresh a packed dependency. Keep the existing `frontend/.npmrc` during frozen installs.
 
 On macOS, give test commands a canonical temporary-directory path, for example `TMPDIR=/private/tmp`. The existing pricefeed custody tests deliberately reject symlink ancestors; the usual `/var/folders/...` temp path traverses the `/var` symlink. Keep that protection and the tests unchanged. Export the pinned Python environment for the entire reference-test shell, including its loops, so the audit subprocesses see numpy.
 
@@ -125,9 +127,24 @@ The resolution validator workflow kills the panel process at prepared, pending, 
 
 Generate local Privy policy artifacts from `frontend/` with `npm run privy:policies -- --solana src/config/public-manifest.solana.json ../services/automation/solana.example.json`, substituting the independently verified target manifest and explicit private role budgets for actual provisioning. The owner approved the two narrowly capped Compute Budget instructions in SD-40; the active generator and runtime comparison require the same role cap. Generation makes no API changes. A real Solana Privy app must enforce acceptance of reduce-only protection and rejection of transfers, other programs/markets and non-reduce-only orders. Structural checks and local doubles do not satisfy that live row. Native one-byte Compute Budget IDL enforcement also needs live verification. No public deployment or spending is implied by these commands.
 
-Production CRE DON delivery and provider history remain unverified without the requested credentials. The actual local CRE CLI/sim-forwarder workflow must be reported separately from queue doubles. Final commands and coverage belong in [CP10-validation.md](CP10-validation.md); no local double can be reported as a live pass.
+Production CRE DON delivery and provider archival/history coverage remain unverified. The owner supplied a development provider credential; only authenticated devnet health/genesis reads are verified. The actual local CRE CLI/sim-forwarder workflow must be reported separately from queue doubles. Final commands and coverage belong in [CP10-validation.md](CP10-validation.md); no local double can be reported as a live pass.
 
-The `solana-port` GitHub workflow runs these credential-free R10 commands on fresh Linux runners. Jobs: `evm` (R1, R2, R14, R6b); `reference` (R3); `frontend` (R4, R10 packages, CP09 clients drift/schema/unit tests, the `@eros/chain` event table, oracle SDK/CLI, risk-sdk); `solana-host` (R5, R6, R6c); `idl-diff` (path-gated R7/R9/R9b IDL diff, above); `solana-sbf` (SBF build, testnet oracle, CRE forwarder, cached OpenBook fixture; uploads the program artifact); `solana-sbf-workflows` (needs `solana-sbf`: CU bench, R7, `cu-check`, R8 parity); `solana-sbf-memo` (independent: R7 memo build and rerun); `service-validators` (needs `solana-sbf`: cp09, transport/publisher, market-ops, native); `resolution-validator` (needs `solana-sbf` and `frontend`; only with `CRE_API_KEY`). The OpenBook fixture is cached on `openbook-pin.json` (the pin check stays authoritative) and the Agave/platform-tools cache is saved right after install. Its SBF producer publishes only checksummed public binaries tied to the exact source commit; separate validator jobs run CP09, transport/publisher, market operators and native services. Rust target caches and incremental builds are disabled to avoid the baseline hosted runner's disk exhaustion. The panel/CRE job additionally needs repository secret `CRE_API_KEY` for the CLI's authenticated local simulation. Without it, the job is visibly skipped and its summary says **unverified**; this does not replace production CRE or live Privy verification. See [the CI receipt](CP10-validation.md#github-actions-follow-up) for actual hosted status.
+The `solana-port` workflow separates `evm` (R1/R2/R14/R6b), `reference` (R3), `solana-host` (R5/R6/R6c), `frontend` (R4/R10 and client/SDK checks), the path-gated `idl-diff`, and three SBF jobs: `solana-sbf` produces programs; `solana-sbf-workflows` consumes them for CU/R7/R8; independent `solana-sbf-memo` builds and checks its own engine. The IDL gate remains restricted to changes under `solana/programs/**` or `solana/idl/**`. `solana-host` builds preview WASM once at R6c and uploads `solana-preview-math`; `frontend` and the CP09 validator lane download it. `frontend` therefore needs `solana-host`, and `service-validators` needs both `solana-sbf` and `solana-host`. The validator matrix runs CP09, transport/publisher, market-ops and native independently. `resolution-validator` needs `solana-sbf` and `frontend`, and runs only with `CRE_API_KEY`.
+
+The preparation action's required `workflow` input selects six dependency profiles. Every profile builds clients → chain → solana-tx before installing the Oracle workspace; later installs are limited to the consumers below. The shared native driver requires pricefeed's pinned Node, and the CP09 harness supplies the tsx loader. `packages/chain/test/events.test.ts` runs through the CP09 package command only, removing the duplicate frontend invocation.
+
+| Profile | Additional consumer installs / builds |
+|---|---|
+| `frontend` | risk-sdk, pricefeed, frontend, cp09; resolution and dryrun workspaces; market-ops `build:solana` |
+| `cp09` | risk-sdk, pricefeed, cp09; downloads preview WASM |
+| `transport-publisher` | pricefeed and cp09; builds pricefeed |
+| `market-ops` | pricefeed and cp09; market-ops `build:solana` |
+| `native` | pricefeed and frontend; builds pricefeed |
+| `resolution` | resolution workspace; no extra npm consumer install |
+
+The OpenBook fixture remains pinned and cached. The SBF and memo jobs explicitly restore/save Agave/platform-tools; memo saves the same key/path before running engine workflows, so a later test failure cannot discard an installed-tool cache. SBF artifacts contain checksummed public binaries tied to the source commit; no keys or ledgers transfer. Rust target caches and incremental builds remain disabled. The CRE job is visibly skipped and **unverified** without the repository secret; a local authenticated CRE pass does not verify production DON or live Privy. See [the audit receipt](CP10-validation.md#cp10-audit-consolidation-2026-12-02) for the red hosted baseline and pending post-push timings.
+
+For this audit the owner authorized focused final V validation: reuse valid final-code agent receipts and unchanged baselines, then run uncovered/affected checks, live integration and both production images. This does not remove standing CI checks. Record reused results separately from fresh runs and keep runner durations distinct from measured command wall time. The documented Node/Bun policy split is 162/11 at the prior checkpoint; the audit's 159/14 grouping appears to move the same three manifest-selection tests between runners (inference). Do not double-count them or add tests to force a total. Build the supervisor with `npm run build:solana --prefix oracle/services/market-ops`; its ignored output is `out/solana-main.js`.
 
 ## Browser check protocol (R12)
 

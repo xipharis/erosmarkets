@@ -15,7 +15,7 @@ import { SolanaKeeper } from '../../keeper/src/solana'
 
 let input = ''
 for await (const chunk of process.stdin) input += chunk.toString()
-const f = JSON.parse(input) as { rpcUrl: string; genesisHash: string; artifact: string; phase: 'maker' | 'keeper' | 'claims';
+const f = JSON.parse(input) as { rpcUrl: string; genesisHash: string; artifact: string; phase: 'maker' | 'maker-rollover' | 'keeper' | 'claims';
   payer: number[]; buy: number[]; sell: number[]; taker: number[]; indexSigner: number[];
   clusterTag: number[]; sourceId: number[]; sourceRulesHash: number[]; groupVector: number[]; market: { id: number[]; market: string } }
 const group = (await getOracleGroupDecoder()).decode(Uint8Array.from(f.groupVector))
@@ -67,9 +67,12 @@ try {
   const k = await role('keeper', f.payer), keeper = new SolanaKeeper(k.market, k.store)
   const send = async (market: SolanaMarketChain, id: string, instructions: Instruction[]) =>
     waitRecord(market, await market.options.tx.submit({ id, instructions }))
-  if (f.phase === 'maker') {
+  if (f.phase === 'maker' || f.phase === 'maker-rollover') {
     const source = await createKeyPairSignerFromBytes(Uint8Array.from(f.indexSigner))
-    let sequence = (await k.market.snapshot()).service.sourceLastSequence
+    const initial = await k.market.snapshot()
+    if (f.phase === 'maker-rollover')
+      assert.ok(await k.market.now() >= initial.service.epochEnd, 'maker restart has real rollover work due')
+    let sequence = initial.service.sourceLastSequence
     let sourcePrice = 500_000_000_000_000_000n
     const publish = async (history = false) => {
       const now = await k.market.now(), s = await k.market.snapshot()
@@ -96,55 +99,79 @@ try {
         if (result.record) { await waitRecord(maker.market, result.record); await maker.tick() }
         if (maker.store.state.maker?.quotes.some(quote => !excluded.includes(quote.orderId))) return
         if (result.action === 'source-stale') await publish()
+        // Production schedules the keeper alongside makers. Waiting alone cannot
+        // clear an expired epoch; drive the same service here before retrying.
+        if (result.action === 'not-ready') {
+          const upkeep = await keeper.tick()
+          if ('record' in upkeep && upkeep.record) {
+            await waitRecord(k.market, upkeep.record)
+            await keeper.operations.reconcile()
+          }
+        }
         await delay(100)
       }
-      throw new Error(`Maker ${maker.side} failed to place its policy quote: ${lastAction}`)
+      const snapshot = await maker.market.snapshot()
+      const risk = await maker.market.view(engine.getViewMarketRiskInstruction(snapshot.core), engine.getViewMarketRiskReturnDecoder())
+      throw new Error(`Maker ${maker.side} failed to place its policy quote: ${lastAction}; ` + JSON.stringify({
+        accountingState: risk.accountingState, pendingWork: risk.pendingWork, indexAvailable: risk.indexAvailable,
+        now: String(await maker.market.now()), epochEnd: String(snapshot.service.epochEnd),
+        sourceObservedAt: String(snapshot.service.sourceLastObservedAt),
+      }))
     }
-    await quote(buy); await quote(sell)
+    const previousBuy = b.store.state.maker?.quotes.map(quote => quote.orderId) ?? []
+    const previousSell = a.store.state.maker?.quotes.map(quote => quote.orderId) ?? []
+    await quote(buy, previousBuy); await quote(sell, previousSell)
     assert.equal(b.store.state.maker!.quotes[0].tick, 490)
     assert.equal(a.store.state.maker!.quotes[0].tick, 510)
-    const old = [b.store.state.maker!.quotes[0].orderId, a.store.state.maker!.quotes[0].orderId]
-    // Same approved cancel-all instruction as the EVM maker epoch-repair journey.
-    for (const maker of [buy, sell]) {
-      const s = await maker.market.snapshot(), trader = await maker.market.trader(maker.market.options.signer.address)
-      await send(maker.market, 'fixture-cancel-all', [engine.getCancelAllInstruction({ ...s.write, book: s.data.book,
-        owner: maker.market.options.signer, traderIndex: trader.traderIndex })])
-      while (maker.store.state.maker!.quotes.some(quote => old.includes(quote.orderId))) {
-        const result = await maker.tick()
-        if (result.record) { await waitRecord(maker.market, result.record); await maker.tick() }
-        else if (result.action === 'source-stale') await publish()
-        else throw new Error('Epoch cleanup did not progress: ' + result.action)
+    if (f.phase === 'maker') {
+      const old = [b.store.state.maker!.quotes[0].orderId, a.store.state.maker!.quotes[0].orderId]
+      // Same approved cancel-all instruction as the EVM maker epoch-repair journey.
+      for (const maker of [buy, sell]) {
+        const s = await maker.market.snapshot(), trader = await maker.market.trader(maker.market.options.signer.address)
+        await send(maker.market, 'fixture-cancel-all', [engine.getCancelAllInstruction({ ...s.write, book: s.data.book,
+          owner: maker.market.options.signer, traderIndex: trader.traderIndex })])
+        while (maker.store.state.maker!.quotes.some(quote => old.includes(quote.orderId))) {
+          const result = await maker.tick()
+          if (result.record) { await waitRecord(maker.market, result.record); await maker.tick() }
+          else if (result.action === 'source-stale') await publish()
+          else throw new Error('Epoch cleanup did not progress: ' + result.action)
+        }
       }
+      // A genuine INDEX move has to age through the unchanged 60-second window.
+      const movedAt = await k.market.now()
+      sourcePrice = 540_000_000_000_000_000n
+      do { await publish(); await delay(1_000) } while (await k.market.now() < movedAt + 61n)
+      for (const maker of [buy, sell]) {
+        const previous = maker.store.state.maker!.quotes.map(quote => quote.orderId)
+        const s = await maker.market.snapshot(), trader = await maker.market.trader(maker.market.options.signer.address)
+        await send(maker.market, 'fixture-cancel-all-after-index-move', [engine.getCancelAllInstruction({ ...s.write, book: s.data.book,
+          owner: maker.market.options.signer, traderIndex: trader.traderIndex })])
+        await quote(maker, previous)
+      }
+      assert.ok(b.store.state.maker!.quotes[0].tick > 490, 'maker follows the moved INDEX')
+      assert.ok(a.store.state.maker!.quotes[0].tick > 510, 'opposite maker follows the moved INDEX')
+      const s = await t.market.snapshot(), trader = await t.market.trader(t.market.options.signer.address)
+      const sellTick = a.store.state.maker!.quotes[0].tick
+      const fill = await send(t.market, 'fixture-fill', [engine.getPlaceOrderInstruction({ ...s.write, book: s.data.book,
+        traderIndex: trader.traderIndex, owner: t.market.options.signer, args: { kind: 1, isBuy: true, reduceOnly: false,
+          tick: sellTick, size: 750n, maxFills: 8, expirySlot: 0n } })])
+      assert.ok(fill.receipt!.events.some(event => event.name === 'Fill'), 'the real taker fills the quote')
+      const firstSell = a.store.state.maker!.quotes[0].orderId
+      for (let n = 0; n < 20 && a.store.state.maker!.quotes.some(quote => quote.orderId === firstSell); n++) {
+        await publish()
+        const result = await sell.tick()
+        if (result.record) { await waitRecord(sell.market, result.record); await sell.tick() }
+        else await delay(500)
+      }
+      assert.ok(!a.store.state.maker!.quotes.some(quote => quote.orderId === firstSell), 'maker repairs filled depth within policy')
+      assert.ok((await buy.orders()).every(order => !old.includes(order.orderId)), 'cancel-all leaves no journal-owned stale generation')
+      assert.ok(a.store.state.maker!.actions <= 12 && b.store.state.maker!.actions <= 12)
+    } else {
+      assert.equal((await k.market.snapshot()).service.epochId, initial.service.epochId + 1n,
+        'shipped keeper completes the expired epoch before makers can quote')
+      assert.ok((await buy.orders()).every(order => !previousBuy.concat(previousSell).includes(order.orderId)),
+        'maker restart clears quotes from the expired market epoch')
     }
-    // A genuine INDEX move has to age through the unchanged 60-second window.
-    const movedAt = await k.market.now()
-    sourcePrice = 540_000_000_000_000_000n
-    do { await publish(); await delay(1_000) } while (await k.market.now() < movedAt + 61n)
-    for (const maker of [buy, sell]) {
-      const previous = maker.store.state.maker!.quotes.map(quote => quote.orderId)
-      const s = await maker.market.snapshot(), trader = await maker.market.trader(maker.market.options.signer.address)
-      await send(maker.market, 'fixture-cancel-all-after-index-move', [engine.getCancelAllInstruction({ ...s.write, book: s.data.book,
-        owner: maker.market.options.signer, traderIndex: trader.traderIndex })])
-      await quote(maker, previous)
-    }
-    assert.ok(b.store.state.maker!.quotes[0].tick > 490, 'maker follows the moved INDEX')
-    assert.ok(a.store.state.maker!.quotes[0].tick > 510, 'opposite maker follows the moved INDEX')
-    const s = await t.market.snapshot(), trader = await t.market.trader(t.market.options.signer.address)
-    const sellTick = a.store.state.maker!.quotes[0].tick
-    const fill = await send(t.market, 'fixture-fill', [engine.getPlaceOrderInstruction({ ...s.write, book: s.data.book,
-      traderIndex: trader.traderIndex, owner: t.market.options.signer, args: { kind: 1, isBuy: true, reduceOnly: false,
-        tick: sellTick, size: 750n, maxFills: 8, expirySlot: 0n } })])
-    assert.ok(fill.receipt!.events.some(event => event.name === 'Fill'), 'the real taker fills the quote')
-    const firstSell = a.store.state.maker!.quotes[0].orderId
-    for (let n = 0; n < 20 && a.store.state.maker!.quotes.some(quote => quote.orderId === firstSell); n++) {
-      await publish()
-      const result = await sell.tick()
-      if (result.record) { await waitRecord(sell.market, result.record); await sell.tick() }
-      else await delay(500)
-    }
-    assert.ok(!a.store.state.maker!.quotes.some(quote => quote.orderId === firstSell), 'maker repairs filled depth within policy')
-    assert.ok((await buy.orders()).every(order => !old.includes(order.orderId)), 'cancel-all leaves no journal-owned stale generation')
-    assert.ok(a.store.state.maker!.actions <= 12 && b.store.state.maker!.actions <= 12)
     console.log('CP09_RESULT:' + JSON.stringify({ passed: true, trade: { staleMakerOrders: 0, rpcFaults, finalizedTransactions } }))
   } else {
     const actions: string[] = []

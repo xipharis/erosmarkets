@@ -27,6 +27,7 @@ type Input =
 const solana = resolve(import.meta.dirname, '..');
 const packages = createRequire(join(solana, '../packages/pricefeed/package.json'));
 const { PublicKey, SYSVAR_CLOCK_PUBKEY } = packages('@solana/web3.js');
+const { exclusiveProcessLock } = packages('@eros/solana-tx');
 const clockKey: string = SYSVAR_CLOCK_PUBKEY.toBase58();
 const paths = (process.env.PATH ?? '').split(':').concat(join(homedir(), '.local/share/solana/install/active_release/bin'));
 const host = '127.0.0.1';
@@ -58,6 +59,7 @@ function binary(name: string): string {
 
 let work = '', ledger = '', evidence = '', rpcUrl = '', genesisHash = '', validator = '', ledgerTool = '';
 let common: string[] = [], child: ChildProcess | undefined, exited: Promise<void> | undefined;
+let releasePorts: (() => void) | undefined;
 let lastSignature = '', lastSlot = 0, previousBlockhash = '', sysvarOwner = '', previousWarpSlot = 0;
 const observed = new Set<string>();
 function record(event: object) {
@@ -65,10 +67,15 @@ function record(event: object) {
 }
 function logDescriptor() { return openSync(join(evidence, 'validator.log'), 'a', 0o600); }
 async function freePort() {
+  const locks = join(tmpdir(), 'eros-native-validator-ports');
+  mkdirSync(locks, { recursive: true, mode: 0o700 });
   for (let attempt = 0; attempt < 12; attempt++) {
-    const port = attempt === 0 ? 16999 : randomInt(21000, 50000);
+    // Disjoint 40-port blocks stay owned across stop/snapshot/relaunch gaps.
+    const port = attempt === 0 ? 16999 : randomInt(21000 / 40, 50000 / 40) * 40;
     const held: (Server | Socket)[] = [];
+    let release: (() => void) | undefined;
     try {
+      release = exclusiveProcessLock(join(locks, port + '.sqlite'));
       for (const offset of [0, 1, 2, 3, ...Array.from({ length: 32 }, (_, i) => i + 8)]) {
         const server = createServer();
         await new Promise<void>((ok, bad) => server.once('error', bad).listen(port + offset, host, ok));
@@ -78,9 +85,10 @@ async function freePort() {
         catch (error) { udp.close(); throw error; }
         held.push(udp);
       }
+      releasePorts = release; release = undefined;
       return port;
     } catch { /* Try another private TCP/UDP range. */ }
-    finally { await Promise.all(held.map(server => new Promise<void>(ok => server.close(() => ok())))); }
+    finally { release?.(); await Promise.all(held.map(server => new Promise<void>(ok => server.close(() => ok())))); }
   }
   throw new Error('no free loopback validator range');
 }
@@ -126,6 +134,7 @@ async function stop() {
 async function close() {
   await stop();
   if (work) { rmSync(work, { recursive: true, force: true }); work = ''; }
+  releasePorts?.(); releasePorts = undefined;
 }
 async function accounts(keys: string[], commitment: Commitment, minContextSlot = 0): Promise<(Account | null)[]> {
   const result: (Account | null)[] = [];
@@ -194,10 +203,21 @@ async function advance(targetTime: number) {
   if (target >= 2 ** 32 || target >= epoch.absoluteSlot - epoch.slotIndex + epoch.slotsInEpoch) throw new Error('warp outside the private epoch');
   const beforeHash = await balances(before.slot);
   await stop();
-  const args = ['--ledger', ledger, 'create-snapshot', String(before.slot), ledger];
+  // Shutdown may finish an automatic archive newer than the RPC slot captured
+  // above. Replay to the stopped ledger's root, never backwards from that archive.
+  const args = ['--ledger', ledger, 'create-snapshot', 'ROOT', ledger];
   record({ command: [ledgerTool, ...args], before, lastSignature, lastSlot, target, targetTime, accounts: observed.size, beforeHash });
   const fd = logDescriptor();
-  try { execFileSync(ledgerTool, args, { cwd: work, stdio: ['ignore', fd, fd], timeout: 120_000 }); }
+  try {
+    const tool = spawn(ledgerTool, args, { cwd: work, stdio: ['ignore', fd, 'pipe'], timeout: 120_000 });
+    tool.stderr!.on('data', data => { appendFileSync(join(evidence, 'validator.log'), data); process.stderr.write(data); });
+    let failure: Error | undefined;
+    tool.once('error', error => { failure = error; });
+    const exitCode = await new Promise<number | null>(done => tool.once('close', done));
+    record({ op: 'create-snapshot', exitCode, signal: tool.signalCode, error: failure?.message });
+    process.stderr.write(`agave-ledger-tool create-snapshot exited ${exitCode} (signal ${tool.signalCode})\n`);
+    if (failure || exitCode !== 0) throw new Error(`create-snapshot exited ${exitCode} (signal ${tool.signalCode}): ${failure?.message ?? evidence}`);
+  }
   finally { closeSync(fd); }
   await launch(['--warp-slot', String(target)]);
   if (await rpc('getGenesisHash') !== genesisHash) throw new Error('genesis changed on restart');

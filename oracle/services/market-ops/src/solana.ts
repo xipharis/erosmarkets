@@ -1,7 +1,8 @@
 import * as engine from '@eros/solana-clients/engine'
 import { SolanaTransactionError } from '@eros/solana-clients/errors'
 import type { Instruction } from '@solana/kit'
-import { bytesHex, keyBytes, pda, SolanaMarketChain } from './solana-chain'
+import { bytesHex, pda, type TxRecord } from '@eros/solana-tx'
+import { keyBytes, SolanaMarketChain } from './solana-chain'
 import { SolanaOpsStore } from './solana-store'
 import { nextRollover, ROLLOVER_PAGE_SIZE } from './rollover'
 
@@ -9,8 +10,20 @@ import { nextRollover, ROLLOVER_PAGE_SIZE } from './rollover'
 export class SolanaMarketOps {
   constructor(readonly market: SolanaMarketChain, readonly store: SolanaOpsStore) {}
 
+  rememberPromotion(record: TxRecord) {
+    if (record.outcome !== 'succeeded') return
+    for (const event of record.receipt?.events ?? []) {
+      if (event.programAddress === engine.EROS_ENGINE_PROGRAM_ADDRESS && event.name === 'PerpObservationRecorded'
+        && event.data.market === this.market.market && event.data.valid === true && event.data.basisValid === true
+        && typeof event.data.t === 'bigint' && event.data.t > BigInt(this.store.state.lastPerpPromotion ?? '0'))
+        this.store.state.lastPerpPromotion = event.data.t.toString()
+    }
+  }
+
+  reconcile() { return this.store.reconcile(this.market.options.tx, async record => this.rememberPromotion(record)) }
+
   async tick(command: 'upkeep' | 'sample' = 'upkeep') {
-    const c = this.market, pending = await this.store.reconcile(c.options.tx)
+    const c = this.market, pending = await this.reconcile()
     if (pending) return { action: 'reconcile', record: pending }
     const s = await c.snapshot(), now = await c.now()
     if (s.service.halted || now >= s.listing.scheduledT) return { action: 'halted' }

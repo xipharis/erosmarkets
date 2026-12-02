@@ -2,7 +2,6 @@ import { solanaServiceError } from '@eros/chain/solana'
 import { existsSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { address } from '@solana/kit'
-import { loadGas } from '@eros-oracle/oracle-sdk'
 import { takeSnapshot } from '@eros-oracle/snapshotter'
 import { openSolanaService, serviceSigner } from '../../local-integration/src/solana-runtime.js'
 import { oracleProgram } from '../../local-integration/src/solana-registry.js'
@@ -10,7 +9,7 @@ import { placeholderMaps, type CalibrationMap } from './calibration.js'
 import { scanSnapshot } from './injection/index.js'
 import { askPanel } from './models/index.js'
 import { loadPrompts } from './prompts/index.js'
-import { PanelRunner } from './runner.js'
+import { SolanaPanelRunner } from './solana-runner.js'
 import { solanaPanelChain, solanaPanelInstructions } from './solana-chain.js'
 import { SolanaPanelSubmissions } from './solana-submissions.js'
 
@@ -26,7 +25,7 @@ async function main() {
     const chain = solanaPanelChain(service.registry, service.scanner, { path: join(service.dir, 'markets.json'), scope: service.scope })
     const solana = new SolanaPanelSubmissions({ path: join(service.dir, 'submissions.json'), scope: service.scope, program: oracleProgram,
       tx: service.tx, journal: service.journal, now: () => service.registry.now(), lookupTables: service.lookupTables, instructions: (p, uri) => solanaPanelInstructions(service.registry, attestor, p, uri) })
-    const runner = new PanelRunner({ chain, solana, models, maps, prompts: loadPrompts(), gas: loadGas(), takeSnapshot,
+    const runner = new SolanaPanelRunner({ chain, solana, models, maps, prompts: loadPrompts(), takeSnapshot,
       scan: scanSnapshot, askPanel, snapshotDir: process.env.SNAPSHOT_DIR ?? join(service.dir, 'snapshots'),
       pagesFor: id => process.env.SOURCES && existsSync(process.env.SOURCES) ? JSON.parse(readFileSync(process.env.SOURCES, 'utf8'))[id.toLowerCase()] ?? [] : [],
       log: (level, message, data) => console[level === 'info' ? 'log' : level](JSON.stringify({ level, message, ...data })) })

@@ -1,6 +1,8 @@
 import { address, getAddressEncoder, getI256Decoder, getU256Decoder, type Address } from '@solana/kit'
-import { ProgramEventScanner } from '@eros/solana-tx'
+import { assertPrivatePath, ProgramEventScanner } from '@eros/solana-tx'
 import { join } from 'node:path'
+import { closeSync, existsSync, openSync } from 'node:fs'
+import { DatabaseSync } from 'node:sqlite'
 import * as engine from '@eros/solana-clients/engine'
 import { SolanaMarketChain } from '../../market-ops/src/solana-chain.js'
 import type { openSolanaService } from './solana-runtime.js'
@@ -14,9 +16,39 @@ const words = (values: bigint[]) => values.reduce((total, value, i) => total + (
 
 /** CP09 views and W3's account binding checks, with EVM read-model units and unavailable-price semantics. */
 export class SolanaLocalReadModel {
-  private readonly log: SolanaServiceStore<RawEvent>
+  private readonly log: DatabaseSync
   private scanning: Promise<bigint> | undefined
-  constructor(readonly service: Awaited<ReturnType<typeof openSolanaService>>) { this.log = new SolanaServiceStore(join(service.dir, 'events.json'), service.scope) }
+  constructor(readonly service: Awaited<ReturnType<typeof openSolanaService>>) {
+    const path = join(service.dir, 'events.sqlite')
+    assertPrivatePath(service.dir, { dir: true })
+    if (!existsSync(path)) closeSync(openSync(path, 'wx', 0o600))
+    assertPrivatePath(path, { dir: false })
+    this.log = new DatabaseSync(path)
+    try {
+      this.log.exec(`PRAGMA journal_mode=WAL; PRAGMA synchronous=FULL;
+        CREATE TABLE IF NOT EXISTS metadata(scope TEXT NOT NULL, migrated INTEGER NOT NULL) STRICT;
+        CREATE TABLE IF NOT EXISTS events(id TEXT PRIMARY KEY, slot TEXT NOT NULL, event TEXT NOT NULL, legacy_order INTEGER) STRICT;
+        CREATE INDEX IF NOT EXISTS event_order ON events(length(slot),slot,(legacy_order IS NULL),coalesce(legacy_order,0),id);`)
+      const meta = this.log.prepare('SELECT scope,migrated FROM metadata').get()
+      if (meta && meta.scope !== service.scope) throw new Error('Solana read-model scope mismatch')
+      if (!meta) this.log.prepare('INSERT INTO metadata VALUES(?,0)').run(service.scope)
+      if (!meta?.migrated) {
+        this.log.exec('BEGIN IMMEDIATE')
+        const old = join(service.dir, 'events.json')
+        if (existsSync(old)) {
+          // Persist CP10's localeCompare order so pre-upgrade cursors cannot skip
+          // mixed-case same-slot IDs when moving to SQLite's binary ordering.
+          const legacy = new SolanaServiceStore<RawEvent>(old, service.scope).entries().map(([, event]) => event)
+          legacy.sort((a, b) => a.id.localeCompare(b.id)).forEach((event, order) => this.save(event, order))
+        }
+        this.log.exec('UPDATE metadata SET migrated=1; COMMIT')
+      }
+    } catch (error) { this.log.close(); throw error }
+  }
+  private save(event: RawEvent, legacyOrder: number | null = null) {
+    this.log.prepare('INSERT OR IGNORE INTO events VALUES(?,?,?,?)').run(event.id, event.slot, JSON.stringify(event), legacyOrder)
+  }
+  close() { this.log.close() }
   async events(after?: string) {
     const scanning = this.scanning ??= (async () => {
       const cutoff = await this.service.rpc.getSlot({ commitment: 'finalized' }).send()
@@ -24,21 +56,29 @@ export class SolanaLocalReadModel {
         const scanner = new ProgramEventScanner({ rpc: this.service.rpc, chain: this.service.chain, journal: this.service.journal, programAddress,
           consumer: `local-read-${name}`, startSlot: BigInt(this.service.manifest.programs[name].deploySlot) })
         await scanner.scan(async delivery => {
-          for (const event of delivery.events) if (event.event.programAddress === programAddress && !this.log.get(event.id)) {
-            this.log.set(event.id, { id: event.id, signature: delivery.signature, slot: String(delivery.slot), ...event.event, data: publicValue(event.event.data) })
-          }
+          this.log.exec('BEGIN IMMEDIATE')
+          try {
+            for (const event of delivery.events) if (event.event.programAddress === programAddress) {
+              this.save({ id: event.id, signature: delivery.signature, slot: String(delivery.slot), ...event.event, data: publicValue(event.event.data) })
+            }
+            this.log.exec('COMMIT') // durable before the scanner advances its cursor
+          } catch (error) { this.log.exec('ROLLBACK'); throw error }
         })
       }
       return cutoff
     })().finally(() => { this.scanning = undefined })
     const cutoff = await scanning
-    const records = this.log.entries().map(([, value]) => value).filter(row => BigInt(row.slot) <= cutoff)
-      .sort((a, b) => BigInt(a.slot) < BigInt(b.slot) ? -1 : BigInt(a.slot) > BigInt(b.slot) ? 1 : a.id.localeCompare(b.id))
-    const index = after ? records.findIndex(row => row.id === after) : -1
-    if (after && index < 0) throw new Error('Unknown finalized event cursor')
-    // Retain the existing local read API's 10,000-record maximum; continuation is an event identity.
-    const page = records.slice(index + 1, index + 10_001)
-    return { records: page, nextCursor: page.at(-1)?.id ?? after ?? null, hasMore: index + 1 + page.length < records.length,
+    const anchor = after ? this.log.prepare('SELECT slot,legacy_order FROM events WHERE id=?').get(after) : undefined
+    if (after && (!anchor || BigInt(String(anchor.slot)) > cutoff)) throw new Error('Unknown finalized event cursor')
+    const slot = anchor ? String(anchor.slot) : '0', cutoffSlot = String(cutoff)
+    // Keyset pagination reads only one page plus lookahead; independent readers retain history.
+    const records = this.log.prepare(`SELECT event FROM events
+      WHERE (length(slot),slot,(legacy_order IS NULL),coalesce(legacy_order,0),id) > (?,?,?,?,?) AND (length(slot),slot) <= (?,?)
+      ORDER BY length(slot),slot,(legacy_order IS NULL),coalesce(legacy_order,0),id LIMIT 10001`)
+      .all(slot.length, slot, anchor ? Number(anchor.legacy_order === null) : -1, anchor?.legacy_order ?? 0, after ?? '', cutoffSlot.length, cutoffSlot)
+      .map(row => JSON.parse(String(row.event)) as RawEvent)
+    const page = records.slice(0, 10_000)
+    return { records: page, nextCursor: page.at(-1)?.id ?? after ?? null, hasMore: records.length > page.length,
       semantics: 'finalized raw activity; same-slot transaction ordering is not an accounting projection' }
   }
   async snapshot(owners: readonly Address[] = []) {

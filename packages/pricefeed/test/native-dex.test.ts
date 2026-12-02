@@ -1,16 +1,20 @@
 import assert from 'node:assert/strict';
 import { createHash, createPublicKey, verify } from 'node:crypto';
-import { readFileSync } from 'node:fs';
-import { resolve } from 'node:path';
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import test from 'node:test';
-import { Connection, Ed25519Program, Keypair, PublicKey } from '@solana/web3.js';
+import { Connection, Ed25519Program, Keypair, PublicKey, TransactionInstruction } from '@solana/web3.js';
 import { IDL, OPENBOOK_PROGRAM_ID } from '@openbook-dex/openbook-v2';
 import { summarizeBook } from '../src/book.js';
 import { checkNativeMarket, decodeDexBook, decodeDexMarket, dexRulesHash, inspectDexSnapshot, readDexSnapshot } from '../src/native/dex.js';
 import { encodeDexObservation, signDexObservation } from '../src/native/dex-observation.js';
 import { arbitragePlan, breakerReady, quoteTicks } from '../src/native/dex-plans.js';
 import { dexTradeResponse, fillLogs, heapFills, parseDexManifest } from '../src/native/dex-history.js';
+import { SolanaTxJournal, SolanaTxService, type TxRecord } from '@eros/solana-tx';
+import { durableNativeTransport, NativeKeeper } from '../src/native/dex-keeper.js';
+import type { DexChain, DexSendPort } from '../src/native/dex-chain.js';
 
 const fixtureDir = fileURLToPath(new URL('../../../../solana/tests/fixtures', import.meta.url));
 const fixture = JSON.parse(readFileSync(resolve(fixtureDir, 'openbook-devnet-book.json'), 'utf8'));
@@ -146,7 +150,7 @@ test('finalized_shared_book_prices_signs_or_withholds_the_existing_engine_packet
   assert.throws(() => encodeDexObservation({ ...packet, sequence: 1n << 64n }));
 });
 
-test('native_operators_quote_trade_complete_sets_and_clear_only_a_stable_movement_breaker', () => {
+test('native_operators_quote_trade_complete_sets_and_clear_only_a_stable_movement_breaker', async t => {
   assert.deepEqual(quoteTicks(501500000000000000n, 10n), { bid: 492n, ask: 512n });
   assert.throws(() => quoteTicks(1000000000000000n, 10n));
   assert.deepEqual(arbitragePlan('split-sell', 1n, { tick: 530n, lots: 1000n }, { tick: 480n, lots: 1250n }),
@@ -156,6 +160,61 @@ test('native_operators_quote_trade_complete_sets_and_clear_only_a_stable_movemen
   assert.equal(breakerReady(1500n, 1200n, 300n, false, 400000000000000000n, 500000000000000000n), true);
   assert.equal(breakerReady(1500n, 1200n, 300n, true, 400000000000000000n, 500000000000000000n), false);
   assert.equal(breakerReady(1500n, 1200n, 300n, false, null, 500000000000000000n), false);
+  for (const state of ['failed', 'pending-failure', 'expired', 'confirmed-unavailable'] as const) await t.test(state, async ctx => {
+    const directory = mkdtempSync(join(tmpdir(), 'native-keeper-recovery-'));
+    const keypair = Keypair.generate(), genesisHash = Keypair.generate().publicKey.toBase58();
+    let record: TxRecord = { id: 'native:recovery', requestHash: '', signature: 'original-signature', wire: '',
+      attempts: [], lastValidBlockHeight: 5n, status: state === 'failed' ? 'finalized' : 'pending',
+      ...(state === 'failed' ? { outcome: 'failed' as const } : {}) };
+    let resumed = 0;
+    ctx.mock.method(SolanaTxJournal.prototype, 'list', () => [record]);
+    ctx.mock.method(SolanaTxJournal.prototype, 'pending', () => ['pending', 'confirmed'].includes(record.status) ? [record] : []);
+    ctx.mock.method(SolanaTxService.prototype, 'resume', async (_id: string, options: { rebuild?: boolean }) => {
+      assert.equal(options?.rebuild, false, 'recovery must stop at the journal expiry proof without signing a replacement');
+      resumed++;
+      record = { ...record, ...(state === 'expired' ? { status: 'expired', outcome: 'expired' } :
+        state === 'confirmed-unavailable' ? { status: 'confirmed' } : { status: 'finalized', outcome: 'failed' }) };
+      return record;
+    });
+    const chain = { assertWritable() {}, setSendPort() {}, rpc: { rpcEndpoint: 'http://127.0.0.1:1',
+      getGenesisHash: async () => genesisHash, getBlockHeight: async () => 6 } } as unknown as DexChain;
+    const roles = [{ name: 'keeper', keypair, budget: { computeUnitMarginBps: 1000n, maxPriorityFeeMicroLamports: 0n,
+      maxFeeLamports: 5000n, totalFeeLamports: 10000n, maxTransactions: 2n, minBalanceLamports: 0n } }];
+    try {
+      for (let restart = 0; restart < 2; restart++) (await durableNativeTransport(chain, directory, roles)).close();
+      assert.equal(resumed, state === 'failed' ? 0 : state === 'confirmed-unavailable' ? 2 : 1);
+      assert.equal(record.signature, 'original-signature', 'restart retains the terminal or unresolved original operation');
+    } finally { rmSync(directory, { recursive: true, force: true }); }
+  });
+  await t.test('failed-send-is-terminal-across-passes', async ctx => {
+    const directory = mkdtempSync(join(tmpdir(), 'native-keeper-pass-')), keypair = Keypair.generate();
+    let port: DexSendPort, record: TxRecord | undefined, submitted = 0;
+    ctx.mock.method(SolanaTxJournal.prototype, 'get', () => record);
+    ctx.mock.method(SolanaTxService.prototype, 'submit', async ({ id }: { id: string }) => {
+      submitted++;
+      return record = { id, requestHash: '', status: 'finalized', outcome: 'failed', signature: 'failed-signature',
+        wire: '', lastValidBlockHeight: 5n, attempts: [] };
+    });
+    ctx.mock.method(globalThis, 'fetch', async () => new Response('{"result":{"value":10000}}'));
+    const chain = { assertWritable() {}, setSendPort(value: DexSendPort) { port = value; },
+      send: (payer: Keypair, instructions: TransactionInstruction[], extra = []) => port(payer, instructions, extra), marketId: h('keeper'), engineId: keypair.publicKey,
+      engineIdl: { instructions: [{ name: 'sample_perp', discriminator: [0] }] }, now: async () => 1n,
+      engineState: async () => ({ halted: false, scheduledT: 10n, work: 1, epoch: 1n, cursor: 0n, keys: {} }),
+      ix: () => new TransactionInstruction({ keys: [], programId: keypair.publicKey, data: Buffer.from([1]) }),
+      rpc: { rpcEndpoint: 'http://127.0.0.1:1', getGenesisHash: async () => keypair.publicKey.toBase58(),
+        getMultipleAccountsInfo: async () => [] } } as unknown as DexChain;
+    const roles = [{ name: 'keeper', keypair, budget: { computeUnitMarginBps: 1000n, maxPriorityFeeMicroLamports: 0n,
+      maxFeeLamports: 5000n, totalFeeLamports: 10000n, maxTransactions: 2n, minBalanceLamports: 0n } }];
+    const runtime = await durableNativeTransport(chain, directory, roles);
+    try {
+      const keeper = new NativeKeeper(chain, keypair, keypair);
+      for (let pass = 0; pass < 2; pass++) {
+        const result = await keeper.pass(async () => []);
+        assert.equal((result.operation as { outcome: string }).outcome, 'failed');
+      }
+      assert.equal(submitted, 1, 'the journal result prevents re-submitting a known terminal operation');
+    } finally { runtime.close(); rmSync(directory, { recursive: true, force: true }); }
+  });
 });
 
 test('configured_markets_report_only_successful_openbook_fill_logs_in_exact_units', async () => {

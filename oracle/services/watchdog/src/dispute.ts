@@ -52,6 +52,7 @@ export async function actOnContradiction<TxId extends string>(p: Proposal, v: Ve
   // RPC/simulation latency must not consume the remaining safety margin unnoticed.
   if (await chain.now() >= st.expiresAt - margin) return pageOnly(`too late: within ${margin} s after simulation`)
   const hash = await chain.dispute(id, limit)
+  if (hash === null) return pageOnly('dispute transaction finalized with execution error; recorded for operator review')
   await page({ kind: 'DISPUTED', marketId: id, detail: `${what} disputed with the float (${v.reason}); tx ${hash}`, data: { signals: v.signals, bond: String(st.bond) } })
   return { action: 'DISPUTED', hash }
 }

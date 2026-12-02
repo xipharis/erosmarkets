@@ -2,7 +2,9 @@ import type { Address, AddressesByLookupTableAddress, Instruction, TransactionSi
 import type { ChainEvent, ConfirmedTransaction } from '@eros/chain';
 import type { SolanaChain } from '@eros/chain/solana';
 
-/** Operator-supplied native-fee limits; no exchange rate or EVM key is accepted. */
+/** Operator-supplied native-fee limits; no exchange rate or EVM key is accepted.
+ * totalFeeLamports and maxTransactions apply to signing days (00:00 UTC reset).
+ * Config changes take effect at the next journal open; history is retained. */
 export type SolanaFeeBudget = {
   computeUnitMarginBps: bigint;
   maxPriorityFeeMicroLamports: bigint;
@@ -19,6 +21,8 @@ export type TxAttempt = {
   wire: string;
   lastValidBlockHeight: bigint;
   createdSlot: bigint;
+  /** Unix milliseconds when signed; absent only in pre-window journals. */
+  signedAtMs?: number;
   computeUnitLimit: number;
   computeUnitPriceMicroLamports: bigint;
   feeLamports: bigint;
@@ -35,6 +39,10 @@ export type TxRecord = {
   wire: string;
   lastValidBlockHeight: bigint;
   attempts: TxAttempt[];
+  /** A finalized failure is terminal and queryable via list({ outcome: 'failed' }).
+   * Callers persist the failure in their own durable state, then remove it from
+   * their pending work. They deduplicate that record on restart and decide whether
+   * to submit a new operation; the journal does not choose a retry policy. */
   outcome?: 'succeeded' | 'failed' | 'expired';
   /** Present only after successful finalized execution. */
   receipt?: ConfirmedTransaction;

@@ -66,7 +66,7 @@ export function apiError(error: unknown) {
   return Response.json({ error: safe }, { status: 400 });
 }
 
-export function solanaSignerConfig(mode: SignerMode) {
+function solanaSignerConfig(mode: SignerMode) {
   const role = mode.toUpperCase();
   return { signer: process.env[`PRIVY_SOLANA_${role}_SIGNER_ID`], policy: process.env[`PRIVY_SOLANA_POLICY_${role}_ID`],
     key: process.env[`PRIVY_SOLANA_${role}_AUTHORIZATION_PRIVATE_KEY`] };

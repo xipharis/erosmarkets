@@ -1,4 +1,4 @@
-import { address, getAddressEncoder, type Address, type AddressesByLookupTableAddress, type MessagePartialSigner } from '@solana/kit'
+import { address, getAddressEncoder, getPublicKeyFromAddress, verifySignature, type SignatureBytes, type Address, type AddressesByLookupTableAddress, type MessagePartialSigner } from '@solana/kit'
 import { ed25519Instruction, reviewedProposalDigest, signReviewedProposal, validateEvidenceUri, type SignedDigest } from '@eros-oracle/oracle-sdk/solana/signing'
 import type { ReviewedProposal } from '@eros-oracle/oracle-sdk'
 import * as oracle from '@eros/solana-clients/oracle'
@@ -31,9 +31,14 @@ export async function signSolanaBundle(b: SolanaBundle, member: MessagePartialSi
   return { ...b, signatures: [...b.signatures.filter(s => s.signer !== member.address), { signer: member.address, signature: bytesToHex(signed.signature) }] }
 }
 
-export async function collectSolanaBundle(b: SolanaBundle, registry: SolanaRegistry, genesisHash: string) {
+async function checkBundleDomain(b: SolanaBundle, registry: SolanaRegistry, genesisHash: string) {
   const config = await registry.config()
   if (b.genesisHash !== genesisHash || b.program !== oracleProgram || b.clusterTag !== bytesToHex(config.clusterTag)) throw new Error('Committee bundle chain/domain mismatch')
+  return config
+}
+
+export async function collectSolanaBundle(b: SolanaBundle, registry: SolanaRegistry, genesisHash: string) {
+  const config = await checkBundleDomain(b, registry, genesisHash)
   validateEvidenceUri(b.evidenceURI, payload(b.proposal).evidenceUriHash)
   const stale = await proposalStaleness(b.proposal, { resolution: id => registry.resolution(id), now: () => registry.now(), activeTrustSetId: async () => config.activeTrustSetId })
   if (stale.length) throw new Error(`Committee proposal is stale: ${stale.join('; ')}`)
@@ -45,19 +50,20 @@ export async function collectSolanaBundle(b: SolanaBundle, registry: SolanaRegis
     seen.add(signed.signer)
     const index = trust.cfg.committee.indexOf(signed.signer)
     if (index < 0 || (trust.memberRevoked & (1 << index)) !== 0) continue
-    const key = await crypto.subtle.importKey('raw', Uint8Array.from(getAddressEncoder().encode(signed.signer)), { name: 'Ed25519' }, false, ['verify'])
+    const key = await getPublicKeyFromAddress(signed.signer)
     const signature = hexToBytes(signed.signature)
-    if (await crypto.subtle.verify({ name: 'Ed25519' }, key, Uint8Array.from(signature), Uint8Array.from(digest))) valid.push({ signer: signed.signer, signature, message: digest })
+    if (await verifySignature(key, signature as SignatureBytes, digest)) valid.push({ signer: signed.signer, signature, message: digest })
   }
   valid.sort((a, b) => Buffer.compare(Buffer.from(getAddressEncoder().encode(a.signer)), Buffer.from(getAddressEncoder().encode(b.signer))))
   return { valid, threshold: trust.cfg.threshold, enough: valid.length >= trust.cfg.threshold }
 }
 
 export async function submitSolanaBundle(b: SolanaBundle, o: { registry: SolanaRegistry; genesisHash: string; journal: SolanaTxJournal; tx: SolanaTxService; lookupTables?: AddressesByLookupTableAddress }) {
-  const config = await o.registry.config()
-  if (b.genesisHash !== o.genesisHash || b.program !== oracleProgram || b.clusterTag !== bytesToHex(config.clusterTag)) throw new Error('Committee bundle chain/domain mismatch')
   const operation = `reviewed:${bytesToHex(await reviewedProposalDigest(domain(b), payload(b.proposal)))}`
-  if (o.journal.get(operation)) return o.tx.resume(operation)
+  if (o.journal.get(operation)) {
+    await checkBundleDomain(b, o.registry, o.genesisHash)
+    return o.tx.resume(operation)
+  }
   const collected = await collectSolanaBundle(b, o.registry, o.genesisHash)
   if (!collected.enough) throw new Error(`Committee has ${collected.valid.length} valid signatures; threshold is ${collected.threshold}`)
   const core = await o.registry.core(b.proposal.marketId)

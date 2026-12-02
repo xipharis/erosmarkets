@@ -6,8 +6,8 @@
   "scripts": {
     "test": "bun test",
     "start": "bun src/main.ts",
-    "typecheck": "tsc --noEmit",
-    "test:solana": "bun test test/solana-workflows.test.ts"
+    "build:solana": "bun build src/solana-main.ts --target=node --outfile=out/solana-main.js",
+    "typecheck": "tsc --noEmit"
   },
   "dependencies": {
     "@eros-oracle/oracle-sdk": "workspace:*",

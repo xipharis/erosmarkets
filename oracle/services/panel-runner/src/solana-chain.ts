@@ -17,13 +17,16 @@ export function solanaPanelChain(registry: SolanaRegistry, scanner: ProgramEvent
       await scanner.scan(async delivery => {
         for (const { event } of delivery.events) if (event.programAddress === oracle.EROS_ORACLE_PROGRAM_ADDRESS && event.name === 'StateChanged') {
           const id = bytesToHex(event.data.marketId as Uint8Array)
-          watched.set(id, { id, to: Number(event.data.to) })
+          const to = Number(event.data.to)
+          if (to === 10) watched.delete(id) // CP07 RState.Final
+          else watched.set(id, { id, to })
         }
       })
       return watched.entries().map(([, value]) => value)
     },
     async market(id: Hex) {
       const [r, c] = await Promise.all([registry.resolution(id), registry.core(id)])
+      if (r.state === 10) watched.delete(id)
       return { state: r.state, attempts: r.attempts, trustSetId: r.trustSetId, l2StartedAt: r.l2StartedAt, earlyStartedAt: r.earlyStartedAt,
         tau: c.tau, hasFeed: c.hasFeed, gateHash: bytesToHex(c.gateHash), l2DeadlineSecs: BigInt(c.l2DeadlineSecs), earlyTtlSecs: BigInt(c.earlyTtlSecs) }
     },

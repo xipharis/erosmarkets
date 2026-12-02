@@ -38,11 +38,34 @@ test('cre_durable_intake_duplicate_and_restart_noop', async () => {
     await create().intake(delivered)
     await create().intake(delivered)
     assert.equal(create().pending().length, 1)
-    await assert.rejects(create().process(), /lost HTTP/)
+    await assert.doesNotReject(create().process())
+    assert.equal(create().pending().length, 1)
+    assert.ok(create().pending()[0].retryAt! > Date.now())
     await create().process()
     await create().intake(delivered)
     await create().process()
     assert.equal(create().pending().length, 0)
     assert.equal(calls, 1)
+  } finally { rmSync(dir, { recursive: true, force: true }) }
+})
+
+
+test('cre_trigger_failure_retries_durably_without_blocking_the_next_request', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'cp10-cre-isolation-'))
+  const called: string[] = []
+  const complete = new Set<string>()
+  const first = `0x${'01'.repeat(32)}`, second = `0x${'02'.repeat(32)}`
+  const create = () => new SolanaResolutionListener({ path: join(dir, 'queue.json'), scope: 'local:cre', program: EROS_ORACLE_PROGRAM_ADDRESS,
+    reader: { async job(id) { return { state: complete.has(id) ? 7 : 3, requestCount: 1, requestedAt: 100n, specHash: 'spec', feed: {} as any, allowList: [] } } },
+    async trigger(payload) { called.push(payload.marketId); if (payload.marketId === first) throw new Error('HTTP unavailable'); complete.add(payload.marketId) } })
+  try {
+    await create().intake({ signature: 'requests', slot: 1n, events: [1, 2].map((n, index) => ({ id: `requests:${index}`, index,
+      event: { programAddress: EROS_ORACLE_PROGRAM_ADDRESS, name: 'ResolutionRequested', data: { marketId: new Uint8Array(32).fill(n), requestedAt: 100n, requestCount: 1 } } })) } as any)
+    await assert.doesNotReject(create().process())
+    assert.deepEqual(called, [first, second])
+    assert.deepEqual(create().pending().map(r => r.marketId), [first])
+    assert.ok(create().pending()[0].retryAt! > Date.now())
+    await create().process()
+    assert.deepEqual(called, [first, second])
   } finally { rmSync(dir, { recursive: true, force: true }) }
 })

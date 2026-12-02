@@ -1,28 +1,27 @@
 import { createHash, randomUUID } from "node:crypto";
-import { existsSync, lstatSync, mkdirSync, openSync, closeSync, readFileSync, realpathSync } from "node:fs";
+import { existsSync, mkdirSync, openSync, closeSync, readFileSync, realpathSync } from "node:fs";
 import { isAbsolute, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { DatabaseSync } from "node:sqlite";
 import {
-  address, appendTransactionMessageInstructions, compileTransaction, createSolanaRpc, createTransactionMessage,
+  address, createSolanaRpc,
   getBase64EncodedWireTransaction, getBase64Encoder, getTransactionDecoder, getI256Decoder, getU256Decoder,
-  getAddressEncoder, getProgramDerivedAddress, setTransactionMessageFeePayer, setTransactionMessageLifetimeUsingBlockhash,
-  type Address, type Decoder, type Instruction, type TransactionPartialSigner,
+  getAddressEncoder, type Instruction, type TransactionPartialSigner,
 } from "@solana/kit";
-import { getSetComputeUnitLimitInstruction } from "@solana-program/compute-budget";
 import { assertLocalSolanaWrites, createSolanaChain } from "@eros/chain/solana";
-import { SolanaTxJournal, SolanaTxService, readSolanaRoleSigner, type SolanaFeeBudget, type TxRecord } from "@eros/solana-tx";
+import { SolanaTxJournal, SolanaTxService, readSolanaRoleSigner, parseFeeBudget, assertPrivatePath, exclusiveProcessLock, pda,
+  type SolanaFeeBudget, type TxRecord } from "@eros/solana-tx";
 import { parseSolanaManifest, verifySolanaManifest, type ManifestTrust, type SolanaManifest } from "@eros/solana-clients/manifest";
 import * as engine from "@eros/solana-clients/engine";
 import { getBookOrderDecoder, getBookMaxFillsDecoder } from "@eros/solana-clients/layouts";
 import { SolanaMarketChain } from "../../../oracle/services/market-ops/src/solana-chain";
-import { PublicError } from "@/lib/public-error";
+import { PublicError, publicErrorMessage } from "@/lib/public-error";
 import { protectionDecision, validateRule, type ProtectionRule } from "@/lib/protection";
 import { ownedSolanaWallet, signingSolanaWallet, solanaPrivy, configuredSolana } from "./privy";
 import type { SignerMode } from "./policy";
 
 type Place = { kind: number; isBuy: boolean; reduceOnly: boolean; tick: number; size: string; maxFills: number; expirySlot: string };
-export type SolanaIntent = { chain: "solana"; wallet: string; engine: string; previewSlot: string; clientNonce: string } &
+type SolanaIntent = { chain: "solana"; wallet: string; engine: string; previewSlot: string; clientNonce: string } &
   ({ action: "placeOrder"; place: Place } | { action: "cancel"; orderId: number } | { action: "cancelAll" });
 const u64 = (value: unknown) => typeof value === "string" && /^\d{1,20}$/.test(value) && BigInt(value) < 2n ** 64n;
 const integer = (value: unknown, min: number, max: number) => typeof value === "number" && Number.isSafeInteger(value) && value >= min && value <= max;
@@ -53,11 +52,6 @@ export function solanaRequestState(record: Pick<TxRecord, "status" | "outcome">)
 type BudgetJson = { [K in keyof SolanaFeeBudget]: string };
 type Config = { chain: "solana"; rpcUrl: string; manifestFile: string; trustFile: string; stateDirectory: string;
   budgets: { trade: BudgetJson; protect: BudgetJson }; claim?: { keypairPath: string; budget: BudgetJson } };
-function budget(value: BudgetJson): SolanaFeeBudget {
-  const fields = ["computeUnitMarginBps", "maxPriorityFeeMicroLamports", "maxFeeLamports", "totalFeeLamports", "maxTransactions", "minBalanceLamports"] as const;
-  if (!value || fields.some(key => typeof value[key] !== "string" || !/^\d+$/.test(value[key])) || Object.keys(value).length !== fields.length) throw new Error("Every Solana role fee limit must be explicit integer lamports or basis points.");
-  return Object.fromEntries(fields.map(key => [key, BigInt(value[key])])) as SolanaFeeBudget;
-}
 type RequestRow = { id: string; user: string; wallet: string; owner: string; mode: SignerMode; engine: string; intent: string; digest: string; status: string; signature: string | null };
 type RuleRow = { id: string; user: string; wallet: string; engine: string; body: string; status: string; request: string | null };
 
@@ -68,19 +62,17 @@ export class SolanaAutomation {
     if (!configPath) throw new Error("SOLANA_AUTOMATION_CONFIG is required.");
     const config = JSON.parse(readFileSync(configPath, "utf8")) as Config;
     if (config.chain !== "solana") throw new Error("An explicit Solana automation configuration is required.");
-    budget(config.budgets.trade); budget(config.budgets.protect);
+    parseFeeBudget(config.budgets.trade); parseFeeBudget(config.budgets.protect);
     const manifest = parseSolanaManifest(JSON.parse(readFileSync(config.manifestFile, "utf8")));
     const trusted = JSON.parse(readFileSync(config.trustFile, "utf8")) as ManifestTrust;
     assertLocalSolanaWrites(config.rpcUrl, manifest.genesisHash);
     await verifySolanaManifest(manifest, { rpc: createSolanaRpc(config.rpcUrl), trusted });
     config.stateDirectory = resolve(config.stateDirectory);
     mkdirSync(config.stateDirectory, { recursive: true, mode: 0o700 });
-    const dir = lstatSync(config.stateDirectory);
-    if (!dir.isDirectory() || dir.isSymbolicLink() || dir.mode & 0o077 || dir.uid !== process.getuid?.()) throw new Error("Solana automation state must be private and owner-controlled.");
+    assertPrivatePath(config.stateDirectory, { dir: true });
     const path = join(config.stateDirectory, "automation.sqlite");
     if (!existsSync(path)) closeSync(openSync(path, "wx", 0o600));
-    const file = lstatSync(path);
-    if (!file.isFile() || file.isSymbolicLink() || file.mode & 0o077 || file.uid !== process.getuid?.()) throw new Error("Solana automation database must be private.");
+    assertPrivatePath(path, { dir: false });
     const store = new DatabaseSync(path);
     store.exec(`PRAGMA journal_mode=WAL; PRAGMA synchronous=FULL; PRAGMA busy_timeout=5000;
       CREATE TABLE IF NOT EXISTS binding(id INTEGER PRIMARY KEY CHECK(id=1),genesis TEXT NOT NULL);
@@ -119,7 +111,7 @@ export class SolanaAutomation {
     const wallet = await ownedSolanaWallet(user, owner), signer = await this.signer(user, owner, mode);
     const path = join(this.config.stateDirectory, `${digest([wallet.id, mode])}.sqlite`);
     if (!existsSync(path) && this.store.prepare("SELECT id FROM requests WHERE wallet=? AND mode=? LIMIT 1").get(wallet.id, mode)) throw new Error("Solana request transaction journal is missing; restore the complete state directory.");
-    const journal = new SolanaTxJournal({ path, identity: { genesisHash: this.manifest.genesisHash, role: `automation-${mode}:${wallet.id}`, payer: signer.address }, budget: budget(this.config.budgets[mode]) });
+    const journal = new SolanaTxJournal({ path, identity: { genesisHash: this.manifest.genesisHash, role: `automation-${mode}:${wallet.id}`, payer: signer.address }, budget: parseFeeBudget(this.config.budgets[mode]) });
     const rpc = createSolanaRpc(this.config.rpcUrl), chain = createSolanaChain({ rpcUrl: this.config.rpcUrl, signer });
     const tx = new SolanaTxService({ journal, rpc, chain, signer });
     try {
@@ -128,16 +120,6 @@ export class SolanaAutomation {
         marketId: Uint8Array.from(Buffer.from(market.marketId, "hex")), signer, tx });
       return { wallet, signer, journal, tx, io };
     } catch (error) { journal.close(); throw error; }
-  }
-  /** Views do not ask the delegated key to sign forbidden read instructions. */
-  private async view<T>(payer: Address, instruction: Instruction, decoder: Decoder<T>): Promise<T> {
-    const rpc = createSolanaRpc(this.config.rpcUrl);
-    const { value: lifetime } = await rpc.getLatestBlockhash({ commitment: "finalized" }).send();
-    const tx = compileTransaction(appendTransactionMessageInstructions([getSetComputeUnitLimitInstruction({ units: 1_260_000 }), instruction],
-      setTransactionMessageLifetimeUsingBlockhash(lifetime, setTransactionMessageFeePayer(payer, createTransactionMessage({ version: 0 })))));
-    const result = await rpc.simulateTransaction(getBase64EncodedWireTransaction(tx), { encoding: "base64", commitment: "finalized", sigVerify: false }).send();
-    if (result.value.err || result.value.returnData?.programId !== instruction.programAddress) throw new Error("Finalized Solana preview is unavailable.");
-    return decoder.decode(getBase64Encoder().encode(result.value.returnData.data[0]));
   }
   private async head(io: SolanaMarketChain) {
     const slot = await io.rpc.getSlot({ commitment: "finalized" }).send(), time = await io.rpc.getBlockTime(slot).send();
@@ -178,9 +160,9 @@ export class SolanaAutomation {
       let instruction: Instruction;
       if (intent.action === "placeOrder") {
         const p = intent.place, size = BigInt(p.size), expirySlot = BigInt(p.expirySlot);
-        const [preview, account, maximum] = await Promise.all([
-          this.view(signer.address, engine.getViewPreviewOrderInstruction({ ...snapshot.core, trader: trader.id, side: p.isBuy ? 0 : 1, limitTick: p.tick, lots: size, reduceOnly: p.reduceOnly }), engine.getOrderPreviewDecoder()),
-          this.view(signer.address, engine.getViewPreviewAccountInstruction({ ...snapshot.core, trader: trader.id }), engine.getAccountPreviewDecoder()),
+        const [{ data: preview }, { data: account }, maximum] = await Promise.all([
+          io.chain.reads({ instruction: engine.getViewPreviewOrderInstruction({ ...snapshot.core, trader: trader.id, side: p.isBuy ? 0 : 1, limitTick: p.tick, lots: size, reduceOnly: p.reduceOnly }), decoder: engine.getOrderPreviewDecoder() }),
+          io.chain.reads({ instruction: engine.getViewPreviewAccountInstruction({ ...snapshot.core, trader: trader.id }), decoder: engine.getAccountPreviewDecoder() }),
           io.chain.reads({ address: book, decoder: getBookMaxFillsDecoder(), expectedOwner: engine.EROS_ENGINE_PROGRAM_ADDRESS }),
         ]);
         const position = getI256Decoder().decode(account.positionLots);
@@ -226,7 +208,7 @@ export class SolanaAutomation {
       if (rule.kind !== "claim_delivery") await signingSolanaWallet(user, wallet, "protect", this.manifest, this.config.budgets.protect.maxPriorityFeeMicroLamports);
       const snapshot = await session.io.snapshot(); await this.head(session.io);
       const trader = await session.io.trader(address(wallet));
-      const account = await this.view(address(wallet), engine.getViewPreviewAccountInstruction({ ...snapshot.core, trader: trader.id }), engine.getAccountPreviewDecoder());
+      const { data: account } = await session.io.chain.reads({ instruction: engine.getViewPreviewAccountInstruction({ ...snapshot.core, trader: trader.id }), decoder: engine.getAccountPreviewDecoder() });
       const lots = getI256Decoder().decode(account.positionLots);
       if (!["auto_cancel", "claim_delivery"].includes(rule.kind) && (lots === 0n || lots > 0n !== rule.long || BigInt(rule.maxLots) > (lots < 0n ? -lots : lots))) throw new PublicError("Rule direction or size does not match the current position.");
       const id = randomUUID();
@@ -238,6 +220,22 @@ export class SolanaAutomation {
         this.store.exec("COMMIT"); return id;
       } catch (error) { this.store.exec("ROLLBACK"); throw error; }
     } finally { session.journal.close(); }
+  }
+  async run() {
+    const release = exclusiveProcessLock(join(this.config.stateDirectory, "worker-lock.sqlite"));
+    let stopped = false;
+    const stop = () => { stopped = true; };
+    process.on("SIGINT", stop); process.on("SIGTERM", stop);
+    try {
+      while (!stopped) {
+        try { await this.process(); }
+        catch { console.error("Solana protection unavailable: check private credentials, policies, journals and RPC."); }
+        await new Promise(resolve => setTimeout(resolve, 1500));
+      }
+    } finally {
+      process.off("SIGINT", stop); process.off("SIGTERM", stop);
+      release();
+    }
   }
   async process() {
     if (!configuredSolana("protect")) throw new Error("Solana protection credentials are unavailable.");
@@ -257,15 +255,15 @@ export class SolanaAutomation {
         }
         session = await this.session(row.user, row.wallet, row.engine, "protect");
         const { io, signer } = session, snapshot = await io.snapshot(), head = await this.head(io), trader = await io.trader(address(row.wallet));
-        const [risk, account, settlement] = await Promise.all([
-          this.view(signer.address, engine.getViewMarketRiskInstruction(snapshot.core), engine.getMarketRiskViewDecoder()),
-          this.view(signer.address, engine.getViewPreviewAccountInstruction({ ...snapshot.core, trader: trader.id }), engine.getAccountPreviewDecoder()),
-          this.view(signer.address, engine.getViewSettlementStatusInstruction(snapshot.core), engine.getSettlementViewDecoder()),
+        const [{ data: risk }, { data: account }, { data: settlement }] = await Promise.all([
+          io.chain.reads({ instruction: engine.getViewMarketRiskInstruction(snapshot.core), decoder: engine.getMarketRiskViewDecoder() }),
+          io.chain.reads({ instruction: engine.getViewPreviewAccountInstruction({ ...snapshot.core, trader: trader.id }), decoder: engine.getAccountPreviewDecoder() }),
+          io.chain.reads({ instruction: engine.getViewSettlementStatusInstruction(snapshot.core), decoder: engine.getSettlementViewDecoder() }),
         ]);
         const rule = JSON.parse(row.body) as ProtectionRule, lots = getI256Decoder().decode(account.positionLots);
         if (rule.kind === "claim_delivery" && row.status !== "active") { await this.claim(row, snapshot, head.slot); continue; }
-        const claimable = settlement.claimsEnabled && !settlement.recoveryRequired ? await this.view(signer.address,
-          engine.getViewClaimableAtomsInstruction({ ...snapshot.core, owner: signer.address }), getU256Decoder()) : 0n;
+        const claimable = settlement.claimsEnabled && !settlement.recoveryRequired ? (await io.chain.reads({
+          instruction: engine.getViewClaimableAtomsInstruction({ ...snapshot.core, owner: signer.address }), decoder: getU256Decoder() })).data : 0n;
         const decision = protectionDecision(rule, { now: head.time, markAvailable: risk.markAvailable, markWad: getU256Decoder().decode(risk.markWad), lots,
           status: account.status, e0: getI256Decoder().decode(account.e0Q), e1: getI256Decoder().decode(account.e1Q), secsToT: risk.secsToT,
           monitorRestricted: risk.monitorRestricted, stage: risk.stage, halted: settlement.halted, leveraged: snapshot.listing.deploymentCapX > 1n, claimable });
@@ -275,8 +273,8 @@ export class SolanaAutomation {
         let size = BigInt(rule.maxLots), position = lots < 0n ? -lots : lots;
         if (size > position) size = position;
         if (decision === "reduce") {
-          const preview = await this.view(signer.address, engine.getViewPreviewOrderInstruction({ ...snapshot.core, trader: trader.id,
-            side: lots < 0n ? 0 : 1, limitTick: rule.limitTick, lots: size, reduceOnly: true }), engine.getOrderPreviewDecoder());
+          const { data: preview } = await io.chain.reads({ instruction: engine.getViewPreviewOrderInstruction({ ...snapshot.core, trader: trader.id,
+            side: lots < 0n ? 0 : 1, limitTick: rule.limitTick, lots: size, reduceOnly: true }), decoder: engine.getOrderPreviewDecoder() });
           if (preview.rejection || preview.acceptedCapLots === 0n) continue;
           if (size > preview.acceptedCapLots) size = preview.acceptedCapLots;
         }
@@ -296,8 +294,9 @@ export class SolanaAutomation {
         } catch (error) { this.store.exec("ROLLBACK"); throw error; }
         session.journal.close(); session = undefined;
         await this.trade(row.user, intent, "protect");
-      } catch {
-        this.store.prepare("UPDATE rules SET status=CASE WHEN status='sending' THEN 'uncertain' ELSE status END,message=? WHERE id=?").run("Read, policy, signing or receipt verification failed; reconcile the original signature before replacing this rule.", row.id);
+      } catch (error) {
+        this.store.prepare("UPDATE rules SET status=CASE WHEN status='sending' THEN 'uncertain' ELSE status END,message=COALESCE(message,?) WHERE id=?")
+          .run(publicErrorMessage(error, "Read, policy, signing or receipt verification failed; reconcile the original signature before replacing this rule."), row.id);
       } finally { session?.journal.close(); }
     }
   }
@@ -310,14 +309,14 @@ export class SolanaAutomation {
     if (signer.address === row.wallet) throw new Error("Claim delivery fee payer must be separate from the embedded wallet.");
     const key = address(row.wallet), mint = address(this.manifest.mints.collateral.address), rpc = createSolanaRpc(this.config.rpcUrl);
     const token = await import("@solana-program/token");
-    const [ownerToken] = await getProgramDerivedAddress({ programAddress: token.ASSOCIATED_TOKEN_PROGRAM_ADDRESS,
-      seeds: [getAddressEncoder().encode(key), getAddressEncoder().encode(token.TOKEN_PROGRAM_ADDRESS), getAddressEncoder().encode(mint)] });
+    const ownerToken = await pda(token.ASSOCIATED_TOKEN_PROGRAM_ADDRESS,
+      getAddressEncoder().encode(key), getAddressEncoder().encode(token.TOKEN_PROGRAM_ADDRESS), getAddressEncoder().encode(mint));
     const chain = createSolanaChain({ rpcUrl: this.config.rpcUrl, signer }), path = join(this.config.stateDirectory, "claim-delivery.sqlite");
     if (!existsSync(path) && (row.status !== "active" || this.store.prepare("SELECT value FROM service WHERE id='claim-journal-created'").get())) {
       throw new Error("Claim transaction journal is missing; restore the complete state directory.");
     }
     const journal = new SolanaTxJournal({ path, identity:
-      { genesisHash: this.manifest.genesisHash, role: "automation-claim", payer: signer.address }, budget: budget(this.config.claim.budget) });
+      { genesisHash: this.manifest.genesisHash, role: "automation-claim", payer: signer.address }, budget: parseFeeBudget(this.config.claim.budget) });
     try {
       this.store.prepare("INSERT OR IGNORE INTO service VALUES('claim-journal-created',?)").run(Date.now());
       const tx = new SolanaTxService({ journal, rpc, chain, signer }), id = `claim:${row.id}`;

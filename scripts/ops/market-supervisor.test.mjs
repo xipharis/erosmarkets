@@ -24,6 +24,40 @@ test('only recognizable transient exits restart; money, identity, nonce and lock
   assert.equal(exitPolicy({ code: 1, text: '{"stoppedFor":"UNRECOGNIZED_BUDGET_POLICY"}\n    at main (worker.mjs:10)' }).action, 'block');
 });
 
+test('Solana blocks only the failed group, except every writer stops when fenced', async () => {
+  const { solanaExitPolicy, superviseSolana } = await import('./solana-supervisor.mjs');
+  for (const [text, scope] of [['SOLANA_BINDING_MISMATCH', 'group'], ['Error: WRITER_FENCED', 'all'],
+    ['{"error":"SOLANA_WRITER_FENCED"}', 'all']]) {
+    assert.equal(solanaExitPolicy({ code: 1, text }).scope, scope);
+    assert.equal(solanaExitPolicy({ code: 1, text }).action, 'block');
+  }
+  assert.equal(solanaExitPolicy({ code: 1, text: 'HTTP_503' }).action, 'restart');
+  for (const failure of ['SOLANA_BINDING_MISMATCH', 'WRITER_FENCED']) {
+    const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'eros-solana-supervisor-'));
+    const previousExit = process.exitCode;
+    const live = { args: ['-e', 'setInterval(() => {}, 1000)'] };
+    const finishing = superviseSolana({ stateDir: directory, workers: [
+      { name: 'bad', group: 'one', args: ['-e', `console.error(${JSON.stringify(failure)}); process.exit(1)`] },
+      { ...live, name: 'peer', group: 'one' }, { ...live, name: 'healthy', group: 'two' },
+    ] });
+    const status = () => JSON.parse(fs.readFileSync(path.join(directory, 'supervisor-status.json'), 'utf8'));
+    try {
+      await until(() => status().workers.bad.status === 'block');
+      if (failure === 'WRITER_FENCED') await finishing;
+      else {
+        await until(() => status().workers.peer.status === 'stopped');
+        assert.equal(status().workers.healthy.status, 'running');
+        assert.doesNotThrow(() => process.kill(status().workers.healthy.pid, 0));
+      }
+      assert.equal(status().workers.peer.status, 'stopped');
+      if (failure === 'WRITER_FENCED') assert.equal(status().workers.healthy.status, 'stopped');
+    } finally {
+      await stop(finishing); process.exitCode = previousExit;
+      fs.rmSync(directory, { recursive: true, force: true });
+    }
+  }
+});
+
 test('logs redact exact role secrets and provider URLs while retaining public evidence', () => {
   const key = `0x${'19'.repeat(32)}`, tx = `0x${'ab'.repeat(32)}`;
   const output = redact(`private key=${key}; https://rpc.example/path/API_SECRET?key=value hash=${tx}`, [key]);
@@ -148,11 +182,14 @@ async function stop(finishing) { process.emit('SIGTERM'); await finishing; }
 test('idle market sleeps with no workers and no exit, then a visitor wakes it on the same journals', async () => {
   const f = wakeFixture('wake');
   // An open tab heartbeats continuously: report a fresh visit on every poll while visiting.
-  let visiting = false, leverageReads = 0;
+  let visiting = true, leverageReads = 0;
   const finishing = supervise({ stateDirectory: f.directory, secrets: [], groups: [f.group],
     wake: { url: 'https://x/api', pollMs: 40, idleMs: 1000 },
     readActivityImpl: async () => ({ '0xe1': visiting ? Date.now() : null }), anyLeveragedImpl: async () => { leverageReads++; return false; } });
   try {
+    // Establish both real workers before asking the supervisor to idle them.
+    await until(() => f.starts() === 2);
+    visiting = false;
     await until(() => f.status().groups[0].status === 'asleep');
     assert.equal(f.starts(), 2);
     assert.ok(leverageReads >= 1, 'leverage checked before sleeping');
@@ -183,11 +220,13 @@ test('a leveraged account or a failed leverage read keeps workers running', asyn
 
 test('an unreadable activity route keeps an awake market awake and wakes a sleeping one', async () => {
   const f = wakeFixture('readfail');
-  let fail = false;
+  let fail = false, visiting = true;
   const finishing = supervise({ stateDirectory: f.directory, secrets: [], groups: [f.group],
     wake: { url: 'https://x/api', pollMs: 30, idleMs: 1000 },
-    readActivityImpl: async () => { if (fail) throw Error('ACTIVITY_READ_FAILED'); return { '0xe1': null }; }, anyLeveragedImpl: async () => false });
+    readActivityImpl: async () => { if (fail) throw Error('ACTIVITY_READ_FAILED'); return { '0xe1': visiting ? Date.now() : null }; }, anyLeveragedImpl: async () => false });
   try {
+    await until(() => f.starts() === 2);
+    visiting = false;
     await until(() => f.status().groups[0].status === 'asleep');
     fail = true;
     await until(() => f.status().groups[0].status === 'running' && f.starts() === 4);

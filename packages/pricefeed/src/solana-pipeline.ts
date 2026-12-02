@@ -1,12 +1,12 @@
 import { createHash, randomUUID } from 'node:crypto';
-import { closeSync, existsSync, lstatSync, mkdirSync, openSync } from 'node:fs';
+import { closeSync, existsSync, mkdirSync, openSync } from 'node:fs';
 import { dirname } from 'node:path';
 import { hostname } from 'node:os';
 import { DatabaseSync } from 'node:sqlite';
 import { getAddressEncoder, type AddressesByLookupTableAddress, type MessagePartialSigner } from '@solana/kit';
 import { getObservationArgsDecoder, getObservationArgsEncoder, getSubmitObservationInstruction } from '@eros/solana-clients/engine';
 import { ed25519Instruction, observationDigest, signObservation } from '@eros-oracle/oracle-sdk/solana/signing';
-import type { SolanaTxRequest, TxRecord } from '@eros/solana-tx';
+import { assertPrivatePath, type SolanaTxRequest, type TxRecord } from '@eros/solana-tx';
 import { json } from './math.js';
 import { sourceTime } from './time.js';
 import { observationHex, type PreparedSolanaObservation, type SolanaPublicationBinding } from './solana-publication.js';
@@ -32,13 +32,9 @@ export class SolanaPublisherJournal {
   constructor(path: string, readonly binding: SolanaPublicationBinding) {
     if (path !== ':memory:') {
       mkdirSync(dirname(path), { recursive: true, mode: 0o700 });
-      const directory = lstatSync(dirname(path));
-      if (!directory.isDirectory() || directory.isSymbolicLink() || directory.mode & 0o077 || directory.uid !== process.getuid?.())
-        throw new Error('SOLANA_PUBLISHER_PRIVATE_DIRECTORY_REQUIRED');
+      assertPrivatePath(dirname(path), { dir: true });
       if (!existsSync(path)) closeSync(openSync(path, 'wx', 0o600));
-      const file = lstatSync(path);
-      if (!file.isFile() || file.isSymbolicLink() || file.mode & 0o077 || file.uid !== process.getuid?.())
-        throw new Error('SOLANA_PUBLISHER_PRIVATE_JOURNAL_REQUIRED');
+      assertPrivatePath(path, { dir: false });
     }
     this.db = new DatabaseSync(path);
     this.db.exec(`PRAGMA journal_mode=WAL; PRAGMA synchronous=FULL; PRAGMA busy_timeout=5000;

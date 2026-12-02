@@ -1,14 +1,12 @@
-import { getBytesDecoder, getProgramDerivedAddress, type Address, type Decoder, type ReadonlyUint8Array } from '@solana/kit'
+import { getBytesDecoder, type Address, type Decoder, type ReadonlyUint8Array } from '@solana/kit'
 import type { SolanaChain } from '@eros/chain/solana'
-import type { SolanaRpc } from '@eros/solana-tx'
+import { bytesHex as bytesToHex, pda, now, type SolanaRpc } from '@eros/solana-tx'
 import * as oracle from '@eros/solana-clients/oracle'
 import { hexToBytes, type Hex } from 'viem'
 import { decodeRegistryListing } from './solana-listing.js'
 
-export const bytesToHex = (bytes: ReadonlyUint8Array): Hex => `0x${Buffer.from(bytes).toString('hex')}`
+export { bytesToHex, pda }
 export const oracleProgram = oracle.EROS_ORACLE_PROGRAM_ADDRESS
-export const pda = async (programAddress: Address, ...seeds: (string | ReadonlyUint8Array)[]) =>
-  (await getProgramDerivedAddress({ programAddress, seeds }))[0]
 export const u32 = (n: number) => { const out = new Uint8Array(4); new DataView(out.buffer).setUint32(0, n, true); return out }
 export const marketBytes = (id: Hex) => { if (!/^0x[0-9a-fA-F]{64}$/.test(id)) throw new Error('Invalid market identifier'); return hexToBytes(id) }
 
@@ -35,11 +33,7 @@ export class SolanaRegistry {
     if (data.id !== id) throw new Error('Trust set identity mismatch')
     return data
   }
-  async now() {
-    const value = await this.rpc.getBlockTime(await this.rpc.getSlot({ commitment: 'finalized' }).send()).send()
-    if (value === null || value < 0n) throw new Error('Finalized Solana clock is unavailable')
-    return value
-  }
+  now() { return now(this.rpc) }
   async text(id: Hex) {
     const core = await this.core(id)
     const address = (await oracle.findTextPda({ marketId: marketBytes(id) }))[0]

@@ -163,6 +163,12 @@ Manifest v2 authenticates all four programs using independent artifact hashes, g
 
 Shared opaque account reads extend the existing compiler-derived `solana/clients/layouts.json` bridge for service state, order epochs, trader epoch and configured book fill limit. `packages/chain/src/solana-state.ts` decodes the canonical oracle Group account omitted from the IDL; callers check its owner, PDA and group binding. These additions change no program or canonical IDL.
 
+The CP10 audit restores the EVM panel runner's call order, gas checks, signing, `SubmissionStore` and `Bun.sleep`. Its exported `evaluatePanel`, `panelPayload` and `watchKey` functions share the existing model policy; `SolanaPanelRunner` owns Solana transport and polling. Watchdog `TxId` generalization is type-only. A nullable finalized-failure result lets the Solana watchdog report a terminal dispute; the unchanged EVM adapter always returns a transaction hash. V's diff review found no configured EVM behavior change in these shared interfaces.
+
+Service journals use the owner-selected UTC daily fee window and terminal-failure queries (SD-38); scanner discovery uses temporary SQLite storage with one page in memory (SD-39). Local activity keeps indexed persistent history for multiple readers, including migrated cursor order, with bounded reads and no deletion or disk cap (SD-41).
+
+`Dockerfile` has a separate `solana` target. The default EVM target retains its original runtime base/version declarations, installation bodies, `/opt/viem` frontend dependency and entrypoint; the owner approved only the local-package COPY/build prerequisites needed before consumers install. The Solana supervisor runs the bundle at `oracle/services/market-ops/out/solana-main.js`. Both production images passed local linux/amd64 build/runtime checks; this is not hosted CI or a deployment. Render's Solana worker remains local-only under `assertLocalSolanaWrites`, and selecting its Solana image target is owner-deferred until CP14.
+
 | Item | Owner checkpoint |
 |---|---|
 | Production CRE DON delivery and credentials; the real CLI local-validator broadcast passed with a 259-byte raw report and default limits enabled (SD-10). | CP10/CP14 production workflow and deployment |

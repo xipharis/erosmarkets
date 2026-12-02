@@ -7,13 +7,7 @@ async function main() {
   if (process.env.EROS_AUTOMATION_CHAIN === "solana") {
     const { SolanaAutomation } = await import("../../frontend/src/server/solana-automation");
     const service = await SolanaAutomation.open();
-    try {
-      while (!stopped) {
-        try { await service.process(); }
-        catch { console.error("Solana protection unavailable: check private credentials, policies, journals and RPC."); }
-        await new Promise((resolve) => setTimeout(resolve, 1500));
-      }
-    } finally { service.close(); }
+    try { if (!stopped) await service.run(); } finally { service.close(); }
     return;
   }
   if (process.env.EROS_AUTOMATION_CHAIN && process.env.EROS_AUTOMATION_CHAIN !== "evm") throw new Error("Unknown automation chain.");

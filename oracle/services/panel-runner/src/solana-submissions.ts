@@ -5,8 +5,10 @@ import type { Hex } from 'viem'
 import { SolanaServiceStore } from '../../local-integration/src/solana-store.js'
 import type { RunResult } from './runner.js'
 
+export type SolanaRunResult = RunResult & { signature?: string }
+
 export type SolanaPanelSubmission = { version: 1; key: string; revision: number; operation: string; status: 'broadcasting' | 'pending' | 'confirmed' | 'reverted';
-  transactionStatus?: TxRecord['status']; result: RunResult; payload: Omit<PanelResult, 'deadline'> & { deadline: string } }
+  transactionStatus?: TxRecord['status']; result: SolanaRunResult; payload: Omit<PanelResult, 'deadline'> & { deadline: string } }
 const hex = (bytes: unknown) => bytes instanceof Uint8Array || Array.isArray(bytes) ? `0x${Buffer.from(bytes as Uint8Array).toString('hex')}` : ''
 
 export function panelCompletion(record: TxRecord, program: Address, result: Pick<RunResult, 'id' | 'phase' | 'evidenceHash'>): 'pending' | 'reverted' | 'confirmed' {
@@ -38,26 +40,25 @@ export class SolanaPanelSubmissions {
     this.store.set(result.id.toLowerCase(), { version: 1, key, revision, operation, status: 'broadcasting', result,
       payload: { ...payload, deadline: String(payload.deadline) } })
   }
-  async submit(key: string, result: RunResult, payload: PanelResult): Promise<RunResult> {
+  async submit(key: string, result: RunResult, payload: PanelResult): Promise<SolanaRunResult> {
     this.prepare(key, result, payload)
     return this.resume(result.id)
   }
-  async resume(id: Hex): Promise<RunResult> {
+  async resume(id: Hex): Promise<SolanaRunResult> {
     const saved = this.read(id)
     if (!saved) throw new Error('Missing panel submission metadata')
-    if (saved.status === 'confirmed') return saved.result
+    if (saved.status === 'confirmed' || saved.status === 'reverted') return saved.result
     const existing = this.o.journal.get(saved.operation)
     const expired = await this.o.now() > BigInt(saved.payload.deadline)
     if (expired && !existing) {
       this.store.set(id.toLowerCase(), { ...saved, status: 'reverted' })
-      throw new Error('Unsent panel authorization expired; a fresh run will retry')
+      return saved.result
     }
     const record = existing ? await this.o.tx.resume(saved.operation, { rebuild: !expired }) : await this.o.tx.submit({ id: saved.operation,
       instructions: await this.o.instructions({ ...saved.payload, deadline: BigInt(saved.payload.deadline) }, saved.result.evidenceURI), lookupTables: this.o.lookupTables })
     const status = record.status === 'expired' ? 'reverted' : panelCompletion(record, this.o.program, saved.result)
     const result = { ...saved.result, signature: record.signature, confirmed: status === 'confirmed' }
     this.store.set(id.toLowerCase(), { ...saved, status, transactionStatus: record.status, result })
-    if (status === 'reverted') throw new Error('Panel transaction finalized with execution error; a fresh run may retry')
     return result
   }
 }

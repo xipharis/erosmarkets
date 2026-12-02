@@ -1,6 +1,5 @@
 // Each tick: heartbeat if due, check new proposals (AGREE: done, UNSURE: page, CONTRADICT: dispute once asserted or
 // page), then check the float against live bonds.
-import { setTimeout as sleep } from 'node:timers/promises'
 import type { GasTable } from '@eros-oracle/oracle-sdk'
 import type { Hex } from 'viem'
 import { actOnContradiction, type DisputeResult } from './dispute'
@@ -92,7 +91,7 @@ export class Watchdog<TxId extends string = Hex> {
       } catch (e) {
         ;(this.d.log ?? (() => {}))('error', 'tick failed', { error: String(e) })
       }
-      await sleep(pollMs)
+      await Bun.sleep(pollMs)
     }
   }
 }

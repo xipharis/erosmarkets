@@ -2,7 +2,7 @@ import { getBytesDecoder, getI256Decoder, getU256Decoder } from '@solana/kit'
 import * as engine from '@eros/solana-clients/engine'
 import { decodeBookOrders, getBookMaxFillsDecoder, getTraderAccountEpochDecoder } from '@eros/solana-clients/layouts'
 import { SolanaTransactionError } from '@eros/solana-clients/errors'
-import type { TxRecord } from '@eros/solana-tx'
+import { bytesHex, type TxRecord } from '@eros/solana-tx'
 // @ts-expect-error The existing, independently tested JavaScript policies remain unchanged.
 import { makerPolicy, makerMaintenance, makerQuoteReference, makerBootstrapHold, makerCaptureDelay, makerOrderIsCurrent, retryableMakerAdmission } from '../../../../scripts/e2e/maker-maintenance-policy.mjs'
 // @ts-expect-error Existing policy module.
@@ -15,7 +15,7 @@ import { makerReceiptOutcome } from '../../../../scripts/e2e/maker-receipt.mjs'
 import { staleMakerOrder, verifiedMakerQuote, cleanupReceiptOutcome, MAKER_CLEANUP_MAX_BATCH, MAKER_CLEANUP_MAX_BATCHES_PER_EPOCH } from '../../../../scripts/e2e/maker-cleanup.mjs'
 // @ts-expect-error Existing policy module.
 import { repairReceiptOutcome } from '../../../../scripts/e2e/maker-epoch-repair.mjs'
-import { bytesHex, SolanaMarketChain } from './solana-chain'
+import { SolanaMarketChain } from './solana-chain'
 import { SolanaOpsStore, type MarketOpsState } from './solana-store'
 
 export { MakerPairedMaintenance }
@@ -48,7 +48,7 @@ export class SolanaMaker {
       if (pending.action === 'epochRepair') state.cleanupBatches++
       state.actions++
       if (result.kind === 'completed') state.quotes.push({ orderId: result.record.orderId, tick: m.tick,
-        size: result.record.size, epoch: m.epoch, trader: m.trader, signature: record.signature })
+        size: result.record.size, epoch: m.epoch, trader: m.trader, signature: record.signature, operationId: record.id })
       this.paired.finalized({ hash: record.signature, side: this.side, accepted: result.kind === 'completed', receiptAt: at, now: at })
     }
     state.quotes = state.quotes.filter(quote => !m.cancelIds.includes(quote.orderId))
@@ -86,10 +86,20 @@ export class SolanaMaker {
     const epoch = s.service.marketOrderEpoch.toString(), at = Date.now()
     const state = this.store.state.maker ??= { epoch, actions: 0, cleanupBatches: 0, lastActionAt: 0, quotes: [] }
     if (state.epoch !== epoch) { state.epoch = epoch; state.actions = 0; state.cleanupBatches = 0; this.wait = undefined; this.paired.clear() }
+    // Old state stored only signatures. Migrate it once; new proofs use indexed ids.
+    if (state.quotes.some(quote => !quote.operationId)) {
+      const proofs = new Map(c.options.tx.journal.list({ outcome: 'succeeded' }).map(record => [record.signature, record.id]))
+      for (const quote of state.quotes) if (!quote.operationId) {
+        quote.operationId = proofs.get(quote.signature)
+        if (!quote.operationId) throw new Error('MAKER_QUOTE_RECEIPT_UNAVAILABLE')
+      }
+      this.store.save()
+    }
     for (const quote of state.quotes) {
       if (this.verified.has(quote.signature)) continue
-      const proof = c.options.tx.journal.list().find(record => record.signature === quote.signature)
-      if (proof?.status !== 'finalized' || proof.outcome !== 'succeeded' || !proof.receipt) throw new Error('MAKER_QUOTE_RECEIPT_UNAVAILABLE')
+      const proof = c.options.tx.journal.get(quote.operationId!)
+      if (proof?.signature !== quote.signature || proof.status !== 'finalized' || proof.outcome !== 'succeeded' || !proof.receipt)
+        throw new Error('MAKER_QUOTE_RECEIPT_UNAVAILABLE')
       const events = proof.receipt.events.filter(event => event.programAddress === engine.EROS_ENGINE_PROGRAM_ADDRESS
         && event.data.market === c.market).map(event => ({ eventName: event.name, args: event.data }))
       verifiedMakerQuote({ ...quote, side: this.side }, events, trader.id, c.options.signer.address, state.lastActionAt)
@@ -117,7 +127,7 @@ export class SolanaMaker {
       if (paired && !this.paired.consume({ side: this.side, context, sequence: s.service.sourceLastSequence,
         observedAt: s.service.sourceLastObservedAt, now: Date.now() })) return { action: 'pair-expired' }
       const id = `${bytesHex(c.id)}:maker:${this.side}:${action}:${epoch}:${accountEpoch}:${s.version}:${state.actions}:${state.cleanupBatches}`
-      let record: TxRecord
+      let record: TxRecord | undefined
       try {
         record = await this.store.submit(c.options.tx, id, action, [ix], { side: this.side, epoch, trader: trader.id, tick,
           size: size.toString(), cancelIds })
@@ -126,6 +136,7 @@ export class SolanaMaker {
           && retryableMakerAdmission({ data: { errorName: error.identity?.name } })) return { action: 'admission-race' }
         throw error
       }
+      if (!record) return { action: 'failed-operation' }
       if (action !== 'cleanup') {
         this.paired.signed({ hash: record.signature, side: this.side, context, sequence: s.service.sourceLastSequence,
           observedAt: s.service.sourceLastObservedAt, eligible, paired, now: Date.now() })

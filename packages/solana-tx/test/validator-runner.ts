@@ -66,6 +66,8 @@ try {
   const crashPending = current.journal.get('accepted-before-crash');
   assert.equal(crashPending?.status, 'pending');
   assert.equal(crashPending?.attempts.length, 1);
+  assert.deepEqual(current.journal.reserved(), { transactions: 1n, feeLamports: 5_000n });
+  assert.equal(current.journal.pendingFeeLamports(), 5_000n);
   const settle = async (id: string): Promise<TxRecord> => until('finalized transaction receipt', async () => {
     const value = await current.service.resume(id);
     if (value.status === 'finalized') { assert.equal(value.outcome, 'succeeded'); assert.ok(value.receipt); return value; }
@@ -99,6 +101,8 @@ try {
   current.journal.close();
   current = await fixtureService(fixture, path, proxy.url);
   assert.equal(current.journal.get(dropped.id)!.wire, dropped.wire);
+  assert.deepEqual(current.journal.reserved(), { transactions: 2n, feeLamports: 10_000n });
+  assert.equal(current.journal.pendingFeeLamports(), 5_000n);
   await until('actual blockhash expiration', async () =>
     await current.rpc.getBlockHeight({ commitment: 'finalized' }).send() > dropped.lastValidBlockHeight, 150_000);
   proxy.setFault();
@@ -125,6 +129,8 @@ try {
   const balance = (await current.rpc.getTokenAccountBalance(address(fixture.token), { commitment: 'finalized' }).send()).value.amount;
   assert.equal(BigInt(initialBalance) - BigInt(balance), 200_000n, 'each non-idempotent operation applies once');
   assert.equal(current.journal.reserved().transactions, 3n, 'all signed attempts retain their original fee reservation');
+  assert.equal(current.journal.reserved().feeLamports, 15_000n);
+  assert.equal(current.journal.pendingFeeLamports(), 0n);
   const damaged = new DatabaseSync(path);
   try {
     const reservation = damaged.prepare('SELECT signature,fee FROM reservations LIMIT 1').get()!;
@@ -184,10 +190,10 @@ try {
   const publisherModule = fileURLToPath(new URL('../../pricefeed/dist/test/solana-publisher-workflow.js', import.meta.url));
   const { exerciseSolanaPublisherFixture } = await import(publisherModule);
   const publisher = await exerciseSolanaPublisherFixture(fixture);
-  console.log('CP09_RESULT:' + JSON.stringify({ passed: true, trade: { acceptedAfterCrash: 1,
-    rebuiltOnlyAfterExpiryCheck: true, initialTokenAtoms: Number(initialBalance), finalTokenAtoms: Number(balance),
-    finalizedOperations: 2, scannerPaged: true, scannerResumedWithoutSkipping: true,
-    duplicateDeliveryAppliedOnce: true, roleBudgetPreservedAfterRestart: true, simulationCannotBroadcast: true, publisher } },
+  console.log('CP09_RESULT:' + JSON.stringify({ passed: first.outcome === 'succeeded' && second.outcome === 'succeeded', trade: {
+    signatures: [first.signature, second.signature], initialTokenAtoms: Number(initialBalance), finalTokenAtoms: Number(balance),
+    signedAttempts: current.journal.reserved().transactions, scannedTransactions: scanResult.transactions, duplicateDeliveries,
+    publisher: { signatures: publisher.signatures, accepted: publisher.accepted } } },
     (_key, value) => typeof value === 'bigint' ? value.toString() : value));
 } finally {
   if (child) await stop(child);

@@ -1,4 +1,5 @@
 import { signature, type Address } from '@solana/kit';
+import { DatabaseSync } from 'node:sqlite';
 import type { SolanaChain } from '@eros/chain/solana';
 import { SolanaTxJournal } from './journal.js';
 import type { EventCursor, IdempotentEventProcessor, SolanaRpc } from './types.js';
@@ -31,53 +32,61 @@ export class ProgramEventScanner {
       const startSlot = cursor?.slot ?? this.options.startSlot!;
       const [firstBlock, ledgerSlot] = await Promise.all([rpc.getFirstAvailableBlock().send(), rpc.minimumLedgerSlot().send()]);
       if (firstBlock > startSlot || ledgerSlot > startSlot) throw new Error('Scanner history has been pruned before its durable cursor.');
-      type Row = { signature: string; slot: bigint; err: unknown };
-      const rows: Row[] = [], seen = new Set<string>();
-      let before: string | undefined, reached = false;
-      for (;;) {
-        const page = await rpc.getSignaturesForAddress(programAddress, {
-          commitment: 'finalized', limit: this.pageSize, ...(before && { before: signature(before) }),
-        }).send();
-        lease.assert();
+      // Empty-filename SQLite databases spill to a temporary file. Only one RPC
+      // page plus SQLite's page cache stays in memory, however old the cursor is.
+      const rows = new DatabaseSync('');
+      try {
+        rows.exec('PRAGMA temp_store=FILE; CREATE TABLE scan(signature TEXT UNIQUE, slot TEXT NOT NULL, failed INTEGER NOT NULL) STRICT');
+        const append = rows.prepare('INSERT OR IGNORE INTO scan VALUES(?,?,?)');
+        let before: string | undefined, reached = false, boundary = false;
         let previousSlot: bigint | undefined;
-        for (const row of page) {
-          if (previousSlot !== undefined && row.slot > previousSlot) throw new Error('Scanner RPC page is not newest-first.');
-          previousSlot = row.slot;
-          if (row.signature === cursor?.signature) {
-            if (row.slot !== cursor.slot) throw new Error('Scanner cursor signature changed slots.');
-            reached = true; break;
+        for (;;) {
+          const page = await rpc.getSignaturesForAddress(programAddress, {
+            commitment: 'finalized', limit: this.pageSize, ...(before && { before: signature(before) }),
+          }).send();
+          lease.assert();
+          rows.exec('BEGIN');
+          for (const row of page) {
+            if (previousSlot !== undefined && row.slot > previousSlot) throw new Error('Scanner RPC page is not newest-first.');
+            previousSlot = row.slot;
+            if (row.signature === cursor?.signature) {
+              if (row.slot !== cursor.slot) throw new Error('Scanner cursor signature changed slots.');
+              reached = true; break;
+            }
+            if (row.slot < startSlot) { reached = !cursor; boundary = true; break; }
+            append.run(row.signature, row.slot.toString(), row.err ? 1 : 0);
           }
-          if (row.slot < startSlot) { reached = !cursor; break; }
-          if (!seen.has(row.signature)) { seen.add(row.signature); rows.push(row); }
+          rows.exec('COMMIT');
+          if (reached || boundary || page.length < this.pageSize) break;
+          const next = page[page.length - 1].signature;
+          if (next === before) throw new Error('Scanner RPC pagination did not advance.');
+          before = next;
         }
-        if (reached || page.length === 0 || page.length < this.pageSize || page.some(row => row.slot < startSlot)) break;
-        const next = page[page.length - 1].signature;
-        if (next === before) throw new Error('Scanner RPC pagination did not advance.');
-        before = next;
-      }
-      if (cursor && !reached) throw new Error('Scanner cannot find its durable cursor in finalized history.');
-      let transactions = 0, events = 0;
-      // Finish discovering the boundary before running a side effect: a pruned
-      // cursor never silently converts a partial page into complete history.
-      for (const row of rows.reverse()) {
-        lease.assert();
-        if (!row.err) {
-          const receipt = await chain.receiptAt(row.signature, 'finalized');
-          if (!receipt || receipt.block !== row.slot) throw new Error('Finalized event transaction is missing or changed slots.');
-          const delivery = receipt.events.flatMap((event, index) => event.programAddress === programAddress ?
-            [{ id: `${row.signature}:${index}`, index, event }] : []);
-          // The processor must durably deduplicate these ids before returning.
-          // A crash here deliberately leaves the cursor unchanged for replay.
-          if (delivery.length) {
-            lease.assert();
-            await process({ signature: row.signature, slot: row.slot, receipt, events: delivery });
-            events += delivery.length;
+        if (cursor && !reached) throw new Error('Scanner cannot find its durable cursor in finalized history.');
+        let transactions = 0, events = 0;
+        // Finish discovering the boundary before running a side effect: a pruned
+        // cursor never silently converts a partial page into complete history.
+        for (const saved of rows.prepare('SELECT signature,slot,failed FROM scan ORDER BY rowid DESC').iterate()) {
+          const row = { signature: String(saved.signature), slot: BigInt(String(saved.slot)) };
+          lease.assert();
+          if (!saved.failed) {
+            const receipt = await chain.receiptAt(row.signature, 'finalized');
+            if (!receipt || receipt.block !== row.slot) throw new Error('Finalized event transaction is missing or changed slots.');
+            const delivery = receipt.events.flatMap((event, index) => event.programAddress === programAddress ?
+              [{ id: `${row.signature}:${index}`, index, event }] : []);
+            // The processor must durably deduplicate these ids before returning.
+            // A crash here deliberately leaves the cursor unchanged for replay.
+            if (delivery.length) {
+              lease.assert();
+              await process({ signature: row.signature, slot: row.slot, receipt, events: delivery });
+              events += delivery.length;
+            }
           }
+          journal.saveCursor(this.scope, { signature: row.signature, slot: row.slot }, lease);
+          transactions++;
         }
-        journal.saveCursor(this.scope, { signature: row.signature, slot: row.slot }, lease);
-        transactions++;
-      }
-      return { transactions, events, cursor: this.cursor() };
+        return { transactions, events, cursor: this.cursor() };
+      } finally { rows.close(); }
     });
   }
 }

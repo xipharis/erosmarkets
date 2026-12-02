@@ -5,8 +5,7 @@ import { setTimeout as sleep } from 'node:timers/promises'
 import { address, createSolanaRpc } from '@solana/kit'
 import { assertLocalSolanaWrites, createSolanaChain, solanaServiceError } from '@eros/chain/solana'
 import { parseSolanaManifest, verifySolanaManifest, type ManifestTrust } from '@eros/solana-clients/manifest'
-import { EROS_ENGINE_PROGRAM_ADDRESS } from '@eros/solana-clients/engine'
-import { readSolanaRoleSigner, SolanaTxJournal, SolanaTxService, roleFeeBudgets, readSolRunway, type SolanaFeeBudget } from '@eros/solana-tx'
+import { assertPrivatePath, parseFeeBudget, readSolanaRoleSigner, SolanaTxJournal, SolanaTxService, roleFeeBudgets, readSolRunway, type SolanaFeeBudget } from '@eros/solana-tx'
 import { SolanaMarketChain } from './solana-chain'
 import { SolanaOpsStore } from './solana-store'
 import { SolanaMarketOps } from './solana'
@@ -22,6 +21,25 @@ type Config = { version: 1; manifestPath: string; trustPath: string; rpcUrl: str
   runway?: { launchMinutes: string; alertMinutes: string; transactionsPerHour: Record<Role, string> } }
 const read = (path: string) => JSON.parse(readFileSync(path, 'utf8'))
 
+export async function runSolanaJobs(jobs: { name: string; run: () => Promise<unknown> }[], stopped: () => boolean) {
+  let failure: { error: unknown } | undefined
+  for (const job of jobs) {
+    if (stopped()) break
+    try {
+      const result = await job.run() as { action: string; record?: { signature: string; status: string } }
+      console.log(JSON.stringify({ role: job.name, action: result.action, signature: result.record?.signature, status: result.record?.status }))
+    } catch (error) {
+      const reason = solanaServiceError(error)
+      console.error(JSON.stringify({ role: job.name, error: reason }))
+      // A second writer invalidates every job's right to keep signing.
+      if (/\b(?:[A-Z]+_)?WRITER_FENCED\b/.test(reason)) throw error
+      failure ??= { error }
+    }
+  }
+  // Finish independent jobs before preserving the worker's existing exit policy.
+  if (failure) throw failure.error
+}
+
 export async function prepareSolanaServices(configPath: string) {
   const config = read(configPath) as Config
   if (config.version !== 1 || config.markets !== 'all' || !Number.isSafeInteger(config.intervalMs) || config.intervalMs < 1
@@ -33,6 +51,7 @@ export async function prepareSolanaServices(configPath: string) {
   const addresses = new Map<string, { role: string; genesisHash: string }>()
   const loadRole = async (keypairPath: string, name: string, genesisHash: string) => {
     if (typeof keypairPath !== 'string' || !isAbsolute(keypairPath)) throw new Error('SOLANA_ROLE_KEYPAIR_PATH_REQUIRED')
+    assertPrivatePath(keypairPath, { dir: false })
     const location = realpathSync(keypairPath), rel = relative(realpathSync(root), location)
     if (rel === '' || !rel.startsWith('..' + '/') && !isAbsolute(rel)) throw new Error('SOLANA_KEYS_MUST_BE_OUTSIDE_REPOSITORY')
     const signer = await readSolanaRoleSigner({ path: location, role: name })
@@ -45,12 +64,7 @@ export async function prepareSolanaServices(configPath: string) {
     const spec = config.roles[name]
     if (!spec) throw new Error('SOLANA_ROLE_KEYPAIR_PATH_REQUIRED')
     const signer = await loadRole(spec.keypairPath, name, manifest.genesisHash)
-    const budget = {} as SolanaFeeBudget
-    for (const field of ['computeUnitMarginBps', 'maxPriorityFeeMicroLamports', 'maxFeeLamports', 'totalFeeLamports', 'maxTransactions', 'minBalanceLamports'] as const) {
-      if (typeof spec.budget[field] !== 'string' || !/^(0|[1-9]\d*)$/.test(spec.budget[field])) throw new Error('SOLANA_ROLE_BUDGET_REQUIRED')
-      budget[field] = BigInt(spec.budget[field])
-    }
-    roles[name] = { signer, budget }
+    roles[name] = { signer, budget: parseFeeBudget(spec.budget) }
   }
   const referenceGenesis = async (manifestPath: string, trustPath: string, rpcUrl: string) => {
     const reference = parseSolanaManifest(read(manifestPath))
@@ -81,6 +95,7 @@ export async function prepareSolanaServices(configPath: string) {
 export async function runSolanaServices(prepared: Awaited<ReturnType<typeof prepareSolanaServices>>) {
   const { config, manifest, rpc, roles, lookupTables } = prepared
   mkdirSync(config.stateDir, { recursive: true, mode: 0o700 })
+  assertPrivatePath(config.stateDir, { dir: true })
   const journals: SolanaTxJournal[] = [], stores: SolanaOpsStore[] = []
   const jobs: { name: string; run: () => Promise<unknown> }[] = []
   let stopped = false
@@ -94,20 +109,11 @@ export async function runSolanaServices(prepared: Awaited<ReturnType<typeof prep
         identity: { genesisHash: manifest.genesisHash, role: name, payer: signer.address } })
       journals.push(journal); senders[name] = new SolanaTxService({ chain, rpc, signer, journal })
     }
+    let legacyPromotions: ReturnType<SolanaTxJournal['list']> | undefined
     for (const m of manifest.markets) {
       const pair = new MakerPairedMaintenance()
-      const latestPerpPromotion = async () => {
-        let latest = 0n
-        for (const record of senders.sampler.journal.list()) {
-          if (record.status !== 'finalized' || record.outcome !== 'succeeded' || !record.receipt) continue
-          for (const event of record.receipt.events) {
-            if (event.programAddress === EROS_ENGINE_PROGRAM_ADDRESS && event.name === 'PerpObservationRecorded'
-              && event.data.market === m.engine && event.data.valid === true && event.data.basisValid === true
-              && typeof event.data.t === 'bigint' && event.data.t > latest) latest = event.data.t
-          }
-        }
-        return latest
-      }
+      let samplerStore: SolanaOpsStore
+      const latestPerpPromotion = async () => BigInt(samplerStore.state.lastPerpPromotion ?? '0')
       for (const name of roleNames) {
         const market = await SolanaMarketChain.connect({ rpcUrl: config.rpcUrl, genesisHash: manifest.genesisHash,
           marketId: Uint8Array.from(Buffer.from(m.marketId, 'hex')), signer: roles[name].signer, tx: senders[name], lookupTables })
@@ -115,17 +121,23 @@ export async function runSolanaServices(prepared: Awaited<ReturnType<typeof prep
           `${manifest.genesisHash}:${m.marketId}:${name}:${roles[name].signer.address}`, lookupTables)
         stores.push(store)
         const run = name === 'keeper' ? (() => { const service = new SolanaKeeper(market, store); return () => service.tick() })()
-          : name === 'sampler' ? (() => { const service = new SolanaMarketOps(market, store); return () => service.tick('sample') })()
+          : name === 'sampler' ? (() => {
+            samplerStore = store
+            const service = new SolanaMarketOps(market, store)
+            if (store.state.lastPerpPromotion === undefined) {
+              store.state.lastPerpPromotion = '0'
+              legacyPromotions ??= senders.sampler.journal.list({ outcome: 'succeeded' })
+              for (const record of legacyPromotions) service.rememberPromotion(record)
+              store.save()
+            }
+            return () => service.tick('sample')
+          })()
           : (() => { const service = new SolanaMaker(market, store, name === 'makerBuy' ? 'buy' : 'sell', undefined, pair, latestPerpPromotion); return () => service.tick() })()
         jobs.push({ name: `${m.marketId}:${name}`, run })
       }
     }
     while (!stopped) {
-      for (const job of jobs) {
-        if (stopped) break
-        const result = await job.run() as { action: string; record?: { signature: string; status: string } }
-        console.log(JSON.stringify({ role: job.name, action: result.action, signature: result.record?.signature, status: result.record?.status }))
-      }
+      await runSolanaJobs(jobs, () => stopped)
       if (!stopped) await sleep(config.intervalMs)
     }
   } finally {

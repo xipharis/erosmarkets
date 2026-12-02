@@ -1,21 +1,26 @@
 import { getAddressEncoder, getBase64EncodedWireTransaction, type AddressesByLookupTableAddress, type Instruction, type TransactionSigner } from '@solana/kit'
 import * as oracle from '@eros/solana-clients/oracle'
 import * as venue from '@eros/solana-clients/venue'
-import type { ProgramEventScanner, SolanaTxJournal, SolanaTxService } from '@eros/solana-tx'
+import type { ProgramEventScanner, SolanaTxJournal, SolanaTxService, TxRecord } from '@eros/solana-tx'
 import { hexToBytes, type Address, type Hex } from 'viem'
 import { SolanaRegistry, bytesToHex, marketBytes, oracleProgram, pda, u32 } from '../../local-integration/src/solana-registry.js'
 import { SolanaServiceStore } from '../../local-integration/src/solana-store.js'
-import type { Proposal, WatchdogChain } from './types.js'
+import { proposalKey, type Proposal, type WatchdogChain } from './types.js'
 
 // Policy compares identities case-insensitively. Encode public-key bytes as hex inside that existing
 // policy boundary; never lowercase base58 addresses used for account derivation or signing.
 const identity = (key: string) => bytesToHex(getAddressEncoder().encode(key as never)) as Address
-type SavedEvent = { proposal?: Omit<Proposal, 'block' | 'observedAt'> & { block: string; observedAt?: string }; assertion?: { marketId: Hex; assertionId: Hex } }
+type SavedEvent = { completed?: boolean; failure?: { signature: string; outcome: 'failed' }; proposal?: Omit<Proposal, 'block' | 'observedAt'> & { block: string; observedAt?: string }; assertion?: { marketId: Hex; assertionId: Hex } }
 
 export function solanaWatchdogChain(o: { registry: SolanaRegistry; signer: TransactionSigner; tx: SolanaTxService; journal: SolanaTxJournal;
-  scanner: ProgramEventScanner; path: string; scope: string; lookupTables?: AddressesByLookupTableAddress }): WatchdogChain<string> {
+  scanner: ProgramEventScanner; path: string; scope: string; lookupTables?: AddressesByLookupTableAddress }): WatchdogChain<string> & { acknowledge(p: Proposal): void } {
   const { registry: r } = o
   const events = new SolanaServiceStore<SavedEvent>(o.path, o.scope)
+  const recordFailure = (record: TxRecord) => {
+    const key = `failure:${record.id}`
+    if (record.outcome === 'failed' && !events.get(key)) events.set(key, { failure: { signature: record.signature, outcome: 'failed' } })
+  }
+  for (const record of o.journal.list({ outcome: 'failed' })) recordFailure(record)
   const eventAccounts = async () => ({ eventAuthority: await pda(oracleProgram, '__event_authority'), program: oracleProgram })
   const watchdog = async () => r.account((await oracle.findWatchdogPda({ watchdogKey: o.signer.address }))[0], oracle.getWatchdogDecoder(), oracle.WATCHDOG_DISCRIMINATOR)
   const treasury = async () => r.account((await oracle.findTreasuryPda())[0], oracle.getTreasuryDecoder(), oracle.TREASURY_DISCRIMINATOR)
@@ -31,30 +36,34 @@ export function solanaWatchdogChain(o: { registry: SolanaRegistry; signer: Trans
   const send = async (id: string, instruction: () => Promise<Instruction>) => {
     const record = o.journal.get(id) ? await o.tx.resume(id) : await o.tx.submit({ id, instructions: [await instruction()], lookupTables: o.lookupTables })
     if (record.status !== 'finalized') throw new Error('Solana watchdog submission remains pending finality')
-    if (record.outcome !== 'succeeded') throw new Error('Solana watchdog submission finalized with execution error')
+    if (record.outcome === 'failed') { recordFailure(record); return null }
+    if (record.outcome !== 'succeeded') throw new Error('Solana watchdog submission has no finalized outcome')
     return record.signature
   }
   return {
     address: identity(o.signer.address), now: () => r.now(),
+    acknowledge(p) {
+      const key = proposalKey(p), saved = events.get(key)
+      if (saved && !saved.completed) events.set(key, { completed: true })
+    },
     async events() {
-      for (const saved of o.journal.list()) {
-        const record = saved.status === 'pending' || saved.status === 'confirmed' ? await o.tx.resume(saved.id) : saved
-        if (record.status === 'finalized' && record.outcome !== 'succeeded') throw new Error('Solana watchdog submission failed; operator reconciliation required')
-      }
+      for (const saved of o.journal.pending()) recordFailure(await o.tx.resume(saved.id))
       await o.scanner.scan(async delivery => {
         for (const event of delivery.events) {
-          if (events.get(event.id) || event.event.programAddress !== oracleProgram) continue
+          if (event.event.programAddress !== oracleProgram) continue
           const { name, data: d } = event.event
           if (!['ProposedL1', 'ProposalRecorded', 'Asserted'].includes(name)) continue
           const marketId = bytesToHex(d.marketId as Uint8Array)
-          if (name === 'Asserted') { events.set(event.id, { assertion: { marketId, assertionId: bytesToHex(d.assertionId as Uint8Array) } }); continue }
+          if (name === 'Asserted') { events.set(`assertion:${marketId}`, { assertion: { marketId, assertionId: bytesToHex(d.assertionId as Uint8Array) } }); continue }
           const l1 = name === 'ProposedL1'
-          events.set(event.id, { proposal: { marketId, outcome: Number(d.outcome), path: l1 ? 1 : Number(d.path), evidenceHash: bytesToHex(d.evidenceHash as Uint8Array),
+          const proposal = { marketId, outcome: Number(d.outcome), path: l1 ? 1 : Number(d.path), evidenceHash: bytesToHex(d.evidenceHash as Uint8Array),
             attempt: l1 ? (await r.resolution(marketId)).attempts : Number(d.attempt), block: String(delivery.slot), logIndex: event.index,
-            ...(l1 ? { valueHash: bytesToHex(d.valueHash as Uint8Array), observedAt: String(d.observedAt) } : { evidenceURI: new TextDecoder().decode(d.evidenceUri as Uint8Array) }) } })
+            ...(l1 ? { valueHash: bytesToHex(d.valueHash as Uint8Array), observedAt: String(d.observedAt) } : { evidenceURI: new TextDecoder().decode(d.evidenceUri as Uint8Array) }) }
+          const key = proposalKey({ ...proposal, block: delivery.slot } as Proposal)
+          if (!events.get(key)) events.set(key, { proposal })
         }
       })
-      return { proposals: events.entries().flatMap(([, e]) => e.proposal ? [{ ...e.proposal, block: BigInt(e.proposal.block), ...(e.proposal.observedAt ? { observedAt: BigInt(e.proposal.observedAt) } : {}) } as Proposal] : []),
+      return { proposals: events.entries().flatMap(([, e]) => e.proposal && !e.completed ? [{ ...e.proposal, block: BigInt(e.proposal.block), ...(e.proposal.observedAt ? { observedAt: BigInt(e.proposal.observedAt) } : {}) } as Proposal] : []),
         asserted: events.entries().flatMap(([, e]) => e.assertion ? [e.assertion] : []) }
     },
     async resolution(id) { const data = await r.resolution(id); const trust = await r.trustSet(data.trustSetId); return { ...data, assertionId: bytesToHex(data.assertionId), assertionVenue: identity(trust.cfg.venue), evidenceHash: bytesToHex(data.evidenceHash) } },

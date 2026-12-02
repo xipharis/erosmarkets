@@ -3,13 +3,13 @@ import { existsSync, readFileSync } from 'node:fs';
 import { resolve, join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { setTimeout as sleep } from 'node:timers/promises';
-import { address, createSolanaRpc, getBase64Encoder, getProgramDerivedAddress,
+import { address, createSolanaRpc, getBase64Encoder,
   type MessagePartialSigner, type TransactionSigner, type AddressesByLookupTableAddress } from '@solana/kit';
 import { createSolanaChain, assertLocalSolanaWrites, solanaServiceError } from '@eros/chain/solana';
 import * as engine from '@eros/solana-clients/engine';
 import { decodeEngineListing, decodeEngineServiceState } from '@eros/solana-clients/layouts';
 import { parseSolanaManifest, verifySolanaManifest, type ManifestTrust } from '@eros/solana-clients/manifest';
-import { SolanaTxJournal, SolanaTxService, readSolanaRoleSigner, type SolanaFeeBudget } from '@eros/solana-tx';
+import { SolanaTxJournal, SolanaTxService, readSolanaRoleSigner, parseFeeBudget, pda, type SolanaFeeBudget } from '@eros/solana-tx';
 import { parseConfig } from './config.js';
 import { parseRules } from './rules.js';
 import { Journal } from './journal.js';
@@ -20,18 +20,7 @@ import { json } from './math.js';
 import { SolanaPublisherJournal, SolanaPublisherPipeline, type SourceCheckpoint } from './solana-pipeline.js';
 import { prepareSolanaPolymarketObservation, observationHex, type SolanaPublicationBinding } from './solana-publication.js';
 
-export function parseSolanaFeeBudget(raw: unknown): SolanaFeeBudget {
-  if (!raw || typeof raw !== 'object') throw new Error('SOLANA_FEE_BUDGET_REQUIRED');
-  const fields = ['computeUnitMarginBps', 'maxPriorityFeeMicroLamports', 'maxFeeLamports',
-    'totalFeeLamports', 'maxTransactions', 'minBalanceLamports'] as const;
-  const result = {} as SolanaFeeBudget;
-  for (const field of fields) {
-    const value = (raw as Record<string, unknown>)[field];
-    if (typeof value !== 'string' || !/^(0|[1-9]\d*)$/.test(value)) throw new Error('SOLANA_FEE_BUDGET_DECIMAL_STRINGS_REQUIRED');
-    result[field] = BigInt(value);
-  }
-  return result;
-}
+export { parseFeeBudget as parseSolanaFeeBudget } from '@eros/solana-tx';
 
 /** Shared by both publication kinds. All writes go through W1's single durable
  * sender; each market/source has its own observation and fee-payer journals. */
@@ -90,7 +79,7 @@ export async function runSolanaPublisher(configPath: string, signal: AbortSignal
     marketId: Uint8Array.from(initial.account.marketId), clusterTag: Uint8Array.from(global.data.clusterTag),
     sourceId: listing.indexSourceId, sourceRulesHash: listing.indexRulesHash, signer: listing.indexSigner,
     traders: initial.account.traders, observations: initial.account.observations, reserve: initial.account.reserve,
-    eventAuthority: (await getProgramDerivedAddress({ programAddress, seeds: ['__event_authority'] }))[0],
+    eventAuthority: await pda(programAddress, '__event_authority'),
     scheduledT: listing.scheduledT, depthNLots: listing.depthNLots, maxSpreadWad: listing.maxSpreadWad };
   if (observationHex(binding.marketId) !== selected.marketId || initial.state.sourceConfigured !== 1 ||
     listing.scheduledT < listing.listedAt + 86400n || listing.scheduledT + listing.captureGraceSecs > listing.listedAt + listing.voidSecs ||
@@ -109,7 +98,7 @@ export async function runSolanaPublisher(configPath: string, signal: AbortSignal
     return { sequence: current.state.sourceLastSequence, observedAt: current.state.sourceLastObservedAt };
   };
   const lookupTables = Object.fromEntries(manifest.addressLookupTables.map(table => [table.address, table.addresses.map(address)])) as AddressesByLookupTableAddress;
-  const runtime = await openSolanaPublisher({ rpcUrl, stateDirectory, binding, signer, payer, budget: parseSolanaFeeBudget(raw.budget),
+  const runtime = await openSolanaPublisher({ rpcUrl, stateDirectory, binding, signer, payer, budget: parseFeeBudget(raw.budget),
     minimumHeadroomMs: BigInt(source.poll.minimumHeadroomMs), sourceState, lookupTables });
   const sourceJournal = new Journal(join(stateDirectory, 'source.sqlite'));
   const worker = new Worker(source, new PublicPolymarket(source.poll, new RequestLimiter(100, 200)), sourceJournal, randomUUID());

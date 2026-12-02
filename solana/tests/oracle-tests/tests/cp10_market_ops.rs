@@ -81,6 +81,11 @@ fn keeper_drives_market_and_maker_repairs_stress() {
     // Each phase restarts the process and must resume its durable journals.
     for offset in [45_000, 43_200, 3_600, 0] {
         w.env.set_time((pack.listing.tau - offset) as i64);
+        // CI crossed an hourly epoch during maker stress. Reuse this real
+        // advance to prove the keeper restores maker readiness after restart.
+        if offset == 45_000 && stress.is_some() {
+            run(&mut w, "maker-rollover");
+        }
         run(&mut w, "keeper");
     }
     // No off-chain result is supplied. The existing timeout path eventually

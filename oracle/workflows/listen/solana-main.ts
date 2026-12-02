@@ -18,8 +18,13 @@ async function main() {
     const listener = new SolanaResolutionListener({ path: join(service.dir, 'requests.json'), scope: service.scope, program: oracleProgram, reader: service.registry,
       trigger: config.creTransport === 'http' ? creHttpTrigger(config.creHttp!) : creSimulationTrigger({ registry: service.registry, signer: service.signer.address, keypair: service.config.keypair, dir: service.dir, config }) })
     do {
-      await service.scanner.scan(delivery => listener.intake(delivery))
-      await listener.process()
+      try {
+        await service.scanner.scan(delivery => listener.intake(delivery))
+        await listener.process()
+      } catch (error) {
+        console.error(solanaServiceError(error))
+        if (process.env.RUN_ONCE === '1') { process.exitCode = 1; break }
+      }
       if (process.env.RUN_ONCE === '1') { if (listener.pending().length) process.exitCode = 1; break }
       await sleep(service.config.pollMs)
     } while (!service.stop.signal.aborted)

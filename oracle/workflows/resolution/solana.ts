@@ -8,9 +8,8 @@ import { EROS_ORACLE_PROGRAM_ADDRESS } from '@eros/solana-clients/oracle/program
 import { getOnReportInstruction } from '@eros/solana-clients/oracle/instructions/onReport'
 import { getMarketCoreDecoder, MARKET_CORE_DISCRIMINATOR } from '@eros/solana-clients/oracle/accounts/marketCore'
 import { getResolutionDecoder, RESOLUTION_DISCRIMINATOR } from '@eros/solana-clients/oracle/accounts/resolution'
-import { allowListed, buildUrl, type FeedSpec } from '../../packages/feedspec/src/index'
+import { allowListed, buildUrl } from '../../packages/feedspec/src/index'
 import { nodeFetch, ZERO32 } from '../../packages/feedspec/src/fetch'
-import { specHash } from '../../packages/feedspec/src/hash'
 import { decodeRegistryListing } from '../../services/local-integration/src/solana-listing'
 
 const hash = z.string().regex(/^0x[0-9a-fA-F]{64}$/)
@@ -22,7 +21,7 @@ const configSchema = z.object({
   markets: z.record(z.string(), z.object({ text: z.string(), accounts: z.array(z.object({ key: z.string(), writable: z.boolean() })) })),
 }).refine(c => c.simulation || c.authorizedKeys.length > 0, 'Production HTTP trigger requires an authorized workflow caller')
 type Config = z.infer<typeof configSchema>
-type Request = { marketId: Hex; requestedAt: string; requestCount: number; specHash: Hex; feed: FeedSpec; allowList: string[] }
+type Request = { marketId: Hex; requestedAt: string; requestCount: number; specHash: Hex }
 type HTTPResponse = ReturnType<ReturnType<HTTPSendRequester['sendRequest']>['result']>
 const fetchAndEvaluate = nodeFetch<HTTPResponse>({ text: response => text(response), hashLexeme: lexeme => keccak256(toBytes(lexeme)) })
 
@@ -71,7 +70,6 @@ export function onSolanaResolutionRequested(runtime: Runtime<Config>, payload: H
   if (hex(core.marketId) !== id.toLowerCase() || hex(resolution.marketId) !== id.toLowerCase() || !core.hasFeed
     || hex(core.specHash) !== request.specHash.toLowerCase()) return `error:${id}:REGISTRY_MISMATCH`
   if (resolution.state !== 3 || resolution.requestCount !== request.requestCount || resolution.lastRequestAt !== BigInt(request.requestedAt)) return `skip:${id}:REQUEST_NO_LONGER_PENDING`
-  if (specHash(request.feed) !== request.specHash.toLowerCase()) return `error:${id}:SPEC_HASH_MISMATCH`
   const listing = decodeRegistryListing(id as Hex, core, raw[2])
   let url: string
   try { url = buildUrl(listing.feed) } catch { return `error:${id}:BAD_URL` }

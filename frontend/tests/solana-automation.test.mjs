@@ -9,6 +9,7 @@ import { getSetComputeUnitLimitInstruction } from "@solana-program/compute-budge
 import { expectedSolanaPolicy, solanaPolicyMatches } from "../src/server/policy.ts";
 import { SolanaAutomation, validateSolanaIntent } from "../../services/automation/solana.ts";
 import { solanaPrivy } from "../src/server/privy.ts";
+import { PublicError } from "../src/lib/public-error.ts";
 
 const manifest = JSON.parse(readFileSync(new URL("../src/config/public-manifest.solana.json", import.meta.url)));
 const idl = JSON.parse(readFileSync(new URL("../../solana/idl/eros_engine.json", import.meta.url)));
@@ -93,6 +94,7 @@ test("solana_request_validation_preserves_policy_bounds", () => {
     { ...input, place: { ...input.place, reduceOnly: false } },
     { ...input, place: { ...input.place, kind: 0 } },
     { ...input, place: { ...input.place, size: "18446744073709551616" } },
+    { ...input, maxTransactions: "999999" },
     { ...input, unexpected: true },
   ]) assert.throws(() => validateSolanaIntent(bad, manifest, "protect"));
 });
@@ -119,6 +121,13 @@ test("solana_automation_reopens_requests_and_reconciles_original_signature", asy
     });
     const session = await bound.session("alice", owner, manifest.markets[0].engine, "protect");
     session.journal.close();
+    // The operator may change every wallet's daily cap without discarding its journal.
+    bound.config.budgets.protect = { ...feeBudget, totalFeeLamports: "500000", maxTransactions: "10" };
+    const reopened = await bound.session("alice", owner, manifest.markets[0].engine, "protect");
+    try {
+      assert.equal(reopened.journal.budget.totalFeeLamports, 500000n);
+      assert.equal(reopened.journal.budget.maxTransactions, 10n);
+    } finally { reopened.journal.close(); }
     for (const status of ["pending", "confirmed", "finalized"]) {
       store.close(); store = new DatabaseSync(path);
       const service = new SolanaAutomation({}, manifest, store);
@@ -135,4 +144,48 @@ test("solana_automation_reopens_requests_and_reconciles_original_signature", asy
     }
     assert.deepEqual(stages, ["pending", "confirmed", "finalized"]);
   } finally { store.close(); rmSync(directory, { recursive: true, force: true }); }
+});
+
+test("solana_automation_stops_failed_requests_and_preserves_first_error", async (t) => {
+  const credentials = { PRIVY_SOLANA_APP_ID: "local-test-app", PRIVY_SOLANA_APP_SECRET: "local-test-secret",
+    PRIVY_SOLANA_PROTECT_SIGNER_ID: "local-protect-signer", PRIVY_SOLANA_POLICY_PROTECT_ID: "local-protect-policy",
+    PRIVY_SOLANA_PROTECT_AUTHORIZATION_PRIVATE_KEY: "local-protect-key" };
+  const previous = Object.fromEntries(Object.keys(credentials).map(key => [key, process.env[key]]));
+  Object.assign(process.env, credentials);
+  t.after(() => { for (const [key, value] of Object.entries(previous)) { if (value === undefined) delete process.env[key]; else process.env[key] = value; } });
+  const store = new DatabaseSync(":memory:"), resumed = [];
+  store.exec(`CREATE TABLE requests(id TEXT PRIMARY KEY,user TEXT,wallet TEXT,owner TEXT,engine TEXT,mode TEXT,status TEXT,signature TEXT,intent TEXT);
+    CREATE TABLE rules(id TEXT PRIMARY KEY,user TEXT,wallet TEXT,engine TEXT,body TEXT,request TEXT,status TEXT,message TEXT,checked INTEGER DEFAULT 0);
+    CREATE TABLE journal(rule_id TEXT,slot TEXT,message TEXT,signature TEXT);
+    CREATE TABLE service(id TEXT PRIMARY KEY,value INTEGER);`);
+  const service = new SolanaAutomation({}, manifest, store), owner = manifest.configuration.governance;
+  for (const id of ["failed", "succeeded"]) {
+    store.prepare("INSERT INTO requests VALUES(?,?,?, ?,?,'protect','pending',NULL,'{}')").run(id, id, id, owner, manifest.markets[0].engine);
+    store.prepare("INSERT INTO rules(id,engine,request,status) VALUES(?,?,?,'uncertain')").run(id, manifest.markets[0].engine, id);
+  }
+  store.prepare("INSERT INTO rules(id,user,wallet,engine,status) VALUES('read','read',?,?,'active')").run(owner, manifest.markets[0].engine);
+  let reads = 0;
+  service.session = async user => {
+    if (user === "read") {
+      if (++reads === 1) throw new PublicError("Solana chain head is stale.");
+      throw new Error("Transport error containing private credentials");
+    }
+    const record = { id: user, signature: `${user}-signature`, status: "finalized", outcome: user };
+    return { journal: { get: () => record, close() {} }, tx: {
+      resume: async (id, options) => { assert.deepEqual(options, { rebuild: false }); resumed.push(id); return record; },
+      submit: async () => assert.fail("finalized requests must not be resubmitted"),
+    } };
+  };
+  try {
+    await service.process();
+    assert.equal(store.prepare("SELECT status FROM requests WHERE id='failed'").get().status, "failed");
+    assert.equal(store.prepare("SELECT status FROM rules WHERE id='failed'").get().status, "failed");
+    assert.equal(store.prepare("SELECT status FROM requests WHERE id='succeeded'").get().status, "finalized");
+    assert.equal(store.prepare("SELECT status FROM rules WHERE id='succeeded'").get().status, "completed");
+    assert.equal(store.prepare("SELECT message FROM rules WHERE id='read'").get().message, "Solana chain head is stale.");
+    await service.process();
+    assert.equal(store.prepare("SELECT message FROM rules WHERE id='read'").get().message, "Solana chain head is stale.");
+    assert.deepEqual(resumed, ["failed", "succeeded"]);
+    assert.equal(store.prepare("SELECT count(*) AS n FROM journal").get().n, 2);
+  } finally { service.close(); }
 });

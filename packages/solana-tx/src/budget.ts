@@ -4,6 +4,23 @@ import type { SolanaFeeBudget, SolanaRpc } from './types.js';
 const MILLION = 1_000_000n;
 export const MAX_TRANSACTION_COMPUTE_UNITS = 1_400_000;
 
+/** Six explicit decimal-string fields from a role's config; no defaults. */
+export function parseFeeBudget(env: unknown): SolanaFeeBudget {
+  const fields = ['computeUnitMarginBps', 'maxPriorityFeeMicroLamports', 'maxFeeLamports',
+    'totalFeeLamports', 'maxTransactions', 'minBalanceLamports'] as const;
+  if (!env || typeof env !== 'object' || Object.keys(env).length !== fields.length) {
+    throw new Error('Every Solana fee budget field is required.');
+  }
+  const budget = {} as SolanaFeeBudget;
+  for (const field of fields) {
+    const value = (env as Record<string, unknown>)[field];
+    if (typeof value !== 'string' || !/^(0|[1-9]\d*)$/.test(value)) throw new Error('Solana fee budgets require unsigned decimal strings.');
+    budget[field] = BigInt(value);
+  }
+  validateBudget(budget);
+  return budget;
+}
+
 export function validateBudget(b: SolanaFeeBudget): void {
   for (const [name, value] of Object.entries(b)) {
     if (typeof value !== 'bigint' || value < 0n) throw new Error(`Invalid Solana fee budget ${name}.`);

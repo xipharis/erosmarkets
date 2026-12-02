@@ -1,4 +1,5 @@
 import { solanaServiceError } from '@eros/chain/solana'
+import { setTimeout as sleep } from 'node:timers/promises'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { loadGas } from '@eros-oracle/oracle-sdk'
@@ -26,8 +27,17 @@ async function main() {
         auth: ref => { const auth = feedAuth[ref.toLowerCase()]; return auth && process.env[auth.env] ? { header: auth.header, value: process.env[auth.env]! } : null } },
       model: { model: process.env.WATCHDOG_MODEL ?? WATCHDOG_MODEL, loadSnapshot: snapshotLoader({ dir: process.env.SNAPSHOT_DIR ?? join(service.dir, 'snapshots') }) },
       log: (level, message, data) => console[level === 'info' ? 'log' : level](JSON.stringify({ level, message, ...data })) })
-    if (process.env.RUN_ONCE === '1') await watchdog.tick()
-    else await watchdog.run(service.config.pollMs, service.stop.signal)
+    do {
+      try {
+        const result = await watchdog.tick()
+        for (const checked of result.checked) if (checked.result?.action !== 'WAIT') chain.acknowledge(checked.proposal)
+      } catch (error) {
+        console.error(solanaServiceError(error))
+        if (process.env.RUN_ONCE === '1') process.exitCode = 1
+      }
+      if (process.env.RUN_ONCE === '1') break
+      await sleep(service.config.pollMs)
+    } while (!service.stop.signal.aborted)
   } finally { service.close() }
 }
 

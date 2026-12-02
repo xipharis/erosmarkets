@@ -10,10 +10,11 @@ async function main() {
   if (!['snapshot', 'events', 'serve'].includes(command)) throw new Error('Usage: solana-main.ts [snapshot|events|serve]; upkeep, liquidator and sampler use the shared market-ops Solana entry')
   const s = await openSolanaService('local-integration')
   const json = (value: unknown) => JSON.stringify(value, (_key, item) => typeof item === 'bigint' ? item.toString() : item instanceof Uint8Array ? `0x${Buffer.from(item).toString('hex')}` : item)
+  let model: SolanaLocalReadModel | undefined
   try {
-    const model = new SolanaLocalReadModel(s)
-    if (command === 'snapshot') console.log(json(await model.snapshot()))
-    else if (command === 'events') console.log(json(await model.events(process.argv[3])))
+    const readModel = model = new SolanaLocalReadModel(s)
+    if (command === 'snapshot') console.log(json(await readModel.snapshot()))
+    else if (command === 'events') console.log(json(await readModel.events(process.argv[3])))
     else {
       const origins = new Set(process.env.READ_ALLOWED_ORIGINS?.split(',').map(value => value.trim()) ?? defaultOrigins)
       const port = Number(process.env.LOCAL_READ_PORT ?? '8787')
@@ -28,17 +29,17 @@ async function main() {
         try {
           const url = new URL(request.url ?? '/', 'http://localhost')
           if (url.pathname === '/manifest') { response.end(json(s.manifest)); return }
-          if (url.pathname === '/events') { response.end(json(await model.events(url.searchParams.get('after') ?? undefined))); return }
+          if (url.pathname === '/events') { response.end(json(await readModel.events(url.searchParams.get('after') ?? undefined))); return }
           if (!['/snapshot', '/health'].includes(url.pathname)) { response.writeHead(404).end(json({ error: 'NOT_FOUND' })); return }
           const owners = url.searchParams.getAll('owner').map(address)
-          response.end(json(await model.snapshot(owners)))
+          response.end(json(await readModel.snapshot(owners)))
         } catch { response.writeHead(503).end(json({ error: 'READ_UNAVAILABLE' })) }
       })
       await new Promise<void>((resolve, reject) => { server.once('error', reject); server.listen(port, '127.0.0.1', resolve) })
       console.log(json({ chain: 'solana', readOnly: true, address: `http://127.0.0.1:${port}` }))
       await new Promise<void>(resolve => s.stop.signal.addEventListener('abort', () => server.close(() => resolve()), { once: true }))
     }
-  } finally { s.close() }
+  } finally { model?.close(); s.close() }
 }
 
 await main().catch(error => { console.error(solanaServiceError(error)); process.exitCode = 1 })
