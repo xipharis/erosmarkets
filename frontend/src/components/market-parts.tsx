@@ -10,7 +10,7 @@ import { ACCOUNTING, HEALTH, PRICING, STAGE, TEMPLATE, marketChip } from "@/lib/
 import { atomsToUsdc, fmtDuration, fmtUtc, lotsToClaims, qToMoney, shortAddr, wadTo3 } from "@/lib/units";
 import { deployment, isNativeMarket, type MarketManifest } from "@/config/deployment";
 import { explorerAddress } from "@/config/chain";
-import { useOwner } from "./wallet";
+import { useOwner } from "@/components/wallet";
 import { Button, Chip, Num, RegionHead, Row, Stat, Unavailable, cx } from "./ui";
 import type { Point } from "@/lib/reads";
 import { latestSourceObservation } from "@/lib/price-chart";

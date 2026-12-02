@@ -1,7 +1,7 @@
 // CP12: the Solana deployment the frontend serves, from the verified manifest (`public-manifest.solana.json`),
 // and its display helpers. The EVM `config/chain.ts` and `config/deployment.ts` are unchanged.
 import { parseSolanaManifest } from "@eros/solana-clients/manifest";
-import verified from "./public-manifest.solana.json";
+import verified from "@/config/public-manifest.solana.json";
 
 /** Clusters this app may serve. Mainnet is not authorized (CLAUDE.md), so it has no explorer mapping. */
 export type SolanaCluster = "localnet" | "devnet";

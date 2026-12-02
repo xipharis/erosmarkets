@@ -5,7 +5,7 @@ import { useConfig } from "wagmi";
 import { getConnection, writeContract } from "wagmi/actions";
 import { encodeFunctionData, parseEventLogs, type Abi, type Address, type Hash } from "viem";
 import { useQueryClient } from "@tanstack/react-query";
-import { client } from "./reads";
+import { client } from "@/lib/reads";
 import { engineAbi } from "@/abi/engine";
 import { REJECT, CANCEL_REASON } from "./enums";
 import { lotsToClaims } from "./units";

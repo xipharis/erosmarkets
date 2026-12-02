@@ -109,7 +109,7 @@ export function decodeAnchorEvents(programAddress:string, bytes:Uint8Array): Anc
   return [];
 }
 `);
-  const kindType = { address: 'Address', bytes32: 'Uint8Array', u8: 'number', u32: 'number', u64: 'bigint', u256: 'bigint' };
+  const kindType = { address: 'Address', bytes32: 'Uint8Array', u8: 'number', u32: 'number', u64: 'bigint', u256: 'bigint', i128: 'bigint', i256: 'bigint' };
   const decodeFields = (fields, base = 0) => fields.map(field => {
     const offset = base + field.offset;
     const value = {
@@ -119,12 +119,15 @@ export function decodeAnchorEvents(programAddress:string, bytes:Uint8Array): Anc
       u32: `getU32Decoder().decode(bytes, ${offset})`,
       u64: `getU64Decoder().decode(bytes, ${offset})`,
       u256: `getU256Decoder().decode(bytes, ${offset})`,
+      i128: `getI128Decoder().decode(bytes, ${offset})`,
+      // Two's complement, little-endian (I256s).
+      i256: `BigInt.asIntN(256, getU256Decoder().decode(bytes, ${offset}))`,
     }[field.kind];
     if (!value) throw new Error(`Unsupported canonical layout field ${field.name}`);
     return `${field.name}: ${value}`;
   });
   const fields = decodeFields(layout.fields, layout.listingOffset);
-  await writeTs('layouts.ts', `import {createDecoder,getAddressDecoder,getU16Decoder,getU32Decoder,getU64Decoder,getU256Decoder,type Address,type Decoder,type ReadonlyUint8Array} from '@solana/kit';
+  await writeTs('layouts.ts', `import {createDecoder,getAddressDecoder,getI128Decoder,getU16Decoder,getU32Decoder,getU64Decoder,getU256Decoder,type Address,type Decoder,type ReadonlyUint8Array} from '@solana/kit';
 import {BOOK_ACCOUNT_DISCRIMINATOR,TRADER_TABLE_DISCRIMINATOR,getBookAccountDecoder,getTraderTableDecoder} from './engine/index.js';
 export const ENGINE_ACCOUNT_LAYOUT = ${JSON.stringify(layout.accounts)} as const;
 export type EngineListing = {${layout.fields.map(f => `${f.name}: ${kindType[f.kind]}`).join(';')}};

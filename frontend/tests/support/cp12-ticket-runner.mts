@@ -77,12 +77,33 @@ await sendSized([trader.placeOrder({ kind: 2, isBuy: false, reduceOnly: false, t
 const sample = () => send([engine.getSamplePerpInstruction({ ...trader.core, book: trader.accounts.book })], 1_260_000, false);
 const markReady = async () => (await simulateView(rpc, owner.address, [trader.previewOrder(id, { isBuy: true, tick: 500, size: 2n, reduceOnly: false })],
   engine.getViewPreviewOrderReturnDecoder())).value.id.markAvailable;
+// The CP10 keeper's duties (packages/pricefeed/src/native/dex-keeper.ts): roll an ended funding epoch over
+// (begin, pages, finish) and activate pricing once the engine accepts it. Each is simulated first and sent only if
+// it would succeed, as the keeper does; they are permissionless keeper calls, not frontend transactions.
+const tryKeep = async (ix: Instruction) => {
+  const sim = await simulateInstructions(rpc, owner.address, [ix]);
+  if (sim.err) return false;
+  await send([ix], computeUnitLimitFor(sim.unitsConsumed), false);
+  return true;
+};
+let rollovers = 0, activated = false;
+const keep = async () => {
+  if (await tryKeep(engine.getBeginRolloverInstruction(trader.core))) {
+    rollovers++;
+    for (let page = 0; !(await tryKeep(engine.getFinishRolloverInstruction(trader.core))); page++) {
+      if (page > 64 || !(await tryKeep(engine.getRollPageInstruction({ ...trader.core, maximum: 32 })))) throw new Error('rollover did not complete');
+    }
+  }
+  if (!activated) activated = await tryKeep(engine.getActivatePricingInstruction(trader.core));
+};
 let rounds = 0;
+await keep();
 await sample();
-while (!(await markReady()) && rounds < 24) {
+while (!(await markReady()) && rounds < 30) {
   rounds++;
   await new Promise((ok) => setTimeout(ok, 10_000));
   await observe(await chainNow());
+  await keep();
   await sample();
 }
 
@@ -100,6 +121,12 @@ const after = simulated.value;
 // Then the real transaction, sized from simulation, and the real account afterwards.
 const place = await sendSized([placeIx]);
 const real = (await simulateView(rpc, owner.address, [trader.accountRisk(id)], riskDecoder)).value;
+// The margin boundary: a 1,600-lot bid at 0.500 would need more than the account's cash. Preview it, then simulate
+// the built instruction with the account view after it.
+const big = { ...order, size: 1600n };
+const bigPreview = (await simulateView(rpc, owner.address, [trader.previewOrder(id, big)], engine.getViewPreviewOrderReturnDecoder())).value;
+const bigSim = await simulateInstructions(rpc, owner.address, [trader.placeOrder(big), trader.accountRisk(id)]);
+const bigAfter = !bigSim.err && bigSim.returnData ? riskDecoder.decode(bigSim.returnData.data) : undefined;
 
 const sums = (v: typeof before) => ({ bidLots: v.orders.bidLots, bidValueQ: u256(v.orders.bidValueQ), feeCapQ: u256(v.orders.feeCapQ),
   askLots: v.orders.askLots, maxBidTick: v.orders.maxBidTick });
@@ -108,10 +135,13 @@ const trade = {
     fullBackingRequired: p.fullBackingRequired, markAvailable: before.markAvailable,
     id: { asOfTime: p.id.asOfTime, stage: p.id.stage, pricingMode: p.id.pricingMode, accountingState: p.id.accountingState,
       indexAvailable: p.id.indexAvailable, indexWad: u256(p.id.indexWad), markAvailable: p.id.markAvailable, markWad: u256(p.id.markWad) },
-    observedAt: obs.observedAt, handoffClock: f.clock.unixTimestamp, warmupRounds: rounds },
+    observedAt: obs.observedAt, handoffClock: f.clock.unixTimestamp, warmupRounds: rounds, rollovers, activated },
   before: { ...sums(before), imQ: u256(before.imQ), cashQ: u256(before.cashQ) },
   simulated: { ...sums(after), imQ: u256(after.imQ), cashQ: u256(after.cashQ) },
   real: { ...sums(real), imQ: u256(real.imQ), cashQ: u256(real.cashQ) },
+  boundary: { rejection: bigPreview.rejection, acceptedCapLots: bigPreview.acceptedCapLots, requiredImQ: u256(bigPreview.requiredImQ),
+    simulatedErr: bigSim.err === null ? null : JSON.stringify(bigSim.err, (_, v) => (typeof v === 'bigint' ? v.toString() : v)),
+    bidLotsAfter: bigAfter?.orders.bidLots ?? null, logs: bigSim.logs.filter((l) => /Rejected|Error|failed/i.test(l)).slice(0, 4) },
   computeUnits: { deposit, allocate, place },
   Q,
 };

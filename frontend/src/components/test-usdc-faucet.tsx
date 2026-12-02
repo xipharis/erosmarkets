@@ -5,7 +5,7 @@ import { deployment } from "@/config/deployment";
 import { client } from "@/lib/public-client";
 import { useTx } from "@/lib/tx";
 import { atomsToUsdc } from "@/lib/units";
-import { useOwner } from "./wallet";
+import { useOwner } from "@/components/wallet";
 import { TxFeedback } from "./tx-feedback";
 import { Button } from "./ui";
 

@@ -2,6 +2,7 @@
 import {
   createDecoder,
   getAddressDecoder,
+  getI128Decoder,
   getU16Decoder,
   getU32Decoder,
   getU64Decoder,
@@ -101,6 +102,19 @@ export type EngineServiceState = {
   sourceLastSequence: bigint;
   sourceLastObservedAt: bigint;
   sourceConfigured: number;
+  active: number;
+  claimsEnabled: number;
+  fundingFeatureEnabled: number;
+  oiAllLots: bigint;
+  reserveCapBaseQ: bigint;
+  reserveLots: bigint;
+  reserveCashQ: bigint;
+  epochStart: bigint;
+  epochRate: bigint;
+  epochStopped: number;
+  tariffHazard0WadPerDay: bigint;
+  tariffHazard1WadPerDay: bigint;
+  tariffLoadWad: bigint;
 };
 /** Service cursors share the compiler-checked bridge used by the immutable listing. */
 export function decodeEngineServiceState(
@@ -120,6 +134,19 @@ export function decodeEngineServiceState(
     sourceLastSequence: getU64Decoder().decode(bytes, 1560),
     sourceLastObservedAt: getU64Decoder().decode(bytes, 1568),
     sourceConfigured: bytes[1592],
+    active: bytes[793],
+    claimsEnabled: bytes[796],
+    fundingFeatureEnabled: bytes[798],
+    oiAllLots: getU256Decoder().decode(bytes, 296),
+    reserveCapBaseQ: getU256Decoder().decode(bytes, 264),
+    reserveLots: getI128Decoder().decode(bytes, 120),
+    reserveCashQ: BigInt.asIntN(256, getU256Decoder().decode(bytes, 136)),
+    epochStart: getU64Decoder().decode(bytes, 624),
+    epochRate: BigInt.asIntN(256, getU256Decoder().decode(bytes, 656)),
+    epochStopped: bytes[688],
+    tariffHazard0WadPerDay: getU256Decoder().decode(bytes, 696),
+    tariffHazard1WadPerDay: getU256Decoder().decode(bytes, 728),
+    tariffLoadWad: getU256Decoder().decode(bytes, 760),
   };
 }
 /** Read the configured fill limit, rather than assuming a deployment default. */

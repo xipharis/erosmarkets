@@ -6,7 +6,7 @@ import { client, type MarketSnapshot } from "@/lib/reads";
 import { readPinned, pinnedReadCurrent } from "@/lib/pinned-read";
 import { useTx } from "@/lib/tx";
 import { lotsToClaims, qToMoney } from "@/lib/units";
-import { useOwner } from "./wallet";
+import { useOwner } from "@/components/wallet";
 import { Button, Row } from "./ui";
 import { TxFeedback } from "./tx-feedback";
 import { isContractRevert } from "@/lib/read-errors";

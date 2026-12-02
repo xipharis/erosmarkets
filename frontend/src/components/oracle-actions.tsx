@@ -9,7 +9,7 @@ import { canDispute, ORACLE_ACTIONS, validEvidence } from "@/lib/oracle-actions"
 import { fmtDuration } from "@/lib/units";
 import { readPinned, pinnedReadCurrent } from "@/lib/pinned-read";
 import { useTx } from "@/lib/tx";
-import { useOwner } from "./wallet";
+import { useOwner } from "@/components/wallet";
 import { Button, Row } from "./ui";
 import { FieldError, useFieldErrors, PendingState } from "./feedback";
 import { TxFeedback } from "./tx-feedback";

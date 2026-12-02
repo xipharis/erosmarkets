@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useHead } from "@/lib/reads";
-import { WalletButton } from "./wallet";
+import { WalletButton } from "@/components/wallet";
 import { cx } from "./ui";
 import { BrandImage } from "./brand-image";
 

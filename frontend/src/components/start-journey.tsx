@@ -13,7 +13,7 @@ import { useMarketList } from "@/lib/market-list";
 import { useTx } from "@/lib/tx";
 import { atomsToUsdc, shortAddr } from "@/lib/units";
 import { chipFor } from "./market-parts";
-import { useLoginAction, useOwner } from "./wallet";
+import { useLoginAction, useOwner } from "@/components/wallet";
 import { Button, cx } from "./ui";
 import { TxFeedback } from "./tx-feedback";
 

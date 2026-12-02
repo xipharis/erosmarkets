@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react";
 import type { Address } from "viem";
 import { chain } from "@/config/chain";
-import type { TraderSnapshot } from "./reads";
+import type { TraderSnapshot } from "@/lib/reads";
 import { useHistory } from "./history-reads";
 import { historyTotals } from "./history";
 import { usePositionBasis } from "./use-position-basis";

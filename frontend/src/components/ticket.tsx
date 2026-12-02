@@ -29,7 +29,7 @@ import { lotsToClaims, parseClaimsToLots, parsePriceToTick } from "@/lib/units";
 import { FieldError, useFieldErrors } from "./feedback";
 import { TxFeedback } from "./tx-feedback";
 import { Check, ChevronDown } from "lucide-react";
-import { useLoginAction, useOwner } from "./wallet";
+import { useLoginAction, useOwner } from "@/components/wallet";
 import { useSwitchChain } from "wagmi";
 import { chain } from "@/config/chain";
 import { marketByEngine } from "@/config/deployment";

@@ -5,7 +5,7 @@ import { useOrders } from "@/lib/order-reads";
 import { useTx } from "@/lib/tx";
 import { lotsToClaims, tickToPrice } from "@/lib/units";
 import { orderSideLabel } from "@/lib/position-label";
-import { useOwner } from "./wallet";
+import { useOwner } from "@/components/wallet";
 import { LoadingPanel } from "./feedback";
 import { Button } from "./ui";
 import { TxFeedback } from "./tx-feedback";

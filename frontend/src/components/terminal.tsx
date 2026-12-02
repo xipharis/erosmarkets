@@ -15,7 +15,7 @@ import { MarketTrades } from "./market-trades";
 import { closeIntent, type CloseIntent } from "@/lib/trade-intent";
 import { Ticket } from "./ticket";
 import { AccountPanel, DeadlineStrip, MarketHeader, MarketInfo, PositionPanel } from "./market-parts";
-import { useOwner } from "./wallet";
+import { useOwner } from "@/components/wallet";
 import { cx, selectionKeys } from "./ui";
 import styles from "./terminal.module.css";
 import { OpenOrders } from "./open-orders";

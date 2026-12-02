@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import type { Address } from "viem";
 import { engineAbi } from "@/abi/engine";
-import { client, type MarketSnapshot, type TraderSnapshot } from "./reads";
+import { client, type MarketSnapshot, type TraderSnapshot } from "@/lib/reads";
 import { readPinned } from "./pinned-read";
 import { findMaxOrder } from "./max-order";
 import { orderSizeBounds } from "./trade-view";

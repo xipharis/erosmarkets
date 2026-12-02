@@ -1,7 +1,8 @@
 //! The Anchor IDL exposes the engine state as bytes. This is the single bridge
 //! for its immutable listing: every offset is computed by the Rust compiler.
+use eros_risk::pod::ValueS;
 use eros_risk::state::{
-    AccountS, AcctState, ConfigState, EpochS, ListingS, Market, PriceState, TraderRow,
+    AccountS, AcctState, ConfigState, EpochS, ListingS, Market, PriceState, TariffS, TraderRow,
 };
 use serde_json::json;
 use std::mem::{offset_of, size_of};
@@ -54,7 +55,21 @@ fn generated_client_listing_layout_matches_canonical_rust() {
             {"name":"halted", "kind":"u8", "offset":offset_of!(Market, acct) + offset_of!(AcctState, halted)},
             {"name":"sourceLastSequence", "kind":"u64", "offset":offset_of!(Market, price) + offset_of!(PriceState, source_last_sequence)},
             {"name":"sourceLastObservedAt", "kind":"u64", "offset":offset_of!(Market, price) + offset_of!(PriceState, source_last_observed_at)},
-            {"name":"sourceConfigured", "kind":"u8", "offset":offset_of!(Market, price) + offset_of!(PriceState, source_configured)}
+            {"name":"sourceConfigured", "kind":"u8", "offset":offset_of!(Market, price) + offset_of!(PriceState, source_configured)},
+            // CP12 frontend market snapshot (the EVM `listing`/`epoch`/`tariff`/`reserve`/... reads).
+            {"name":"active", "kind":"u8", "offset":offset_of!(Market, acct) + offset_of!(AcctState, active)},
+            {"name":"claimsEnabled", "kind":"u8", "offset":offset_of!(Market, acct) + offset_of!(AcctState, claims_enabled)},
+            {"name":"fundingFeatureEnabled", "kind":"u8", "offset":offset_of!(Market, acct) + offset_of!(AcctState, funding_feature_enabled)},
+            {"name":"oiAllLots", "kind":"u256", "offset":offset_of!(Market, acct) + offset_of!(AcctState, oi_all_lots)},
+            {"name":"reserveCapBaseQ", "kind":"u256", "offset":offset_of!(Market, acct) + offset_of!(AcctState, reserve_cap_base_q)},
+            {"name":"reserveLots", "kind":"i128", "offset":offset_of!(Market, acct) + offset_of!(AcctState, reserve) + offset_of!(ValueS, lots)},
+            {"name":"reserveCashQ", "kind":"i256", "offset":offset_of!(Market, acct) + offset_of!(AcctState, reserve) + offset_of!(ValueS, cash_q)},
+            {"name":"epochStart", "kind":"u64", "offset":offset_of!(Market, acct) + offset_of!(AcctState, epoch) + offset_of!(EpochS, start)},
+            {"name":"epochRate", "kind":"i256", "offset":offset_of!(Market, acct) + offset_of!(AcctState, epoch) + offset_of!(EpochS, rate)},
+            {"name":"epochStopped", "kind":"u8", "offset":offset_of!(Market, acct) + offset_of!(AcctState, epoch) + offset_of!(EpochS, stopped)},
+            {"name":"tariffHazard0WadPerDay", "kind":"u256", "offset":offset_of!(Market, acct) + offset_of!(AcctState, tariff) + offset_of!(TariffS, hazard0_wad_per_day)},
+            {"name":"tariffHazard1WadPerDay", "kind":"u256", "offset":offset_of!(Market, acct) + offset_of!(AcctState, tariff) + offset_of!(TariffS, hazard1_wad_per_day)},
+            {"name":"tariffLoadWad", "kind":"u256", "offset":offset_of!(Market, acct) + offset_of!(AcctState, tariff) + offset_of!(TariffS, load_wad)}
         ],
         "fields": [
             field!(market_id, "marketId", "bytes32"),

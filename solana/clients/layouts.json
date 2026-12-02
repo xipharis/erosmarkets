@@ -232,6 +232,71 @@
       "kind": "u8",
       "name": "sourceConfigured",
       "offset": 1592
+    },
+    {
+      "kind": "u8",
+      "name": "active",
+      "offset": 793
+    },
+    {
+      "kind": "u8",
+      "name": "claimsEnabled",
+      "offset": 796
+    },
+    {
+      "kind": "u8",
+      "name": "fundingFeatureEnabled",
+      "offset": 798
+    },
+    {
+      "kind": "u256",
+      "name": "oiAllLots",
+      "offset": 296
+    },
+    {
+      "kind": "u256",
+      "name": "reserveCapBaseQ",
+      "offset": 264
+    },
+    {
+      "kind": "i128",
+      "name": "reserveLots",
+      "offset": 120
+    },
+    {
+      "kind": "i256",
+      "name": "reserveCashQ",
+      "offset": 136
+    },
+    {
+      "kind": "u64",
+      "name": "epochStart",
+      "offset": 624
+    },
+    {
+      "kind": "i256",
+      "name": "epochRate",
+      "offset": 656
+    },
+    {
+      "kind": "u8",
+      "name": "epochStopped",
+      "offset": 688
+    },
+    {
+      "kind": "u256",
+      "name": "tariffHazard0WadPerDay",
+      "offset": 696
+    },
+    {
+      "kind": "u256",
+      "name": "tariffHazard1WadPerDay",
+      "offset": 728
+    },
+    {
+      "kind": "u256",
+      "name": "tariffLoadWad",
+      "offset": 760
     }
   ],
   "traderAccountEpochOffset": 416

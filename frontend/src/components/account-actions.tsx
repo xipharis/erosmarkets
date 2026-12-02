@@ -12,7 +12,7 @@ import { releaseRejection } from "@/lib/enums";
 import { releasePreviewOptions } from "@/lib/collateral-queries";
 import { pinnedReadCurrent } from "@/lib/pinned-read";
 import { useTx } from "@/lib/tx";
-import { useOwner } from "./wallet";
+import { useOwner } from "@/components/wallet";
 import { Button, cx } from "./ui";
 import { FieldError, useFieldErrors, ReadError } from "./feedback";
 import { TxFeedback } from "./tx-feedback";

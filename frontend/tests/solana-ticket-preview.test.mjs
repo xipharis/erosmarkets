@@ -8,8 +8,9 @@
 //   cash unchanged (nothing fills; a resting order only reserves);
 //   reserved fee cap += the preview's fee cap, which is 0: the initial profile has zero trading fee
 //   (risk_spec DEC-11; `taker_fee_wad` is zero outside the EVM fee harnesses);
-//   the account's IM equals the preview's required IM envelope (both count the open order), and is non-zero:
-//   the runner first warms the market past exactly-backed bootstrap (DEC-14) until the engine reports a mark;
+//   margin = the spec envelope by hand, and preview and simulation agree at the margin boundary (see below);
+//   the runner first warms the market past exactly-backed bootstrap (DEC-14) until the engine reports a mark,
+//   doing the CP10 keeper's duties (epoch rollover, activate_pricing) as they fall due;
 //   the real transaction leaves exactly the simulated order sums.
 import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
@@ -45,10 +46,28 @@ test('ticket preview → built place_order → simulated and real account match 
   assert.equal(Number(s.maxBidTick), 500);
   assert.equal(s.cashQ, b.cashQ, 'nothing filled, so cash is unchanged');
   assert.equal(s.feeCapQ - b.feeCapQ, p.feeCapQ, 'reserved fees = preview fee cap');
-  assert.equal(s.imQ, p.requiredImQ, 'account IM after = preview required IM');
   assert.equal(p.feeCapQ, 0n, 'DEC-11: zero trading fee in the initial profile');
-  assert.equal(p.fullBackingRequired, false, 'past bootstrap: leveraged admission, so the IM is a real margin');
-  assert.ok(p.requiredImQ > 0n, 'non-trivial margin');
+  // Margin, by hand from the spec envelope (eros-math `im_upper_q`): the larger of the long and short reach, each
+  // fully backed at its worst-case loss at mark q (long n·q·1000 Q, short n·(1 − q)·1000 Q). The account view's IM
+  // counts positions only, so it is not this comparison.
+  assert.equal(p.id.pricingMode, 1, 'past bootstrap (DEC-14): normal pricing with a mark');
+  assert.equal(p.fullBackingRequired, true);
+  const q = p.id.markWad, WAD = 10n ** 18n;
+  const envelope = (long, short) => [long * q * 1000n * Q / WAD, short * (WAD - q) * 1000n * Q / WAD].reduce((a, c) => (a > c ? a : c));
+  assert.equal(q, 5n * 10n ** 17n);
+  assert.equal(envelope(s.bidLots, s.askLots), 251_000n * Q, 'bids 502, asks 500 at q = 0.5');
+  assert.equal(p.requiredImQ, envelope(s.bidLots, s.askLots), 'preview margin = hand arithmetic');
+  // At the margin boundary preview and simulation agree. A 1,600-lot bid needs envelope(502 + 1,600) = 1,051,000 Q
+  // > the 1,000,000 Q of cash; the preview halves it to what fits (800 lots: 651,000 Q), and the simulated place
+  // rests exactly the preview's accepted lots.
+  const bnd = r.boundary;
+  assert.ok(envelope(real.bidLots + 1600n, real.askLots) > b.cashQ);
+  assert.equal(Number(bnd.rejection), 0);
+  assert.ok(bnd.acceptedCapLots < 1600n && envelope(real.bidLots + bnd.acceptedCapLots, real.askLots) <= b.cashQ,
+    'the preview admits only what the cash backs');
+  assert.equal(bnd.requiredImQ, envelope(real.bidLots + bnd.acceptedCapLots, real.askLots), 'boundary preview margin = hand arithmetic');
+  assert.equal(bnd.simulatedErr, null);
+  assert.equal(bnd.bidLotsAfter - real.bidLots, bnd.acceptedCapLots, 'the simulated place rests exactly what the preview admits');
   // The real transaction leaves the same order sums and margin.
   for (const k of ['bidLots', 'bidValueQ', 'feeCapQ', 'askLots', 'maxBidTick', 'imQ', 'cashQ']) assert.equal(real[k], s[k], k);
   // CU limit from simulation covered the real use (checked in the runner); record the numbers.

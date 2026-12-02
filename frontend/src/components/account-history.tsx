@@ -5,7 +5,7 @@ import { historyTotals, INDEXER_URL, type HistoryEvent } from "@/lib/history";
 import { useTrader } from "@/lib/reads";
 import { atomsToUsdc, qToMoney, lotsToClaims, tickToPrice } from "@/lib/units";
 import { explorerTx } from "@/config/chain";
-import { useOwner } from "./wallet";
+import { useOwner } from "@/components/wallet";
 import { LoadingPanel } from "./feedback";
 import { Row } from "./ui";
 import { marketByEngine } from "@/config/deployment";

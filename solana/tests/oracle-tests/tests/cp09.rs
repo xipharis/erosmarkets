@@ -36,6 +36,8 @@ fn cp09_real_validator_workflows() {
         "governance": w.env.governance.to_bytes().to_vec(),
         "upgrade": w.env.upgrade.to_bytes().to_vec(),
         "indexSigner": index.to_bytes().to_vec(),
+        // Test USDC mint authority: used only by the CP12 local dev stack to fund a browser test wallet.
+        "mintAuthority": w.env.mint_auth.to_bytes().to_vec(),
         "attestor": w.attestor.to_bytes().to_vec(),
         "monitor": w.monitor.to_bytes().to_vec(),
         "committee": w.committee.iter().map(|k| k.to_bytes().to_vec()).collect::<Vec<_>>(),

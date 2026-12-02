@@ -1,6 +1,6 @@
 "use client";
 
-import { WalletTools } from "./wallet-tools";
+import { WalletTools } from "@/components/wallet-tools";
 import type { Address } from "viem";
 import { useEffect, useRef, useState, type RefObject } from "react";
 import type { ConnectedWallet } from "@privy-io/react-auth";

@@ -15,7 +15,7 @@ import { atomsToUsdc, fmtDuration, fmtUtc } from "@/lib/units";
 import type { ResolutionEvent } from "@/server/resolution-events";
 import { TxFeedback } from "./tx-feedback";
 import { Button, Chip, cx } from "./ui";
-import { useOwner } from "./wallet";
+import { useOwner } from "@/components/wallet";
 
 /** Engine FinalOutcome: UNSET, NO, YES, INVALID (differs from the oracle's NONE, YES, NO, INVALID). */
 const ENGINE_OUTCOME = ["—", "NO", "YES", "INVALID"] as const;

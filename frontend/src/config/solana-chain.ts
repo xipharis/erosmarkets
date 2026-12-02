@@ -1,0 +1,17 @@
+// CP12: the Solana build's `@/config/chain` (selected by next.config when NEXT_PUBLIC_CHAIN=solana). Same exports
+// as `config/chain.ts`. `chain.id` is the CAIP-2 style cluster name, used where the EVM app keys storage by chain.
+import { SOLANA_READ_RPC, solanaLinks, solanaManifest } from "./solana";
+
+const manifest = solanaManifest();
+export const RPC_URL = SOLANA_READ_RPC;
+export const EXPLORER_URL = "https://explorer.solana.com";
+export const PRIVY_APP_ID = process.env.NEXT_PUBLIC_PRIVY_APP_ID || "";
+/** The indexer's numeric chain label (`--chain-id` of solana/indexer; its schema keys rows by an Int). The EVM app
+ * keys storage and history queries by `chain.id`; on Solana it is this configured label (0 = no indexer). */
+export const SOLANA_CHAIN_LABEL = Number(process.env.NEXT_PUBLIC_SOLANA_CHAIN_ID || 0);
+if (!Number.isSafeInteger(SOLANA_CHAIN_LABEL) || SOLANA_CHAIN_LABEL < 0 || SOLANA_CHAIN_LABEL > 2 ** 31 - 1) throw new Error("NEXT_PUBLIC_SOLANA_CHAIN_ID must be a 32-bit label.");
+export const chain = { id: SOLANA_CHAIN_LABEL, name: manifest.cluster === "devnet" ? "Solana devnet" : "Solana localnet", cluster: `solana:${manifest.cluster}` } as const;
+/** No log-range cap applies: Solana history comes from the indexer. Kept for the shared import. */
+export const LOG_BLOCK_CAP = 100n;
+export const explorerAddress = (a: string) => solanaLinks().address(a);
+export const explorerTx = (h: string) => solanaLinks().tx(h);
