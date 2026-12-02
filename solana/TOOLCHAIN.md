@@ -29,6 +29,7 @@ Exact versions only. Each was checked on 2026-11-29 against the source listed. C
 | Codama | `codama` 1.11.0, `@codama/renderers-js` 2.9.1 *(added in CP09)* | npm `latest` dist-tags | 2.0 is a release candidate and is not used. |
 | Node | unchanged: frontend `engines >=22`, Docker `node:24.21.0` | existing repo pins | Local machine: v25.9.0. |
 | Bun | 1.3.13 | existing Dockerfile pin; matches local | |
+| CP11 indexer (`solana/indexer`) | Node 24.21.0 (`node:sqlite`, as `packages/solana-tx`), `graphql` 16.11.0 (the `oracle/indexer` pin), `pg` 8.23.1 and `@types/pg` 8.23.1 *(added in CP11)*, `tsx` 4.23.15 / `typescript` 5.9.3 / `@types/node` 24.19.1 (existing pins) | npm `latest` for `pg` (published 2026-09-30) | SQLite locally, Postgres when hosted; serves the unchanged schema's Hasura query surface. |
 
 ## Existing EVM tools (unchanged; needed for R1, R2 and the CP06 parity harness)
 

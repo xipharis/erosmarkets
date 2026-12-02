@@ -1,0 +1,97 @@
+# CP11 additions to oracle/indexer/schema.graphql (read unchanged). Only `extend type` blocks with new, nullable
+# fields are allowed; src/schema.ts refuses anything else, so every existing query and response field is unchanged.
+#
+# finalized: CP11 indexes at `confirmed` for UI freshness and sets this once every write to the row is in a finalized
+#   slot. Rows from a dropped fork are removed, never left behind.
+# *Base58: the exact Solana address. The schema's existing address fields hold it lowercased, as Envio delivers EVM
+#   addresses and as the frontend's unchanged queries compare them; base58 is case-sensitive, so explorer links and
+#   key comparisons use these.
+# Solana values in existing fields: `block` is the slot; `logIndex` orders events within the slot; `timestamp` is the
+#   block time; `txHash` is the transaction signature (base58, exact).
+
+extend type TradingEvent {
+  finalized: Boolean
+  engineBase58: String
+  sourceBase58: String
+  ownerBase58: String
+}
+
+extend type TradingRegistration {
+  finalized: Boolean
+  engineBase58: String
+  ownerBase58: String
+}
+
+extend type TradingOrderIdentity {
+  finalized: Boolean
+  engineBase58: String
+}
+
+extend type Market {
+  finalized: Boolean
+  engineBase58: String
+}
+
+extend type Resolution {
+  finalized: Boolean
+}
+
+extend type Assertion {
+  finalized: Boolean
+  venueBase58: String
+  asserterBase58: String
+  disputerBase58: String
+  bondRecipientBase58: String
+  currencyBase58: String
+}
+
+extend type Proposal {
+  finalized: Boolean
+  proposerBase58: String
+}
+
+extend type PanelResult {
+  finalized: Boolean
+}
+
+extend type Dispute {
+  finalized: Boolean
+  disputerBase58: String
+  callerBase58: String
+}
+
+extend type TreasuryLedger {
+  finalized: Boolean
+  accountBase58: String
+}
+
+extend type TrustSet {
+  finalized: Boolean
+}
+
+extend type ReportAttempt {
+  finalized: Boolean
+  forwarderBase58: String
+  receiverBase58: String
+  relayerBase58: String
+}
+
+extend type Category {
+  finalized: Boolean
+}
+
+extend type SandboxRequest {
+  finalized: Boolean
+}
+
+extend type Watchdog {
+  finalized: Boolean
+  watchdogBase58: String
+}
+
+extend type CollateralTransfer {
+  finalized: Boolean
+  tokenBase58: String
+  fromBase58: String
+  toBase58: String
+}
