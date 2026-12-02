@@ -12,6 +12,7 @@ pub mod instructions;
 pub mod state;
 pub mod views;
 
+use generated as g;
 pub use instructions::*;
 
 declare_id!("H2GrtAMYgZvZGFdK6N5j12f4eAGGegmzb6Z3cxF5fofZ");
@@ -287,6 +288,162 @@ pub mod eros_engine {
     pub fn view_status(ctx: Context<Keep>) -> Result<()> {
         views::check_program(&ctx.accounts.program.to_account_info())?;
         instructions::keeper::run_view_status(ctx)
+    }
+    /// `accountRiskView(trader)`.
+    pub fn view_account_risk(ctx: Context<Keep>, trader: u32) -> Result<g::AccountRiskView> {
+        views::check_program(&ctx.accounts.program.to_account_info())?;
+        instructions::view::account_risk(ctx, trader)
+    }
+    /// `accountingReady()`.
+    pub fn view_accounting_ready(ctx: Context<Keep>) -> Result<bool> {
+        views::check_program(&ctx.accounts.program.to_account_info())?;
+        instructions::view::accounting_ready(ctx)
+    }
+    /// `activeProfile() (time-derived)`.
+    pub fn view_active_profile(ctx: Context<Keep>) -> Result<view::ProfileVersion> {
+        views::check_program(&ctx.accounts.program.to_account_info())?;
+        instructions::view::active_profile(ctx)
+    }
+    /// `allTraderClaimsPaid()`.
+    pub fn view_all_trader_claims_paid(ctx: Context<Keep>) -> Result<bool> {
+        views::check_program(&ctx.accounts.program.to_account_info())?;
+        instructions::view::all_trader_claims_paid(ctx)
+    }
+    /// `basisTwap900(end): the configured BASIS window`.
+    pub fn view_basis_twap(ctx: Context<Keep>, end: u64) -> Result<g::Twap> {
+        views::check_program(&ctx.accounts.program.to_account_info())?;
+        instructions::view::basis_twap(ctx, end)
+    }
+    /// `claimableAtoms(owner)`.
+    pub fn view_claimable_atoms(ctx: Context<Keep>, owner: Pubkey) -> Result<[u8; 32]> {
+        views::check_program(&ctx.accounts.program.to_account_info())?;
+        instructions::view::claimable_atoms(ctx, owner)
+    }
+    /// `claimsStatus()`.
+    pub fn view_claims_status(ctx: Context<Keep>) -> Result<u8> {
+        views::check_program(&ctx.accounts.program.to_account_info())?;
+        instructions::view::claims_status(ctx)
+    }
+    /// `conversionEligibility()`.
+    pub fn view_conversion_eligibility(ctx: Context<Keep>) -> Result<u8> {
+        views::check_program(&ctx.accounts.program.to_account_info())?;
+        instructions::view::conversion_eligibility(ctx)
+    }
+    /// `coverageSlacks(): (s0, s1)`.
+    pub fn view_coverage_slacks(ctx: Context<Keep>) -> Result<view::Pair> {
+        views::check_program(&ctx.accounts.program.to_account_info())?;
+        instructions::view::coverage_slacks(ctx)
+    }
+    /// `currentStage() (time-derived)`.
+    pub fn view_current_stage(ctx: Context<Keep>) -> Result<u8> {
+        views::check_program(&ctx.accounts.program.to_account_info())?;
+        instructions::view::current_stage(ctx)
+    }
+    /// `floorProgress()`.
+    pub fn view_floor_progress(ctx: Context<Keep>) -> Result<view::FloorProgress> {
+        views::check_program(&ctx.accounts.program.to_account_info())?;
+        instructions::view::floor_progress(ctx)
+    }
+    /// `freshness() (time-derived)`.
+    pub fn view_freshness(ctx: Context<Keep>) -> Result<view::Freshness> {
+        views::check_program(&ctx.accounts.program.to_account_info())?;
+        instructions::view::freshness(ctx)
+    }
+    /// `getHaltSnapshot()`.
+    pub fn view_halt_snapshot(ctx: Context<Keep>) -> Result<view::HaltView> {
+        views::check_program(&ctx.accounts.program.to_account_info())?;
+        instructions::view::halt_snapshot(ctx)
+    }
+    /// `getSettlementStatus()`.
+    pub fn view_settlement_status(ctx: Context<Keep>) -> Result<g::SettlementView> {
+        views::check_program(&ctx.accounts.program.to_account_info())?;
+        instructions::view::settlement_status(ctx)
+    }
+    /// `graceState(trader)`.
+    pub fn view_grace_state(ctx: Context<Keep>, trader: u32) -> Result<g::GraceState> {
+        views::check_program(&ctx.accounts.program.to_account_info())?;
+        instructions::view::grace_state(ctx, trader)
+    }
+    /// `indexTwap300(end): the configured INDEX window`.
+    pub fn view_index_twap(ctx: Context<Keep>, end: u64) -> Result<g::Twap> {
+        views::check_program(&ctx.accounts.program.to_account_info())?;
+        instructions::view::index_twap(ctx, end)
+    }
+    /// `invalidWindow() (time-derived)`.
+    pub fn view_invalid_window(ctx: Context<Keep>) -> Result<view::InvalidWindow> {
+        views::check_program(&ctx.accounts.program.to_account_info())?;
+        instructions::view::invalid_window(ctx)
+    }
+    /// `leverageCaps(): (long, short)`.
+    pub fn view_leverage_caps(ctx: Context<Keep>) -> Result<view::Pair> {
+        views::check_program(&ctx.accounts.program.to_account_info())?;
+        instructions::view::leverage_caps(ctx)
+    }
+    /// `liquidationBlockBudget() (SD-01: per slot)`.
+    pub fn view_liquidation_slot_budget(ctx: Context<Keep>) -> Result<view::SlotBudget> {
+        views::check_program(&ctx.accounts.program.to_account_info())?;
+        instructions::view::liquidation_slot_budget(ctx)
+    }
+    /// `marketRiskView()`.
+    pub fn view_market_risk(ctx: Context<Keep>) -> Result<g::MarketRiskView> {
+        views::check_program(&ctx.accounts.program.to_account_info())?;
+        instructions::view::market_risk(ctx)
+    }
+    /// `perpTwap60(end)`.
+    pub fn view_perp_twap(ctx: Context<Keep>, end: u64) -> Result<g::Twap> {
+        views::check_program(&ctx.accounts.program.to_account_info())?;
+        instructions::view::perp_twap(ctx, end)
+    }
+    /// `previewAccount(trader)`.
+    pub fn view_preview_account(ctx: Context<Keep>, trader: u32) -> Result<g::AccountPreview> {
+        views::check_program(&ctx.accounts.program.to_account_info())?;
+        instructions::view::preview_account(ctx, trader)
+    }
+    /// `previewOrder(trader, side, limitTick, lots, reduceOnly)`.
+    pub fn view_preview_order(
+        ctx: Context<Keep>,
+        trader: u32,
+        side: u8,
+        limit_tick: u16,
+        lots: u64,
+        reduce_only: bool,
+    ) -> Result<g::OrderPreview> {
+        views::check_program(&ctx.accounts.program.to_account_info())?;
+        instructions::view::preview_order(ctx, trader, side, limit_tick, lots, reduce_only)
+    }
+    /// `previewRelease(trader, atoms)`.
+    pub fn view_preview_release(
+        ctx: Context<Keep>,
+        trader: u32,
+        atoms: u64,
+    ) -> Result<view::ReleasePreview> {
+        views::check_program(&ctx.accounts.program.to_account_info())?;
+        instructions::view::preview_release(ctx, trader, atoms)
+    }
+    /// `priceReady()`.
+    pub fn view_price_ready(ctx: Context<Keep>) -> Result<bool> {
+        views::check_program(&ctx.accounts.program.to_account_info())?;
+        instructions::view::price_ready(ctx)
+    }
+    /// `riskContext()`.
+    pub fn view_risk_context(ctx: Context<Keep>) -> Result<g::RiskContext> {
+        views::check_program(&ctx.accounts.program.to_account_info())?;
+        instructions::view::risk_context(ctx)
+    }
+    /// `warmupIndex()`.
+    pub fn view_warmup_index(ctx: Context<Keep>) -> Result<view::WarmupIndex> {
+        views::check_program(&ctx.accounts.program.to_account_info())?;
+        instructions::view::warmup_index(ctx)
+    }
+    /// `ReserveVault.maxRedeem(owner)`.
+    pub fn view_max_redeem(ctx: Context<Keep>, owner: Pubkey) -> Result<[u8; 32]> {
+        views::check_program(&ctx.accounts.program.to_account_info())?;
+        instructions::view::max_redeem(ctx, owner)
+    }
+    /// `bookDepth()`.
+    pub fn view_book_depth(ctx: Context<KeepBook>) -> Result<g::DepthQuote> {
+        views::check_program(&ctx.accounts.program.to_account_info())?;
+        instructions::view::book_depth(ctx)
     }
     /// `claimAtoms(engine, owner)`.
     pub fn view_claim_atoms(ctx: Context<Keep>, owner: Pubkey) -> Result<()> {

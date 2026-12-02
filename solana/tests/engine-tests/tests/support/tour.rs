@@ -152,6 +152,114 @@ pub fn tour(env: &mut Env) {
     let base = env.probe_or_ok("liquidate", &[i], &[&lp]);
     println!("liquidate base: {base}");
 
+    // Computed views, read by simulation (attacked first, like every instruction).
+    let views: Vec<(&str, Vec<u8>)> = vec![
+        (
+            "view_account_risk",
+            ixn::ViewAccountRisk { trader: 1 }.data(),
+        ),
+        ("view_accounting_ready", ixn::ViewAccountingReady {}.data()),
+        ("view_active_profile", ixn::ViewActiveProfile {}.data()),
+        (
+            "view_all_trader_claims_paid",
+            ixn::ViewAllTraderClaimsPaid {}.data(),
+        ),
+        (
+            "view_basis_twap",
+            ixn::ViewBasisTwap {
+                end: env.now() as u64,
+            }
+            .data(),
+        ),
+        (
+            "view_claimable_atoms",
+            ixn::ViewClaimableAtoms { owner: a.pubkey() }.data(),
+        ),
+        ("view_claims_status", ixn::ViewClaimsStatus {}.data()),
+        (
+            "view_conversion_eligibility",
+            ixn::ViewConversionEligibility {}.data(),
+        ),
+        ("view_coverage_slacks", ixn::ViewCoverageSlacks {}.data()),
+        ("view_current_stage", ixn::ViewCurrentStage {}.data()),
+        ("view_floor_progress", ixn::ViewFloorProgress {}.data()),
+        ("view_freshness", ixn::ViewFreshness {}.data()),
+        ("view_halt_snapshot", ixn::ViewHaltSnapshot {}.data()),
+        (
+            "view_settlement_status",
+            ixn::ViewSettlementStatus {}.data(),
+        ),
+        ("view_grace_state", ixn::ViewGraceState { trader: 1 }.data()),
+        (
+            "view_index_twap",
+            ixn::ViewIndexTwap {
+                end: env.now() as u64,
+            }
+            .data(),
+        ),
+        ("view_invalid_window", ixn::ViewInvalidWindow {}.data()),
+        ("view_leverage_caps", ixn::ViewLeverageCaps {}.data()),
+        (
+            "view_liquidation_slot_budget",
+            ixn::ViewLiquidationSlotBudget {}.data(),
+        ),
+        ("view_market_risk", ixn::ViewMarketRisk {}.data()),
+        (
+            "view_perp_twap",
+            ixn::ViewPerpTwap {
+                end: env.now() as u64,
+            }
+            .data(),
+        ),
+        (
+            "view_preview_account",
+            ixn::ViewPreviewAccount { trader: 1 }.data(),
+        ),
+        (
+            "view_preview_order",
+            ixn::ViewPreviewOrder {
+                trader: 1,
+                side: 0,
+                limit_tick: 520,
+                lots: 10,
+                reduce_only: false,
+            }
+            .data(),
+        ),
+        (
+            "view_preview_release",
+            ixn::ViewPreviewRelease {
+                trader: 1,
+                atoms: 1,
+            }
+            .data(),
+        ),
+        ("view_price_ready", ixn::ViewPriceReady {}.data()),
+        ("view_risk_context", ixn::ViewRiskContext {}.data()),
+        ("view_warmup_index", ixn::ViewWarmupIndex {}.data()),
+        (
+            "view_max_redeem",
+            ixn::ViewMaxRedeem { owner: lp.pubkey() }.data(),
+        ),
+    ];
+    for (name, data) in views {
+        let mut i = env.ix_keep(&k, ixn::ViewStatus {});
+        i.data = data;
+        let base = env.probe_or_ok(name, &[i], &[]);
+        assert_eq!(base, "success", "{name}");
+    }
+    let i = ix(
+        eros_engine::accounts::KeepBook {
+            core: Env::core(&k),
+            book: k.book.pubkey(),
+            event_authority: event_authority(),
+            program: id(),
+        },
+        ixn::ViewBookDepth {},
+    );
+    let base = env.probe_or_ok("view_book_depth", &[i], &[]);
+    assert_eq!(base, "success", "view_book_depth");
+
     // Monitor and governance.
     let mon = env.monitor.insecure_clone();
     let monitor = |env: &Env, data: Vec<u8>| Instruction {

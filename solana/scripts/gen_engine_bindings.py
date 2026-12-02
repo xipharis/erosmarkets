@@ -258,6 +258,86 @@ def generate():
     w("        _ => EngineError::Unknown,")
     w("    }")
     w("}")
+    w("")
+    return "\n".join(o) + "\n" + generate_views()
+
+
+# View result types (CP05 `view_*` instructions): Borsh mirrors returned through Anchor's return
+# data, in dependency order (a nested type comes first). (source file, Rust path, name)
+VIEW_STRUCTS = [
+    ("crates/eros-math/src/admission.rs", "eros_math::admission::OrderSums", "OrderSums"),
+    ("crates/eros-math/src/lifecycle.rs", "eros_math::lifecycle::GraceState", "GraceState"),
+    ("crates/eros-math/src/pricing.rs", "eros_math::pricing::Twap", "Twap"),
+    ("crates/eros-risk/src/previews.rs", "eros_risk::previews::PreviewIdentity", "PreviewIdentity"),
+    ("crates/eros-risk/src/previews.rs", "eros_risk::previews::OrderPreview", "OrderPreview"),
+    ("crates/eros-risk/src/previews.rs", "eros_risk::previews::AccountPreview", "AccountPreview"),
+    ("crates/eros-risk/src/views.rs", "eros_risk::views::AccountRiskView", "AccountRiskView"),
+    ("crates/eros-risk/src/views.rs", "eros_risk::views::MarketRiskView", "MarketRiskView"),
+    ("crates/eros-risk/src/settlement.rs", "eros_risk::settlement::SettlementView", "SettlementView"),
+    ("crates/eros-risk/src/sampler.rs", "eros_risk::sampler::DepthQuote", "DepthQuote"),
+    ("crates/eros-risk/src/context.rs", "eros_risk::context::RiskContext", "RiskContext"),
+]
+# Fieldless `#[repr(u8)]` enums returned as their u8 discriminant.
+VIEW_ENUMS = {
+    "Stage", "PricingMode", "AccountingState", "Status", "Mode", "AdmissionMode",
+    "RejectCode", "ClearingPhase", "FinalOutcome", "Admission",
+}
+
+
+def parse_struct(src, name):
+    body = strip_comments(src)
+    m = re.search(r"pub struct %s\s*\{([^}]*)\}" % re.escape(name), body)
+    assert m, name
+    return [(f, t.strip()) for f, t in re.findall(r"pub (\w+)\s*:\s*([^,]+),", m.group(1))]
+
+
+def view_ty(t, names):
+    if t in PLAIN or t == "[u8; 32]":
+        return t
+    if t in ("U256", "I256"):
+        return "[u8; 32]"
+    if t in VIEW_ENUMS:
+        return "u8"
+    if t in names:
+        return t
+    raise SystemExit(f"view field type the generator cannot map: {t}")
+
+
+def view_conv(f, t, names):
+    if t in PLAIN or t == "[u8; 32]":
+        return f"v.{f}"
+    if t in ("U256", "I256"):
+        return f"v.{f}.to_le_bytes()"
+    if t in VIEW_ENUMS:
+        return f"v.{f} as u8"
+    return f"(&v.{f}).into()"
+
+
+def generate_views():
+    o = []
+    w = o.append
+    names = set()
+    w("// ---------------------------------------------------------------- view results")
+    w("")
+    for path, rust, name in VIEW_STRUCTS:
+        fields = parse_struct((ROOT / path).read_text(), name)
+        w(f"/// `{rust}`: wide integers 32-byte little-endian, enums as their u8 discriminant.")
+        w("#[derive(AnchorSerialize, AnchorDeserialize, Clone, Debug, PartialEq, Eq)]")
+        w(f"pub struct {name} {{")
+        for f, t in fields:
+            w(f"    pub {f}: {view_ty(t, names)},")
+        w("}")
+        w("")
+        w(f"impl From<&{rust}> for {name} {{")
+        w(f"    fn from(v: &{rust}) -> Self {{")
+        w("        Self {")
+        for f, t in fields:
+            w(f"            {f}: {view_conv(f, t, names)},")
+        w("        }")
+        w("    }")
+        w("}")
+        w("")
+        names.add(name)
     return "\n".join(o) + "\n"
 
 

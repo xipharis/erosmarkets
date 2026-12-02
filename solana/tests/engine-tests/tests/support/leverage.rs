@@ -97,52 +97,58 @@ pub fn feed_sealed(env: &mut Env, k: &MarketKeys, from: i64, to: i64, price_wad:
     }
 }
 
-/// The pricing context the engine would see now, computed natively from the on-chain bytes
-/// (a read-only view; nothing is written back).
-pub fn context(env: &Env, k: &MarketKeys) -> eros_risk::context::RiskContext {
-    struct View(u64, u64);
-    impl eros_risk::Host for View {
-        fn now(&self) -> u64 {
-            self.0
-        }
-        fn slot(&self) -> u64 {
-            self.1
-        }
-        fn emit(&mut self, _: eros_risk::Event) {}
-        fn hash(&self, _: &[&[u8]]) -> [u8; 32] {
-            unreachable!()
-        }
-        fn sha256(&self, _: &[&[u8]]) -> [u8; 32] {
-            unreachable!()
-        }
-        fn vault_credit_free(&mut self, _: &[u8; 32], _: eros_math::U256) -> eros_risk::R<()> {
-            unreachable!()
-        }
-        fn vault_debit_free(&mut self, _: &[u8; 32], _: eros_math::U256) -> eros_risk::R<()> {
-            unreachable!()
-        }
-        fn vault_fee_escrow_add(&mut self, _: &[u8; 32], _: eros_math::U256) -> eros_risk::R<()> {
-            unreachable!()
-        }
-        fn vault_total_fee_escrow_add(&mut self, _: eros_math::U256) -> eros_risk::R<()> {
-            unreachable!()
-        }
-        fn vault_pay_fees(&mut self, _: &[u8; 32]) -> eros_risk::R<eros_math::U256> {
-            unreachable!()
-        }
-        fn vault_unrecognize(&mut self, _: eros_math::U256) -> eros_risk::R<()> {
-            unreachable!()
-        }
-        fn vault_send(&mut self, _: &[u8; 32], _: eros_math::U256) -> eros_risk::R<()> {
-            unreachable!()
-        }
-        fn keeper_q(&self, _: &[u8; 32]) -> eros_math::U256 {
-            unreachable!()
-        }
-        fn set_keeper_q(&mut self, _: &[u8; 32], _: eros_math::U256) {
-            unreachable!()
-        }
+/// A read-only host at the current clock and slot (views only: anything else is unreachable).
+pub struct View(pub u64, pub u64);
+impl eros_risk::Host for View {
+    fn now(&self) -> u64 {
+        self.0
     }
+    fn slot(&self) -> u64 {
+        self.1
+    }
+    fn emit(&mut self, _: eros_risk::Event) {}
+    fn hash(&self, _: &[&[u8]]) -> [u8; 32] {
+        unreachable!()
+    }
+    fn sha256(&self, _: &[&[u8]]) -> [u8; 32] {
+        unreachable!()
+    }
+    fn vault_credit_free(&mut self, _: &[u8; 32], _: eros_math::U256) -> eros_risk::R<()> {
+        unreachable!()
+    }
+    fn vault_debit_free(&mut self, _: &[u8; 32], _: eros_math::U256) -> eros_risk::R<()> {
+        unreachable!()
+    }
+    fn vault_fee_escrow_add(&mut self, _: &[u8; 32], _: eros_math::U256) -> eros_risk::R<()> {
+        unreachable!()
+    }
+    fn vault_total_fee_escrow_add(&mut self, _: eros_math::U256) -> eros_risk::R<()> {
+        unreachable!()
+    }
+    fn vault_pay_fees(&mut self, _: &[u8; 32]) -> eros_risk::R<eros_math::U256> {
+        unreachable!()
+    }
+    fn vault_unrecognize(&mut self, _: eros_math::U256) -> eros_risk::R<()> {
+        unreachable!()
+    }
+    fn vault_send(&mut self, _: &[u8; 32], _: eros_math::U256) -> eros_risk::R<()> {
+        unreachable!()
+    }
+    fn keeper_q(&self, _: &[u8; 32]) -> eros_math::U256 {
+        unreachable!()
+    }
+    fn set_keeper_q(&mut self, _: &[u8; 32], _: eros_math::U256) {
+        unreachable!()
+    }
+}
+
+/// Run `f` on the engine natively, over copies of the market's on-chain account bytes at the
+/// current clock (nothing is written back): an independent replay of a program view.
+pub fn native<T>(
+    env: &Env,
+    k: &MarketKeys,
+    f: impl FnOnce(&mut eros_risk::Engine<'_, View>) -> T,
+) -> T {
     let md = env.data(&k.market);
     let mut m: Vec<eros_risk::Market> =
         bytemuck::pod_collect_to_vec(&md[ENGINE_OFFSET..ENGINE_OFFSET + ENGINE_BYTES]);
@@ -154,8 +160,13 @@ pub fn context(env: &Env, k: &MarketKeys) -> eros_risk::context::RiskContext {
         bytemuck::pod_collect_to_vec(&env.data(&k.reserve.pubkey())[HEADER_BYTES..]);
     let clock: anchor_lang::solana_program::clock::Clock = env.svm.get_sysvar();
     let mut h = View(clock.unix_timestamp as u64, clock.slot);
-    let e = eros_risk::Engine::new(&mut m[0], &mut rows, &mut rv[0], &mut obs[0], &mut h);
-    e.pricing_context().expect("pricing context")
+    let mut e = eros_risk::Engine::new(&mut m[0], &mut rows, &mut rv[0], &mut obs[0], &mut h);
+    f(&mut e)
+}
+
+/// The pricing context the engine would see now, computed natively from the on-chain bytes.
+pub fn context(env: &Env, k: &MarketKeys) -> eros_risk::context::RiskContext {
+    native(env, k, |e| e.pricing_context().expect("pricing context"))
 }
 
 /// Trader row `id - 1` as the engine stores it.

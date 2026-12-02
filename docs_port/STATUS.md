@@ -13,7 +13,7 @@ Status values: `not_started` · `in_progress` · `blocked` (say on what) · `unv
 | CP02 | Math kernel crate | CP01 | done | see turn log | Kernel bit-exact vs Python reference and Solidity; SBF build; CU measured; WASM preview package passes the same vectors |
 | CP03 | Order book crate | CP02 | done | see turn log | Rust book replays a 900-action Solidity session identically (1,607 lines); invariants and workflows pass; SBF build clean |
 | CP04 | Risk & clearing crate | CP03 | done | `eros-risk`: 89 tests incl. a line-for-line replay of three Solidity `BookRiskEngine` sessions and gates G0–G7 | |
-| CP05 | Engine program | CP04 | in_progress | `eros-engine`: 45 instructions over `eros-risk`/`eros-book`; 11 LiteSVM workflow tests incl. a 1,287-case account-substitution table and the CU snapshot | Open: the engine `view_*` instructions, the CP05-named delta tests, R12 |
+| CP05 | Engine program | CP04 | in_progress | `eros-engine`: 45 instructions over `eros-risk`/`eros-book`; 11 LiteSVM workflow tests incl. a 1,287-case account-substitution table and the CU snapshot | Open: the CP05-named delta tests, R12 |
 | CP06 | Engine tests & parity | CP05 | not_started | | |
 | CP07 | Oracle programs | CP02 | not_started | | |
 | CP08 | Native market on a Solana DEX | CP05, CP07 | not_started | | |
@@ -432,6 +432,13 @@ Status values: `not_started` · `in_progress` · `blocked` (say on what) · `unv
 - **Tests (command → exit code):** `anchor build -p eros_engine` → 0 (IDL regenerated); `cargo test -p eros-engine-tests` → 0 (26); `EROS_CU_WRITE=1 … --test cu` → 0; clippy `-D warnings` → 0; fmt → 0; `gen_engine_bindings.py --check` → 0; `gen_mapping.py` + `check_mapping.py` → 0; `check_deltas.py` → 0.
 - **Standing suite:** R1–R4 not rerun (untouched); R12 skipped (nothing the browser reads changed).
 - **Next:** the engine `view_*` instructions; the remaining CP05 delta tests.
+
+### 2026-11-30 Claude — CP05 (engine views)
+- **Did:** the 28 computed views MAPPING.md assigns to `eros-engine` (`view_account_risk` … `view_max_redeem`, `view_book_depth` with the book), in `instructions/view.rs`. Each runs the engine's own view over the market's accounts and returns a typed Borsh result through Anchor's return data (the IDL records each return type for CP09's clients); nothing is written, no event is emitted. The engine result types are mirrored by `gen_engine_bindings.py` (`OrderSums` … `RiskContext`, wide integers as 32-byte little-endian, enums as u8; `--check` keeps them current); the few field-read results (`HaltView`, `ProfileVersion`, `FloorProgress`, …) are small program types. Plain stored fields stay account reads (MAPPING).
+- **Test (written first):** `views_answer_through_simulation_across_the_lifecycle`: a 1x market from trading through T − 12 h, T − 1 h, halt, YES and claims; at each stage every computed view equals the same engine call run natively on the same account bytes; the stages (TRADING, BACKING_FLOOR, REDUCE_ONLY, CLAIMS_READY), claims status, halt OI (1,000 lots) and the YES claimable atoms (hand arithmetic) are as the spec says. All views are in the tour, so the substitution table covers them.
+- **Tests (command → exit code):** `anchor build -p eros_engine` → 0 (1,734,944 bytes; IDL regenerated); `cargo test -p eros-engine-tests` → 0 (27); `EROS_CU_WRITE=1 … --test cu` → 0 (31 views, max 570,014 CU); clippy `-D warnings` → 0; fmt → 0; `gen_engine_bindings.py --check` → 0; `check_mapping.py` → 0; `check_deltas.py` → 0.
+- **Standing suite:** R1–R4 not rerun (untouched); R12 skipped (nothing the browser reads changed).
+- **Next:** the remaining CP05 delta tests (SD-01, SD-04, SD-06, SD-09, SD-13, SD-14, SD-17, SD-19), then the CP05 exit run.
 
 Add newest entries at the bottom. Copy this template:
 
