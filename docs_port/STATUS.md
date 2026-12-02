@@ -8,11 +8,11 @@ Status values: `not_started` · `in_progress` · `blocked` (say on what) · `unv
 
 | ID | Title | Depends on | Status | Commit | Notes |
 |---|---|---|---|---|---|
-| CP00 | Ground rules & toolchain | — | done | see turn log | Every exit criterion passed locally. CI is unverified until `port/solana` is pushed. Pre-existing R3 environment failures recorded. |
-| CP01 | Inventory & EVM→Solana mapping | CP00 | done | see turn log | 1,145 EVM items mapped; 18 spec deltas (SD-04, SD-05, SD-11 await owner approval); capacity estimates |
-| CP02 | Math kernel crate | CP01 | done | see turn log | Kernel bit-exact vs Python reference and Solidity; SBF build; CU measured; WASM preview package passes the same vectors |
-| CP03 | Order book crate | CP02 | done | see turn log | Rust book replays a 900-action Solidity session identically (1,607 lines); invariants and workflows pass; SBF build clean |
-| CP04 | Risk & clearing crate | CP03 | done | `eros-risk`: 89 tests incl. a line-for-line replay of three Solidity `BookRiskEngine` sessions and gates G0–G7 | |
+| CP00 | Ground rules & toolchain | — | done | `af19ab5`, `9c5c63c` | Every exit criterion passed locally. CI green on `port/solana` since run 46199282913 (`c692461`); the CP00 commits themselves never had a run. R12 console clean on Journey A (2026-11-30, audit fixes). Pre-existing R3 environment failures recorded. |
+| CP01 | Inventory & EVM→Solana mapping | CP00 | done | `add6b6d` | 1,145 EVM items mapped; 18 spec deltas (SD-04, SD-05, SD-11 await owner approval); capacity estimates |
+| CP02 | Math kernel crate | CP01 | done | `c692461` | Kernel bit-exact vs Python reference and Solidity; SBF build; CU measured; WASM preview package passes the same vectors |
+| CP03 | Order book crate | CP02 | done | `150baf0` | Rust book replays a 900-action Solidity session identically (1,607 lines); invariants and workflows pass; SBF build clean |
+| CP04 | Risk & clearing crate | CP03 | done | `a1260e4`; review fixes in `8bc8e85` | `eros-risk`: 96 tests incl. a line-for-line replay of three Solidity `BookRiskEngine` sessions, gates G0–G7, the coverage property test and the leveraged lifecycle replayed on the Python reference (audit fixes, 2026-11-30) |
 | CP05 | Engine program | CP04 | in_progress | `eros-engine`: 45 instructions over `eros-risk`/`eros-book`; 11 LiteSVM workflow tests incl. a 1,287-case account-substitution table and the CU snapshot | Open: `grow_book` (SD-05), `roll_pages`, `backstop_fund`, the CP05-named delta tests, R12 |
 | CP06 | Engine tests & parity | CP05 | not_started | | |
 | CP07 | Oracle programs | CP02 | not_started | | |
@@ -31,7 +31,7 @@ Status values: `not_started` · `in_progress` · `blocked` (say on what) · `unv
 |---|---|---|
 | CP00 | Install Agave 4.1.2 and Anchor 1.2.2 (AVM) on the dev machine; commands in `solana/TOOLCHAIN.md` | done (2026-11-29, by owner) |
 | CP00 (R1) | Install Foundry 1.8.3 locally (`foundryup -i 1.8.3`) | done (2026-11-29, by owner) |
-| CP00 | Push `port/solana` so the CI workflow runs (CP00's "CI green" criterion) | open |
+| CP00 | Push `port/solana` so the CI workflow runs (CP00's "CI green" criterion) | done: pushed; `solana-port` green from run 46199282913 |
 | CP01 → CP07 | **SD-11**: approve or reject the `eros-venue` trust model (Eros arbiter multisig decides disputed assertions instead of UMA's token-holder vote) | done: option (A) only, for now (owner, 2026-11-29) |
 | CP01 → CP03/CP05 | **SD-05**: approve the maximum live orders per market (proposed 16,384; `CAPACITY.md` §1) | done: approved 16,384 (owner, 2026-11-29) |
 | CP01 → CP15 | **SD-04**: production upgrade policy for the programs (not needed for devnet) | open: owner chose to decide later, at CP14/CP15 (2026-11-29) |
@@ -395,6 +395,30 @@ Status values: `not_started` · `in_progress` · `blocked` (say on what) · `unv
 - **Real vs mock:** program, book, engine, SPL Token and the ed25519 precompile real (LiteSVM, Agave 4.1.2); registry and resolution authorities are test keypairs for the eros-oracle PDAs; cluster tags A/B are test inputs.
 - **Spec deltas:** SD-03 (finding), SD-08, SD-18 (D1), SD-23 updated.
 - **Next turn:** the SD-03 liquidation CU decision; then the remaining CP05 items (`grow_book`, `roll_pages`, `backstop_fund`, the CP05-named delta tests).
+
+### 2026-11-30 Claude — CP00–CP04 audit fixes
+- Did (from the "Solana port audit: CP00–CP04" findings):
+  - CI: the SBF build step in `solana-port.yml` now runs under `shell: bash` (`bash -eo pipefail`), so a failed `cargo-build-sbf` piped through `tee` fails the step; stale `target/deploy/*.so` restored by `rust-cache` are removed first. Checked locally: the same loop with a failing command exits 1 under `-eo pipefail` and 0 under plain `-e`.
+  - CI: `evm-deep.yml` can now run from `port/solana`: pushing a tag `evm-deep-*` starts it on the tagged commit (`schedule` and `workflow_dispatch` only fire from the default branch). Checkout uses the triggering commit; the nightly keeps `port/solana`. **Not yet run**: needs a tag push (owner).
+  - CP00: Privy's Solana SDK pinned in `solana/TOOLCHAIN.md`: it is the `@privy-io/react-auth/solana` subpath of the frontend's existing exact pin 3.47.0 (npm checked 2026-11-30: no separate `@privy-io/solana` package; `latest` is 3.52.1).
+  - CP00 R12 console: Journey A rerun with `browser-skill` (`/`, `/markets`, a market page, `/docs`, `/resolution`, `/portfolio`) against the Monad testnet deployment: **0 console errors** on every page. The earlier 503s from `/api/price-history` (and `/api/resolution-events`) came from an empty `MONAD_RPC_URL` in the local `frontend/.env.local`; with `MONAD_RPC_URL=https://testnet-rpc.monad.xyz` set for the dev server both return 200 (the first backfill takes about 2 min). Remaining console lines are warnings from a wallet browser extension and a Next.js CSS preload warning. Network `ERR_ABORTED` entries are client-side aborted fetches (the server log shows 200 for each). Evidence (local; `artifacts/` is git-ignored): `artifacts/port/audit-fixes/browser/`.
+  - CP04: `tests/coverage_property.rs`: the stateful coverage property test the checkpoint promised. Proptest, fixed seed `0x4552_4f53`, 256 cases of up to 40 actions (orders, cancels, price moves and trends, rollovers, market-maker bids, keeper liquidations) on a funding-enabled 5x market that starts with a leveraged long. After every action: INV-04 `R_y >= D̄_y + B` for both outcomes, every stored deficit equals `reference/a/coverage.py`'s formula, the market sums equal the stored deficits, Q and lots are conserved, and the custody identity holds. Before every order the market-coverage gate is compared with the reference on the order and on a random size up to 2^31 lots, and at the reference's largest admissible size (admitted) and one lot more (refused). Last run: 5,000+ gate checks, about half refused for coverage, reductions and takeovers both exercised. Mutation check: disabling the gate's coverage refusal in `admission.rs` makes it fail.
+  - CP04: `tests/leveraged_lifecycle.rs` + `solana/scripts/check_lifecycle_reference.py`: the leveraged lifecycle the checkpoint promised, for YES, NO and INVALID. Trader 1 longs and trader 2 shorts 2,500,000 lots each with 1000 USDC (leveraged at the losing endpoint), the perp sits at 0.520 over a 0.500 index so longs pay funding, premium accrues while they are under-backed, 48 hourly epochs roll, both top up before the floor, wind-down stages and the floor sweep run, then halt, snapshot, payout chunks and single claims. The engine's economic trace is committed in `tests/vectors/leveraged_lifecycle.json`; the script replays it with the reference's funding, premium, ledger and settlement modules and matches all 1,671 engine values (epoch rates and budgets, every funding payment and premium charge, each payout and the LP residual). Mutating any one premium, funding, rate or payout value by one unit makes it fail. It runs in CI (`solana-host`). Rate inputs (mark and index at each opening) are the engine's pricing context; everything computed from them is the reference's. Found while building it: within about a day and a half of T the 5x profile admits no leverage at all (24 h out, the largest long was below full backing), so the test uses T = 48 h.
+  - CP02 evidence: vector manifest `solana/crates/eros-math/tests/vectors/MANIFEST.sha256` sha256 `4a35e4ee8a8b8f0b2e68b483417c8e78aef554e3b3441e3f0656d8627a5fa736`; `shasum -a 256 -c` → all 5 files OK. (`solidity_sample.json` is still not in the manifest.)
+  - Records: the status table now names commit SHAs.
+- Not changed: MAPPING Part 1 still says SD-11 "needs owner approval" although SPEC_DELTAS records the approval (option A, 2026-11-29); waiting for the owner to confirm the wording change. Not in this fix set: an independent review of `eros-risk` before CP06, and `MAX_HALVINGS` from measurement (CP05, SD-03a).
+- Commits: the audit-fix commit on `port/solana` (local, not pushed).
+- Tests (command → exit code):
+  - `cd solana && cargo fmt --all --check` → 0; `cargo clippy --workspace --all-targets -- -D warnings` → 0
+  - `cargo test --workspace --exclude eros-math-bench --exclude eros-engine-tests` → 0 (eros-math 23, eros-book 8, eros-risk 96)
+  - `python3 solana/scripts/check_lifecycle_reference.py` → 0 (1,671 values, match)
+  - `python3 solana/scripts/check_deltas.py` → 0
+  - YAML parse of both workflows → ok (no actionlint installed: unverified)
+- Standing suite (TESTING.md): EVM not rerun (no EVM change) · reference not rerun (no reference change) · Rust pass · SBF/CU/R7 not rerun (no program change; CI runs them) · browser: Journey A console clean, `artifacts/port/audit-fixes/browser/`; Journey B unverified (no wallet).
+- Real vs mock: engine crate real (host tests); browser check against the live Monad testnet deployment through a local dev server.
+- Spec deltas added/changed: none.
+- Open questions / blocked on: SD-11 wording in MAPPING; push, then an `evm-deep-*` tag to run the deep EVM profile and record `test_a002`.
+- Next turn: run evm-deep once pushed and record the result.
 
 Add newest entries at the bottom. Copy this template:
 

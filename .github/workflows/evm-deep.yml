@@ -1,11 +1,19 @@
 # Deep EVM regression: the repo's full CI fuzzing profile (10k fuzz runs, 256x128 invariants) and
 # the Python task-runner tooling tests. Slow (tens of minutes on GitHub runners), so it runs
 # nightly and on demand, not on every push. The fast suite is in solana-port.yml.
+#
+# GitHub fires `schedule` and offers `workflow_dispatch` only for workflows on the default
+# branch, and this file lives on port/solana until the port merges. Until then the run is
+# started by pushing a tag `evm-deep-*` that points at the port/solana commit to test, e.g.
+#   git tag evm-deep-<short-sha> <sha> && git push origin evm-deep-<short-sha>
+# A tag push runs the workflow file at the tagged commit, on any branch.
 name: evm-deep
 
 on:
+  push:
+    tags: ["evm-deep-*"]
   schedule:
-    - cron: "30 20 * * *" # 02:00 IST
+    - cron: "30 20 * * *" # 02:00 IST (only once this file is on the default branch)
   workflow_dispatch:
 
 permissions:
@@ -19,7 +27,8 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: port/solana
+          # The tagged commit for a tag push; port/solana's tip for the nightly schedule.
+          ref: ${{ github.event_name == 'schedule' && 'port/solana' || github.sha }}
           submodules: true
       - uses: foundry-rs/foundry-toolchain@v1
         with:
@@ -38,7 +47,8 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: port/solana
+          # The tagged commit for a tag push; port/solana's tip for the nightly schedule.
+          ref: ${{ github.event_name == 'schedule' && 'port/solana' || github.sha }}
           submodules: true
       - uses: foundry-rs/foundry-toolchain@v1
         with:

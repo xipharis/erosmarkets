@@ -1,0 +1,2716 @@
+{
+  "constants": {
+    "T": 1173600,
+    "fallback_price_wad": "500000000000000000",
+    "hazard0_wad_per_day": "100000000000000",
+    "hazard1_wad_per_day": "100000000000000",
+    "load_wad": "1000000000000000000",
+    "seed_atoms": "100000000000"
+  },
+  "script": [
+    {
+      "atoms": "100000000000",
+      "kind": "seed"
+    },
+    {
+      "at": 1000000,
+      "atoms": "1000000000",
+      "kind": "allocate",
+      "who": "trader1"
+    },
+    {
+      "at": 1000000,
+      "atoms": "1000000000",
+      "kind": "allocate",
+      "who": "trader2"
+    },
+    {
+      "at": 1000000,
+      "atoms": "1000000000000",
+      "kind": "allocate",
+      "who": "trader3"
+    },
+    {
+      "at": 1000000,
+      "atoms": "1000000000000",
+      "kind": "allocate",
+      "who": "trader4"
+    },
+    {
+      "at": 1000000,
+      "budget_q": "0",
+      "end": 1000800,
+      "epoch": 1,
+      "kind": "epoch",
+      "rate": "0",
+      "start": 1000000
+    },
+    {
+      "at": 1000800,
+      "cutoff": 1000800,
+      "funding_q": "0",
+      "kind": "sync",
+      "premium_q": "0",
+      "who": "trader1"
+    },
+    {
+      "at": 1000800,
+      "cutoff": 1000800,
+      "funding_q": "0",
+      "kind": "sync",
+      "premium_q": "0",
+      "who": "trader2"
+    },
+    {
+      "at": 1000800,
+      "cutoff": 1000800,
+      "funding_q": "0",
+      "kind": "sync",
+      "premium_q": "0",
+      "who": "trader3"
+    },
+    {
+      "at": 1000800,
+      "cutoff": 1000800,
+      "funding_q": "0",
+      "kind": "sync",
+      "premium_q": "0",
+      "who": "trader4"
+    },
+    {
+      "at": 1000800,
+      "index_wad": "500000000000000000",
+      "kind": "prices",
+      "mark_wad": "520000000000000000"
+    },
+    {
+      "at": 1000800,
+      "budget_q": "0",
+      "end": 1004400,
+      "epoch": 2,
+      "kind": "epoch",
+      "rate": "231481481481481",
+      "start": 1000800
+    },
+    {
+      "at": 1000920,
+      "cutoff": 1000920,
+      "funding_q": "0",
+      "kind": "sync",
+      "premium_q": "0",
+      "who": "trader3"
+    },
+    {
+      "at": 1000920,
+      "cutoff": 1000920,
+      "funding_q": "0",
+      "kind": "sync",
+      "premium_q": "0",
+      "who": "trader3"
+    },
+    {
+      "at": 1000920,
+      "cutoff": 1000920,
+      "funding_q": "0",
+      "kind": "sync",
+      "premium_q": "0",
+      "who": "trader4"
+    },
+    {
+      "at": 1000920,
+      "cutoff": 1000920,
+      "funding_q": "0",
+      "kind": "sync",
+      "premium_q": "0",
+      "who": "trader4"
+    },
+    {
+      "at": 1000920,
+      "cutoff": 1000920,
+      "funding_q": "0",
+      "kind": "sync",
+      "premium_q": "0",
+      "who": "trader1"
+    },
+    {
+      "at": 1000920,
+      "cutoff": 1000920,
+      "funding_q": "0",
+      "kind": "sync",
+      "premium_q": "0",
+      "who": "trader1"
+    },
+    {
+      "at": 1000920,
+      "cutoff": 1000920,
+      "funding_q": "0",
+      "kind": "sync",
+      "premium_q": "0",
+      "who": "trader3"
+    },
+    {
+      "at": 1000920,
+      "cutoff": 1000920,
+      "funding_q": "0",
+      "kind": "sync",
+      "premium_q": "0",
+      "who": "trader3"
+    },
+    {
+      "at": 1000920,
+      "cutoff": 1000920,
+      "funding_q": "0",
+      "kind": "sync",
+      "premium_q": "0",
+      "who": "trader1"
+    },
+    {
+      "at": 1000920,
+      "cutoff": 1000920,
+      "funding_q": "0",
+      "kind": "sync",
+      "premium_q": "0",
+      "who": "trader1"
+    },
+    {
+      "at": 1000920,
+      "cutoff": 1000920,
+      "funding_q": "0",
+      "kind": "sync",
+      "premium_q": "0",
+      "who": "trader3"
+    },
+    {
+      "at": 1000920,
+      "buyer": "trader1",
+      "fees_q": "0",
+      "kind": "fill",
+      "lots": 2500000,
+      "seller": "trader3",
+      "tick": 521
+    },
+    {
+      "at": 1000920,
+      "cutoff": 1000920,
+      "funding_q": "0",
+      "kind": "sync",
+      "premium_q": "0",
+      "who": "trader2"
+    },
+    {
+      "at": 1000920,
+      "cutoff": 1000920,
+      "funding_q": "0",
+      "kind": "sync",
+      "premium_q": "0",
+      "who": "trader2"
+    },
+    {
+      "at": 1000920,
+      "cutoff": 1000920,
+      "funding_q": "0",
+      "kind": "sync",
+      "premium_q": "0",
+      "who": "trader4"
+    },
+    {
+      "at": 1000920,
+      "cutoff": 1000920,
+      "funding_q": "0",
+      "kind": "sync",
+      "premium_q": "0",
+      "who": "trader4"
+    },
+    {
+      "at": 1000920,
+      "cutoff": 1000920,
+      "funding_q": "0",
+      "kind": "sync",
+      "premium_q": "0",
+      "who": "trader2"
+    },
+    {
+      "at": 1000920,
+      "cutoff": 1000920,
+      "funding_q": "0",
+      "kind": "sync",
+      "premium_q": "0",
+      "who": "trader4"
+    },
+    {
+      "at": 1000920,
+      "cutoff": 1000920,
+      "funding_q": "0",
+      "kind": "sync",
+      "premium_q": "0",
+      "who": "trader2"
+    },
+    {
+      "at": 1000920,
+      "buyer": "trader4",
+      "fees_q": "0",
+      "kind": "fill",
+      "lots": 2500000,
+      "seller": "trader2",
+      "tick": 520
+    },
+    {
+      "at": 1000920,
+      "cutoff": 1000920,
+      "funding_q": "0",
+      "kind": "sync",
+      "premium_q": "0",
+      "who": "trader3"
+    },
+    {
+      "at": 1000920,
+      "cutoff": 1000920,
+      "funding_q": "0",
+      "kind": "sync",
+      "premium_q": "0",
+      "who": "trader4"
+    },
+    {
+      "at": 1004400,
+      "cutoff": 1004400,
+      "funding_q": "0",
+      "kind": "sync",
+      "premium_q": "9747222222222222222223",
+      "who": "trader1"
+    },
+    {
+      "at": 1004400,
+      "cutoff": 1004400,
+      "funding_q": "0",
+      "kind": "sync",
+      "premium_q": "6444444444444444444445",
+      "who": "trader2"
+    },
+    {
+      "at": 1004400,
+      "cutoff": 1004400,
+      "funding_q": "0",
+      "kind": "sync",
+      "premium_q": "0",
+      "who": "trader3"
+    },
+    {
+      "at": 1004400,
+      "cutoff": 1004400,
+      "funding_q": "0",
+      "kind": "sync",
+      "premium_q": "0",
+      "who": "trader4"
+    },
+    {
+      "at": 1004400,
+      "index_wad": "500000000000000000",
+      "kind": "prices",
+      "mark_wad": "520000000000000000"
+    },
+    {
+      "at": 1004400,
+      "budget_q": "4166666666666658000000000",
+      "end": 1008000,
+      "epoch": 3,
+      "kind": "epoch",
+      "rate": "231481481481481",
+      "start": 1004400
+    },
+    {
+      "at": 1008000,
+      "cutoff": 1008000,
+      "funding_q": "2083333333333329000000000",
+      "kind": "sync",
+      "premium_q": "10118380462962962890741",
+      "who": "trader1"
+    },
+    {
+      "at": 1008000,
+      "cutoff": 1008000,
+      "funding_q": "-2083333333333329000000000",
+      "kind": "sync",
+      "premium_q": "6632159259259259331482",
+      "who": "trader2"
+    },
+    {
+      "at": 1008000,
+      "cutoff": 1008000,
+      "funding_q": "-2083333333333329000000000",
+      "kind": "sync",
+      "premium_q": "0",
+      "who": "trader3"
+    },
+    {
+      "at": 1008000,
+      "cutoff": 1008000,
+      "funding_q": "2083333333333329000000000",
+      "kind": "sync",
+      "premium_q": "0",
+      "who": "trader4"
+    },
+    {
+      "at": 1008000,
+      "index_wad": "500000000000000000",
+      "kind": "prices",
+      "mark_wad": "520000000000000000"
+    },
+    {
+      "at": 1008000,
+      "budget_q": "4166666666666658000000000",
+      "end": 1011600,
+      "epoch": 4,
+      "kind": "epoch",
+      "rate": "231481481481481",
+      "start": 1008000
+    },
+    {
+      "at": 1011600,
+      "cutoff": 1011600,
+      "funding_q": "2083333333333329000000000",
+      "kind": "sync",
+      "premium_q": "10188162186756172622838",
+      "who": "trader1"
+    },
+    {
+      "at": 1011600,
+      "cutoff": 1011600,
+      "funding_q": "-2083333333333329000000000",
+      "kind": "sync",
+      "premium_q": "6562935886790123673460",
+      "who": "trader2"
+    },
+    {
+      "at": 1011600,
+      "cutoff": 1011600,
+      "funding_q": "-2083333333333329000000000",
+      "kind": "sync",
+      "premium_q": "0",
+      "who": "trader3"
+    },
+    {
+      "at": 1011600,
+      "cutoff": 1011600,
+      "funding_q": "2083333333333329000000000",
+      "kind": "sync",
+      "premium_q": "0",
+      "who": "trader4"
+    },
+    {
+      "at": 1011600,
+      "index_wad": "500000000000000000",
+      "kind": "prices",
+      "mark_wad": "520000000000000000"
+    },
+    {
+      "at": 1011600,
+      "budget_q": "4166666666666658000000000",
+      "end": 1015200,
+      "epoch": 5,
+      "kind": "epoch",
+      "rate": "231481481481481",
+      "start": 1011600
+    },
+    {
+      "at": 1012200,
+      "cutoff": 1012200,
+      "funding_q": "347222222222221500000000",
+      "kind": "sync",
+      "premium_q": "1704835175236942833932",
+      "who": "trader1"
+    },
+    {
+      "at": 1012200,
+      "atoms": "3000000000",
+      "kind": "allocate",
+      "who": "trader1"
+    },
+    {
+      "at": 1012200,
+      "cutoff": 1012200,
+      "funding_q": "-347222222222221500000000",
+      "kind": "sync",
+      "premium_q": "1087107565343404028209",
+      "who": "trader2"
+    },
+    {
+      "at": 1012200,
+      "atoms": "3000000000",
+      "kind": "allocate",
+      "who": "trader2"
+    },
+    {
+      "at": 1015200,
+      "cutoff": 1015200,
+      "funding_q": "1736111111111107500000000",
+      "kind": "sync",
+      "premium_q": "0",
+      "who": "trader1"
+    },
+    {
+      "at": 1015200,
+      "cutoff": 1015200,
+      "funding_q": "-1736111111111107500000000",
+      "kind": "sync",
+      "premium_q": "0",
+      "who": "trader2"
+    },
+    {
+      "at": 1015200,
+      "cutoff": 1015200,
+      "funding_q": "-2083333333333329000000000",
+      "kind": "sync",
+      "premium_q": "0",
+      "who": "trader3"
+    },
+    {
+      "at": 1015200,
+      "cutoff": 1015200,
+      "funding_q": "2083333333333329000000000",
+      "kind": "sync",
+      "premium_q": "0",
+      "who": "trader4"
+    },
+    {
+      "at": 1015200,
+      "index_wad": "500000000000000000",
+      "kind": "prices",
+      "mark_wad": "520000000000000000"
+    },
+    {
+      "at": 1015200,
+      "budget_q": "4166666666666658000000000",
+      "end": 1018800,
+      "epoch": 6,
+      "kind": "epoch",
+      "rate": "231481481481481",
+      "start": 1015200
+    },
+    {
+      "at": 1018800,
+      "cutoff": 1018800,
+      "funding_q": "2083333333333329000000000",
+      "kind": "sync",
+      "premium_q": "0",
+      "who": "trader1"
+    },
+    {
+      "at": 1018800,
+      "cutoff": 1018800,
+      "funding_q": "-2083333333333329000000000",
+      "kind": "sync",
+      "premium_q": "0",
+      "who": "trader2"
+    },
+    {
+      "at": 1018800,
+      "cutoff": 1018800,
+      "funding_q": "-2083333333333329000000000",
+      "kind": "sync",
+      "premium_q": "0",
+      "who": "trader3"
+    },
+    {
+      "at": 1018800,
+      "cutoff": 1018800,
+      "funding_q": "2083333333333329000000000",
+      "kind": "sync",
+      "premium_q": "0",
+      "who": "trader4"
+    },
+    {
+      "at": 1018800,
+      "index_wad": "500000000000000000",
+      "kind": "prices",
+      "mark_wad": "520000000000000000"
+    },
+    {
+      "at": 1018800,
+      "budget_q": "4166666666666658000000000",
+      "end": 1022400,
+      "epoch": 7,
+      "kind": "epoch",
+      "rate": "231481481481481",
+      "start": 1018800
+    },
+    {
+      "at": 1022400,
+      "cutoff": 1022400,
+      "funding_q": "2083333333333329000000000",
+      "kind": "sync",
+      "premium_q": "0",
+      "who": "trader1"
+    },
+    {
+      "at": 1022400,
+      "cutoff": 1022400,
+      "funding_q": "-2083333333333329000000000",
+      "kind": "sync",
+      "premium_q": "0",
+      "who": "trader2"
+    },
+    {
+      "at": 1022400,
+      "cutoff": 1022400,
+      "funding_q": "-2083333333333329000000000",
+      "kind": "sync",
+      "premium_q": "0",
+      "who": "trader3"
+    },
+    {
+      "at": 1022400,
+      "cutoff": 1022400,
+      "funding_q": "2083333333333329000000000",
+      "kind": "sync",
+      "premium_q": "0",
+      "who": "trader4"
+    },
+    {
+      "at": 1022400,
+      "index_wad": "500000000000000000",
+      "kind": "prices",
+      "mark_wad": "520000000000000000"
+    },
+    {
+      "at": 1022400,
+      "budget_q": "4166666666666658000000000",
+      "end": 1026000,
+      "epoch": 8,
+      "kind": "epoch",
+      "rate": "231481481481481",
+      "start": 1022400
+    },
+    {
+      "at": 1026000,
+      "cutoff": 1026000,
+      "funding_q": "2083333333333329000000000",
+      "kind": "sync",
+      "premium_q": "0",
+      "who": "trader1"
+    },
+    {
+      "at": 1026000,
+      "cutoff": 1026000,
+      "funding_q": "-2083333333333329000000000",
+      "kind": "sync",
+      "premium_q": "0",
+      "who": "trader2"
+    },
+    {
+      "at": 1026000,
+      "cutoff": 1026000,
+      "funding_q": "-2083333333333329000000000",
+      "kind": "sync",
+      "premium_q": "0",
+      "who": "trader3"
+    },
+    {
+      "at": 1026000,
+      "cutoff": 1026000,
+      "funding_q": "2083333333333329000000000",
+      "kind": "sync",
+      "premium_q": "0",
+      "who": "trader4"
+    },
+    {
+      "at": 1026000,
+      "index_wad": "500000000000000000",
+      "kind": "prices",
+      "mark_wad": "520000000000000000"
+    },
+    {
+      "at": 1026000,
+      "budget_q": "4166666666666658000000000",
+      "end": 1029600,
+      "epoch": 9,
+      "kind": "epoch",
+      "rate": "231481481481481",
+      "start": 1026000
+    },
+    {
+      "at": 1029600,
+      "cutoff": 1029600,
+      "funding_q": "2083333333333329000000000",
+      "kind": "sync",
+      "premium_q": "0",
+      "who": "trader1"
+    },
+    {
+      "at": 1029600,
+      "cutoff": 1029600,
+      "funding_q": "-2083333333333329000000000",
+      "kind": "sync",
+      "premium_q": "0",
+      "who": "trader2"
+    },
+    {
+      "at": 1029600,
+      "cutoff": 1029600,
+      "funding_q": "-2083333333333329000000000",
+      "kind": "sync",
+      "premium_q": "0",
+      "who": "trader3"
+    },
+    {
+      "at": 1029600,
+      "cutoff": 1029600,
+      "funding_q": "2083333333333329000000000",
+      "kind": "sync",
+      "premium_q": "0",
+      "who": "trader4"
+    },
+    {
+      "at": 1029600,
+      "index_wad": "500000000000000000",
+      "kind": "prices",
+      "mark_wad": "520000000000000000"
+    },
+    {
+      "at": 1029600,
+      "budget_q": "4166666666666658000000000",
+      "end": 1033200,
+      "epoch": 10,
+      "kind": "epoch",
+      "rate": "231481481481481",
+      "start": 1029600
+    },
+    {
+      "at": 1033200,
+      "cutoff": 1033200,
+      "funding_q": "2083333333333329000000000",
+      "kind": "sync",
+      "premium_q": "0",
+      "who": "trader1"
+    },
+    {
+      "at": 1033200,
+      "cutoff": 1033200,
+      "funding_q": "-2083333333333329000000000",
+      "kind": "sync",
+      "premium_q": "0",
+      "who": "trader2"
+    },
+    {
+      "at": 1033200,
+      "cutoff": 1033200,
+      "funding_q": "-2083333333333329000000000",
+      "kind": "sync",
+      "premium_q": "0",
+      "who": "trader3"
+    },
+    {
+      "at": 1033200,
+      "cutoff": 1033200,
+      "funding_q": "2083333333333329000000000",
+      "kind": "sync",
+      "premium_q": "0",
+      "who": "trader4"
+    },
+    {
+      "at": 1033200,
+      "index_wad": "500000000000000000",
+      "kind": "prices",
+      "mark_wad": "520000000000000000"
+    },
+    {
+      "at": 1033200,
+      "budget_q": "4166666666666658000000000",
+      "end": 1036800,
+      "epoch": 11,
+      "kind": "epoch",
+      "rate": "231481481481481",
+      "start": 1033200
+    },
+    {
+      "at": 1036800,
+      "cutoff": 1036800,
+      "funding_q": "2083333333333329000000000",
+      "kind": "sync",
+      "premium_q": "0",
+      "who": "trader1"
+    },
+    {
+      "at": 1036800,
+      "cutoff": 1036800,
+      "funding_q": "-2083333333333329000000000",
+      "kind": "sync",
+      "premium_q": "0",
+      "who": "trader2"
+    },
+    {
+      "at": 1036800,
+      "cutoff": 1036800,
+      "funding_q": "-2083333333333329000000000",
+      "kind": "sync",
+      "premium_q": "0",
+      "who": "trader3"
+    },
+    {
+      "at": 1036800,
+      "cutoff": 1036800,
+      "funding_q": "2083333333333329000000000",
+      "kind": "sync",
+      "premium_q": "0",
+      "who": "trader4"
+    },
+    {
+      "at": 1036800,
+      "index_wad": "500000000000000000",
+      "kind": "prices",
+      "mark_wad": "520000000000000000"
+    },
+    {
+      "at": 1036800,
+      "budget_q": "4166666666666658000000000",
+      "end": 1040400,
+      "epoch": 12,
+      "kind": "epoch",
+      "rate": "231481481481481",
+      "start": 1036800
+    },
+    {
+      "at": 1040400,
+      "cutoff": 1040400,
+      "funding_q": "2083333333333329000000000",
+      "kind": "sync",
+      "premium_q": "0",
+      "who": "trader1"
+    },
+    {
+      "at": 1040400,
+      "cutoff": 1040400,
+      "funding_q": "-2083333333333329000000000",
+      "kind": "sync",
+      "premium_q": "0",
+      "who": "trader2"
+    },
+    {
+      "at": 1040400,
+      "cutoff": 1040400,
+      "funding_q": "-2083333333333329000000000",
+      "kind": "sync",
+      "premium_q": "0",
+      "who": "trader3"
+    },
+    {
+      "at": 1040400,
+      "cutoff": 1040400,
+      "funding_q": "2083333333333329000000000",
+      "kind": "sync",
+      "premium_q": "0",
+      "who": "trader4"
+    },
+    {
+      "at": 1040400,
+      "index_wad": "500000000000000000",
+      "kind": "prices",
+      "mark_wad": "520000000000000000"
+    },
+    {
+      "at": 1040400,
+      "budget_q": "4166666666666658000000000",
+      "end": 1044000,
+      "epoch": 13,
+      "kind": "epoch",
+      "rate": "231481481481481",
+      "start": 1040400
+    },
+    {
+      "at": 1044000,
+      "cutoff": 1044000,
+      "funding_q": "2083333333333329000000000",
+      "kind": "sync",
+      "premium_q": "0",
+      "who": "trader1"
+    },
+    {
+      "at": 1044000,
+      "cutoff": 1044000,
+      "funding_q": "-2083333333333329000000000",
+      "kind": "sync",
+      "premium_q": "0",
+      "who": "trader2"
+    },
+    {
+      "at": 1044000,
+      "cutoff": 1044000,
+      "funding_q": "-2083333333333329000000000",
+      "kind": "sync",
+      "premium_q": "0",
+      "who": "trader3"
+    },
+    {
+      "at": 1044000,
+      "cutoff": 1044000,
+      "funding_q": "2083333333333329000000000",
+      "kind": "sync",
+      "premium_q": "0",
+      "who": "trader4"
+    },
+    {
+      "at": 1044000,
+      "index_wad": "500000000000000000",
+      "kind": "prices",
+      "mark_wad": "520000000000000000"
+    },
+    {
+      "at": 1044000,
+      "budget_q": "4166666666666658000000000",
+      "end": 1047600,
+      "epoch": 14,
+      "kind": "epoch",
+      "rate": "231481481481481",
+      "start": 1044000
+    },
+    {
+      "at": 1047600,
+      "cutoff": 1047600,
+      "funding_q": "2083333333333329000000000",
+      "kind": "sync",
+      "premium_q": "0",
+      "who": "trader1"
+    },
+    {
+      "at": 1047600,
+      "cutoff": 1047600,
+      "funding_q": "-2083333333333329000000000",
+      "kind": "sync",
+      "premium_q": "0",
+      "who": "trader2"
+    },
+    {
+      "at": 1047600,
+      "cutoff": 1047600,
+      "funding_q": "-2083333333333329000000000",
+      "kind": "sync",
+      "premium_q": "0",
+      "who": "trader3"
+    },
+    {
+      "at": 1047600,
+      "cutoff": 1047600,
+      "funding_q": "2083333333333329000000000",
+      "kind": "sync",
+      "premium_q": "0",
+      "who": "trader4"
+    },
+    {
+      "at": 1047600,
+      "index_wad": "500000000000000000",
+      "kind": "prices",
+      "mark_wad": "520000000000000000"
+    },
+    {
+      "at": 1047600,
+      "budget_q": "4166666666666658000000000",
+      "end": 1051200,
+      "epoch": 15,
+      "kind": "epoch",
+      "rate": "231481481481481",
+      "start": 1047600
+    },
+    {
+      "at": 1051200,
+      "cutoff": 1051200,
+      "funding_q": "2083333333333329000000000",
+      "kind": "sync",
+      "premium_q": "0",
+      "who": "trader1"
+    },
+    {
+      "at": 1051200,
+      "cutoff": 1051200,
+      "funding_q": "-2083333333333329000000000",
+      "kind": "sync",
+      "premium_q": "0",
+      "who": "trader2"
+    },
+    {
+      "at": 1051200,
+      "cutoff": 1051200,
+      "funding_q": "-2083333333333329000000000",
+      "kind": "sync",
+      "premium_q": "0",
+      "who": "trader3"
+    },
+    {
+      "at": 1051200,
+      "cutoff": 1051200,
+      "funding_q": "2083333333333329000000000",
+      "kind": "sync",
+      "premium_q": "0",
+      "who": "trader4"
+    },
+    {
+      "at": 1051200,
+      "index_wad": "500000000000000000",
+      "kind": "prices",
+      "mark_wad": "520000000000000000"
+    },
+    {
+      "at": 1051200,
+      "budget_q": "4166666666666658000000000",
+      "end": 1054800,
+      "epoch": 16,
+      "kind": "epoch",
+      "rate": "231481481481481",
+      "start": 1051200
+    },
+    {
+      "at": 1054800,
+      "cutoff": 1054800,
+      "funding_q": "2083333333333329000000000",
+      "kind": "sync",
+      "premium_q": "0",
+      "who": "trader1"
+    },
+    {
+      "at": 1054800,
+      "cutoff": 1054800,
+      "funding_q": "-2083333333333329000000000",
+      "kind": "sync",
+      "premium_q": "0",
+      "who": "trader2"
+    },
+    {
+      "at": 1054800,
+      "cutoff": 1054800,
+      "funding_q": "-2083333333333329000000000",
+      "kind": "sync",
+      "premium_q": "0",
+      "who": "trader3"
+    },
+    {
+      "at": 1054800,
+      "cutoff": 1054800,
+      "funding_q": "2083333333333329000000000",
+      "kind": "sync",
+      "premium_q": "0",
+      "who": "trader4"
+    },
+    {
+      "at": 1054800,
+      "index_wad": "500000000000000000",
+      "kind": "prices",
+      "mark_wad": "520000000000000000"
+    },
+    {
+      "at": 1054800,
+      "budget_q": "4166666666666658000000000",
+      "end": 1058400,
+      "epoch": 17,
+      "kind": "epoch",
+      "rate": "231481481481481",
+      "start": 1054800
+    },
+    {
+      "at": 1058400,
+      "cutoff": 1058400,
+      "funding_q": "2083333333333329000000000",
+      "kind": "sync",
+      "premium_q": "0",
+      "who": "trader1"
+    },
+    {
+      "at": 1058400,
+      "cutoff": 1058400,
+      "funding_q": "-2083333333333329000000000",
+      "kind": "sync",
+      "premium_q": "0",
+      "who": "trader2"
+    },
+    {
+      "at": 1058400,
+      "cutoff": 1058400,
+      "funding_q": "-2083333333333329000000000",
+      "kind": "sync",
+      "premium_q": "0",
+      "who": "trader3"
+    },
+    {
+      "at": 1058400,
+      "cutoff": 1058400,
+      "funding_q": "2083333333333329000000000",
+      "kind": "sync",
+      "premium_q": "0",
+      "who": "trader4"
+    },
+    {
+      "at": 1058400,
+      "index_wad": "500000000000000000",
+      "kind": "prices",
+      "mark_wad": "520000000000000000"
+    },
+    {
+      "at": 1058400,
+      "budget_q": "4166666666666658000000000",
+      "end": 1062000,
+      "epoch": 18,
+      "kind": "epoch",
+      "rate": "231481481481481",
+      "start": 1058400
+    },
+    {
+      "at": 1062000,
+      "cutoff": 1062000,
+      "funding_q": "2083333333333329000000000",
+      "kind": "sync",
+      "premium_q": "0",
+      "who": "trader1"
+    },
+    {
+      "at": 1062000,
+      "cutoff": 1062000,
+      "funding_q": "-2083333333333329000000000",
+      "kind": "sync",
+      "premium_q": "0",
+      "who": "trader2"
+    },
+    {
+      "at": 1062000,
+      "cutoff": 1062000,
+      "funding_q": "-2083333333333329000000000",
+      "kind": "sync",
+      "premium_q": "0",
+      "who": "trader3"
+    },
+    {
+      "at": 1062000,
+      "cutoff": 1062000,
+      "funding_q": "2083333333333329000000000",
+      "kind": "sync",
+      "premium_q": "0",
+      "who": "trader4"
+    },
+    {
+      "at": 1062000,
+      "index_wad": "500000000000000000",
+      "kind": "prices",
+      "mark_wad": "520000000000000000"
+    },
+    {
+      "at": 1062000,
+      "budget_q": "4166666666666658000000000",
+      "end": 1065600,
+      "epoch": 19,
+      "kind": "epoch",
+      "rate": "231481481481481",
+      "start": 1062000
+    },
+    {
+      "at": 1065600,
+      "cutoff": 1065600,
+      "funding_q": "2083333333333329000000000",
+      "kind": "sync",
+      "premium_q": "0",
+      "who": "trader1"
+    },
+    {
+      "at": 1065600,
+      "cutoff": 1065600,
+      "funding_q": "-2083333333333329000000000",
+      "kind": "sync",
+      "premium_q": "0",
+      "who": "trader2"
+    },
+    {
+      "at": 1065600,
+      "cutoff": 1065600,
+      "funding_q": "-2083333333333329000000000",
+      "kind": "sync",
+      "premium_q": "0",
+      "who": "trader3"
+    },
+    {
+      "at": 1065600,
+      "cutoff": 1065600,
+      "funding_q": "2083333333333329000000000",
+      "kind": "sync",
+      "premium_q": "0",
+      "who": "trader4"
+    },
+    {
+      "at": 1065600,
+      "index_wad": "500000000000000000",
+      "kind": "prices",
+      "mark_wad": "520000000000000000"
+    },
+    {
+      "at": 1065600,
+      "budget_q": "4166666666666658000000000",
+      "end": 1069200,
+      "epoch": 20,
+      "kind": "epoch",
+      "rate": "231481481481481",
+      "start": 1065600
+    },
+    {
+      "at": 1069200,
+      "cutoff": 1069200,
+      "funding_q": "2083333333333329000000000",
+      "kind": "sync",
+      "premium_q": "0",
+      "who": "trader1"
+    },
+    {
+      "at": 1069200,
+      "cutoff": 1069200,
+      "funding_q": "-2083333333333329000000000",
+      "kind": "sync",
+      "premium_q": "0",
+      "who": "trader2"
+    },
+    {
+      "at": 1069200,
+      "cutoff": 1069200,
+      "funding_q": "-2083333333333329000000000",
+      "kind": "sync",
+      "premium_q": "0",
+      "who": "trader3"
+    },
+    {
+      "at": 1069200,
+      "cutoff": 1069200,
+      "funding_q": "2083333333333329000000000",
+      "kind": "sync",
+      "premium_q": "0",
+      "who": "trader4"
+    },
+    {
+      "at": 1069200,
+      "index_wad": "500000000000000000",
+      "kind": "prices",
+      "mark_wad": "520000000000000000"
+    },
+    {
+      "at": 1069200,
+      "budget_q": "4166666666666658000000000",
+      "end": 1072800,
+      "epoch": 21,
+      "kind": "epoch",
+      "rate": "231481481481481",
+      "start": 1069200
+    },
+    {
+      "at": 1072800,
+      "cutoff": 1072800,
+      "funding_q": "2083333333333329000000000",
+      "kind": "sync",
+      "premium_q": "0",
+      "who": "trader1"
+    },
+    {
+      "at": 1072800,
+      "cutoff": 1072800,
+      "funding_q": "-2083333333333329000000000",
+      "kind": "sync",
+      "premium_q": "0",
+      "who": "trader2"
+    },
+    {
+      "at": 1072800,
+      "cutoff": 1072800,
+      "funding_q": "-2083333333333329000000000",
+      "kind": "sync",
+      "premium_q": "0",
+      "who": "trader3"
+    },
+    {
+      "at": 1072800,
+      "cutoff": 1072800,
+      "funding_q": "2083333333333329000000000",
+      "kind": "sync",
+      "premium_q": "0",
+      "who": "trader4"
+    },
+    {
+      "at": 1072800,
+      "index_wad": "500000000000000000",
+      "kind": "prices",
+      "mark_wad": "520000000000000000"
+    },
+    {
+      "at": 1072800,
+      "budget_q": "4166666666666658000000000",
+      "end": 1076400,
+      "epoch": 22,
+      "kind": "epoch",
+      "rate": "231481481481481",
+      "start": 1072800
+    },
+    {
+      "at": 1076400,
+      "cutoff": 1076400,
+      "funding_q": "2083333333333329000000000",
+      "kind": "sync",
+      "premium_q": "0",
+      "who": "trader1"
+    },
+    {
+      "at": 1076400,
+      "cutoff": 1076400,
+      "funding_q": "-2083333333333329000000000",
+      "kind": "sync",
+      "premium_q": "0",
+      "who": "trader2"
+    },
+    {
+      "at": 1076400,
+      "cutoff": 1076400,
+      "funding_q": "-2083333333333329000000000",
+      "kind": "sync",
+      "premium_q": "0",
+      "who": "trader3"
+    },
+    {
+      "at": 1076400,
+      "cutoff": 1076400,
+      "funding_q": "2083333333333329000000000",
+      "kind": "sync",
+      "premium_q": "0",
+      "who": "trader4"
+    },
+    {
+      "at": 1076400,
+      "index_wad": "500000000000000000",
+      "kind": "prices",
+      "mark_wad": "520000000000000000"
+    },
+    {
+      "at": 1076400,
+      "budget_q": "4166666666666658000000000",
+      "end": 1080000,
+      "epoch": 23,
+      "kind": "epoch",
+      "rate": "231481481481481",
+      "start": 1076400
+    },
+    {
+      "at": 1080000,
+      "cutoff": 1080000,
+      "funding_q": "2083333333333329000000000",
+      "kind": "sync",
+      "premium_q": "0",
+      "who": "trader1"
+    },
+    {
+      "at": 1080000,
+      "cutoff": 1080000,
+      "funding_q": "-2083333333333329000000000",
+      "kind": "sync",
+      "premium_q": "0",
+      "who": "trader2"
+    },
+    {
+      "at": 1080000,
+      "cutoff": 1080000,
+      "funding_q": "-2083333333333329000000000",
+      "kind": "sync",
+      "premium_q": "0",
+      "who": "trader3"
+    },
+    {
+      "at": 1080000,
+      "cutoff": 1080000,
+      "funding_q": "2083333333333329000000000",
+      "kind": "sync",
+      "premium_q": "0",
+      "who": "trader4"
+    },
+    {
+      "at": 1080000,
+      "index_wad": "500000000000000000",
+      "kind": "prices",
+      "mark_wad": "520000000000000000"
+    },
+    {
+      "at": 1080000,
+      "budget_q": "4166666666666658000000000",
+      "end": 1083600,
+      "epoch": 24,
+      "kind": "epoch",
+      "rate": "231481481481481",
+      "start": 1080000
+    },
+    {
+      "at": 1083600,
+      "cutoff": 1083600,
+      "funding_q": "2083333333333329000000000",
+      "kind": "sync",
+      "premium_q": "0",
+      "who": "trader1"
+    },
+    {
+      "at": 1083600,
+      "cutoff": 1083600,
+      "funding_q": "-2083333333333329000000000",
+      "kind": "sync",
+      "premium_q": "0",
+      "who": "trader2"
+    },
+    {
+      "at": 1083600,
+      "cutoff": 1083600,
+      "funding_q": "-2083333333333329000000000",
+      "kind": "sync",
+      "premium_q": "0",
+      "who": "trader3"
+    },
+    {
+      "at": 1083600,
+      "cutoff": 1083600,
+      "funding_q": "2083333333333329000000000",
+      "kind": "sync",
+      "premium_q": "0",
+      "who": "trader4"
+    },
+    {
+      "at": 1083600,
+      "index_wad": "500000000000000000",
+      "kind": "prices",
+      "mark_wad": "520000000000000000"
+    },
+    {
+      "at": 1083600,
+      "budget_q": "4166666666666658000000000",
+      "end": 1087200,
+      "epoch": 25,
+      "kind": "epoch",
+      "rate": "231481481481481",
+      "start": 1083600
+    },
+    {
+      "at": 1087200,
+      "cutoff": 1087200,
+      "funding_q": "2083333333333329000000000",
+      "kind": "sync",
+      "premium_q": "0",
+      "who": "trader1"
+    },
+    {
+      "at": 1087200,
+      "cutoff": 1087200,
+      "funding_q": "-2083333333333329000000000",
+      "kind": "sync",
+      "premium_q": "0",
+      "who": "trader2"
+    },
+    {
+      "at": 1087200,
+      "cutoff": 1087200,
+      "funding_q": "-2083333333333329000000000",
+      "kind": "sync",
+      "premium_q": "0",
+      "who": "trader3"
+    },
+    {
+      "at": 1087200,
+      "cutoff": 1087200,
+      "funding_q": "2083333333333329000000000",
+      "kind": "sync",
+      "premium_q": "0",
+      "who": "trader4"
+    },
+    {
+      "at": 1087200,
+      "index_wad": "500000000000000000",
+      "kind": "prices",
+      "mark_wad": "520000000000000000"
+    },
+    {
+      "at": 1087200,
+      "budget_q": "4166666666666658000000000",
+      "end": 1090800,
+      "epoch": 26,
+      "kind": "epoch",
+      "rate": "231481481481481",
+      "start": 1087200
+    },
+    {
+      "at": 1090800,
+      "cutoff": 1090800,
+      "funding_q": "2083333333333329000000000",
+      "kind": "sync",
+      "premium_q": "0",
+      "who": "trader1"
+    },
+    {
+      "at": 1090800,
+      "cutoff": 1090800,
+      "funding_q": "-2083333333333329000000000",
+      "kind": "sync",
+      "premium_q": "0",
+      "who": "trader2"
+    },
+    {
+      "at": 1090800,
+      "cutoff": 1090800,
+      "funding_q": "-2083333333333329000000000",
+      "kind": "sync",
+      "premium_q": "0",
+      "who": "trader3"
+    },
+    {
+      "at": 1090800,
+      "cutoff": 1090800,
+      "funding_q": "2083333333333329000000000",
+      "kind": "sync",
+      "premium_q": "0",
+      "who": "trader4"
+    },
+    {
+      "at": 1090800,
+      "index_wad": "500000000000000000",
+      "kind": "prices",
+      "mark_wad": "520000000000000000"
+    },
+    {
+      "at": 1090800,
+      "budget_q": "4166666666666658000000000",
+      "end": 1094400,
+      "epoch": 27,
+      "kind": "epoch",
+      "rate": "231481481481481",
+      "start": 1090800
+    },
+    {
+      "at": 1094400,
+      "cutoff": 1094400,
+      "funding_q": "2083333333333329000000000",
+      "kind": "sync",
+      "premium_q": "0",
+      "who": "trader1"
+    },
+    {
+      "at": 1094400,
+      "cutoff": 1094400,
+      "funding_q": "-2083333333333329000000000",
+      "kind": "sync",
+      "premium_q": "0",
+      "who": "trader2"
+    },
+    {
+      "at": 1094400,
+      "cutoff": 1094400,
+      "funding_q": "-2083333333333329000000000",
+      "kind": "sync",
+      "premium_q": "0",
+      "who": "trader3"
+    },
+    {
+      "at": 1094400,
+      "cutoff": 1094400,
+      "funding_q": "2083333333333329000000000",
+      "kind": "sync",
+      "premium_q": "0",
+      "who": "trader4"
+    },
+    {
+      "at": 1094400,
+      "index_wad": "500000000000000000",
+      "kind": "prices",
+      "mark_wad": "520000000000000000"
+    },
+    {
+      "at": 1094400,
+      "budget_q": "4166666666666658000000000",
+      "end": 1098000,
+      "epoch": 28,
+      "kind": "epoch",
+      "rate": "231481481481481",
+      "start": 1094400
+    },
+    {
+      "at": 1098000,
+      "cutoff": 1098000,
+      "funding_q": "2083333333333329000000000",
+      "kind": "sync",
+      "premium_q": "0",
+      "who": "trader1"
+    },
+    {
+      "at": 1098000,
+      "cutoff": 1098000,
+      "funding_q": "-2083333333333329000000000",
+      "kind": "sync",
+      "premium_q": "0",
+      "who": "trader2"
+    },
+    {
+      "at": 1098000,
+      "cutoff": 1098000,
+      "funding_q": "-2083333333333329000000000",
+      "kind": "sync",
+      "premium_q": "0",
+      "who": "trader3"
+    },
+    {
+      "at": 1098000,
+      "cutoff": 1098000,
+      "funding_q": "2083333333333329000000000",
+      "kind": "sync",
+      "premium_q": "0",
+      "who": "trader4"
+    },
+    {
+      "at": 1098000,
+      "index_wad": "500000000000000000",
+      "kind": "prices",
+      "mark_wad": "520000000000000000"
+    },
+    {
+      "at": 1098000,
+      "budget_q": "4166666666666658000000000",
+      "end": 1101600,
+      "epoch": 29,
+      "kind": "epoch",
+      "rate": "231481481481481",
+      "start": 1098000
+    },
+    {
+      "at": 1101600,
+      "cutoff": 1101600,
+      "funding_q": "2083333333333329000000000",
+      "kind": "sync",
+      "premium_q": "0",
+      "who": "trader1"
+    },
+    {
+      "at": 1101600,
+      "cutoff": 1101600,
+      "funding_q": "-2083333333333329000000000",
+      "kind": "sync",
+      "premium_q": "0",
+      "who": "trader2"
+    },
+    {
+      "at": 1101600,
+      "cutoff": 1101600,
+      "funding_q": "-2083333333333329000000000",
+      "kind": "sync",
+      "premium_q": "0",
+      "who": "trader3"
+    },
+    {
+      "at": 1101600,
+      "cutoff": 1101600,
+      "funding_q": "2083333333333329000000000",
+      "kind": "sync",
+      "premium_q": "0",
+      "who": "trader4"
+    },
+    {
+      "at": 1101600,
+      "index_wad": "500000000000000000",
+      "kind": "prices",
+      "mark_wad": "520000000000000000"
+    },
+    {
+      "at": 1101600,
+      "budget_q": "4166666666666658000000000",
+      "end": 1105200,
+      "epoch": 30,
+      "kind": "epoch",
+      "rate": "231481481481481",
+      "start": 1101600
+    },
+    {
+      "at": 1105200,
+      "cutoff": 1105200,
+      "funding_q": "2083333333333329000000000",
+      "kind": "sync",
+      "premium_q": "0",
+      "who": "trader1"
+    },
+    {
+      "at": 1105200,
+      "cutoff": 1105200,
+      "funding_q": "-2083333333333329000000000",
+      "kind": "sync",
+      "premium_q": "0",
+      "who": "trader2"
+    },
+    {
+      "at": 1105200,
+      "cutoff": 1105200,
+      "funding_q": "-2083333333333329000000000",
+      "kind": "sync",
+      "premium_q": "0",
+      "who": "trader3"
+    },
+    {
+      "at": 1105200,
+      "cutoff": 1105200,
+      "funding_q": "2083333333333329000000000",
+      "kind": "sync",
+      "premium_q": "0",
+      "who": "trader4"
+    },
+    {
+      "at": 1105200,
+      "index_wad": "500000000000000000",
+      "kind": "prices",
+      "mark_wad": "519700460829493087"
+    },
+    {
+      "at": 1105200,
+      "budget_q": "4104262672811046000000000",
+      "end": 1108800,
+      "epoch": 31,
+      "kind": "epoch",
+      "rate": "228014592933947",
+      "start": 1105200
+    },
+    {
+      "at": 1108800,
+      "cutoff": 1108800,
+      "funding_q": "2052131336405523000000000",
+      "kind": "sync",
+      "premium_q": "0",
+      "who": "trader1"
+    },
+    {
+      "at": 1108800,
+      "cutoff": 1108800,
+      "funding_q": "-2052131336405523000000000",
+      "kind": "sync",
+      "premium_q": "0",
+      "who": "trader2"
+    },
+    {
+      "at": 1108800,
+      "cutoff": 1108800,
+      "funding_q": "-2052131336405523000000000",
+      "kind": "sync",
+      "premium_q": "0",
+      "who": "trader3"
+    },
+    {
+      "at": 1108800,
+      "cutoff": 1108800,
+      "funding_q": "2052131336405523000000000",
+      "kind": "sync",
+      "premium_q": "0",
+      "who": "trader4"
+    },
+    {
+      "at": 1108800,
+      "index_wad": "500000000000000000",
+      "kind": "prices",
+      "mark_wad": "518663594470046082"
+    },
+    {
+      "at": 1108800,
+      "budget_q": "3888248847926256000000000",
+      "end": 1112400,
+      "epoch": 32,
+      "kind": "epoch",
+      "rate": "216013824884792",
+      "start": 1108800
+    },
+    {
+      "at": 1112400,
+      "cutoff": 1112400,
+      "funding_q": "1944124423963128000000000",
+      "kind": "sync",
+      "premium_q": "0",
+      "who": "trader1"
+    },
+    {
+      "at": 1112400,
+      "cutoff": 1112400,
+      "funding_q": "-1944124423963128000000000",
+      "kind": "sync",
+      "premium_q": "0",
+      "who": "trader2"
+    },
+    {
+      "at": 1112400,
+      "cutoff": 1112400,
+      "funding_q": "-1944124423963128000000000",
+      "kind": "sync",
+      "premium_q": "0",
+      "who": "trader3"
+    },
+    {
+      "at": 1112400,
+      "cutoff": 1112400,
+      "funding_q": "1944124423963128000000000",
+      "kind": "sync",
+      "premium_q": "0",
+      "who": "trader4"
+    },
+    {
+      "at": 1112400,
+      "index_wad": "500000000000000000",
+      "kind": "prices",
+      "mark_wad": "517626728110599078"
+    },
+    {
+      "at": 1112400,
+      "budget_q": "3672235023041466000000000",
+      "end": 1116000,
+      "epoch": 33,
+      "kind": "epoch",
+      "rate": "204013056835637",
+      "start": 1112400
+    },
+    {
+      "at": 1116000,
+      "cutoff": 1116000,
+      "funding_q": "1836117511520733000000000",
+      "kind": "sync",
+      "premium_q": "0",
+      "who": "trader1"
+    },
+    {
+      "at": 1116000,
+      "cutoff": 1116000,
+      "funding_q": "-1836117511520733000000000",
+      "kind": "sync",
+      "premium_q": "0",
+      "who": "trader2"
+    },
+    {
+      "at": 1116000,
+      "cutoff": 1116000,
+      "funding_q": "-1836117511520733000000000",
+      "kind": "sync",
+      "premium_q": "0",
+      "who": "trader3"
+    },
+    {
+      "at": 1116000,
+      "cutoff": 1116000,
+      "funding_q": "1836117511520733000000000",
+      "kind": "sync",
+      "premium_q": "0",
+      "who": "trader4"
+    },
+    {
+      "at": 1116000,
+      "index_wad": "500000000000000000",
+      "kind": "prices",
+      "mark_wad": "516589861751152073"
+    },
+    {
+      "at": 1116000,
+      "budget_q": "3456221198156676000000000",
+      "end": 1119600,
+      "epoch": 34,
+      "kind": "epoch",
+      "rate": "192012288786482",
+      "start": 1116000
+    },
+    {
+      "at": 1119600,
+      "cutoff": 1119600,
+      "funding_q": "1728110599078338000000000",
+      "kind": "sync",
+      "premium_q": "0",
+      "who": "trader1"
+    },
+    {
+      "at": 1119600,
+      "cutoff": 1119600,
+      "funding_q": "-1728110599078338000000000",
+      "kind": "sync",
+      "premium_q": "0",
+      "who": "trader2"
+    },
+    {
+      "at": 1119600,
+      "cutoff": 1119600,
+      "funding_q": "-1728110599078338000000000",
+      "kind": "sync",
+      "premium_q": "0",
+      "who": "trader3"
+    },
+    {
+      "at": 1119600,
+      "cutoff": 1119600,
+      "funding_q": "1728110599078338000000000",
+      "kind": "sync",
+      "premium_q": "0",
+      "who": "trader4"
+    },
+    {
+      "at": 1119600,
+      "index_wad": "500000000000000000",
+      "kind": "prices",
+      "mark_wad": "515552995391705069"
+    },
+    {
+      "at": 1119600,
+      "budget_q": "3240207373271886000000000",
+      "end": 1123200,
+      "epoch": 35,
+      "kind": "epoch",
+      "rate": "180011520737327",
+      "start": 1119600
+    },
+    {
+      "at": 1123200,
+      "cutoff": 1123200,
+      "funding_q": "1620103686635943000000000",
+      "kind": "sync",
+      "premium_q": "0",
+      "who": "trader1"
+    },
+    {
+      "at": 1123200,
+      "cutoff": 1123200,
+      "funding_q": "-1620103686635943000000000",
+      "kind": "sync",
+      "premium_q": "0",
+      "who": "trader2"
+    },
+    {
+      "at": 1123200,
+      "cutoff": 1123200,
+      "funding_q": "-1620103686635943000000000",
+      "kind": "sync",
+      "premium_q": "0",
+      "who": "trader3"
+    },
+    {
+      "at": 1123200,
+      "cutoff": 1123200,
+      "funding_q": "1620103686635943000000000",
+      "kind": "sync",
+      "premium_q": "0",
+      "who": "trader4"
+    },
+    {
+      "at": 1123200,
+      "index_wad": "500000000000000000",
+      "kind": "prices",
+      "mark_wad": "514516129032258064"
+    },
+    {
+      "at": 1123200,
+      "budget_q": "3024193548387096000000000",
+      "end": 1126800,
+      "epoch": 36,
+      "kind": "epoch",
+      "rate": "168010752688172",
+      "start": 1123200
+    },
+    {
+      "at": 1126800,
+      "cutoff": 1126800,
+      "funding_q": "1512096774193548000000000",
+      "kind": "sync",
+      "premium_q": "0",
+      "who": "trader1"
+    },
+    {
+      "at": 1126800,
+      "cutoff": 1126800,
+      "funding_q": "-1512096774193548000000000",
+      "kind": "sync",
+      "premium_q": "0",
+      "who": "trader2"
+    },
+    {
+      "at": 1126800,
+      "cutoff": 1126800,
+      "funding_q": "-1512096774193548000000000",
+      "kind": "sync",
+      "premium_q": "0",
+      "who": "trader3"
+    },
+    {
+      "at": 1126800,
+      "cutoff": 1126800,
+      "funding_q": "1512096774193548000000000",
+      "kind": "sync",
+      "premium_q": "0",
+      "who": "trader4"
+    },
+    {
+      "at": 1126800,
+      "index_wad": "500000000000000000",
+      "kind": "prices",
+      "mark_wad": "513479262672811059"
+    },
+    {
+      "at": 1126800,
+      "budget_q": "2808179723502288000000000",
+      "end": 1130400,
+      "epoch": 37,
+      "kind": "epoch",
+      "rate": "156009984639016",
+      "start": 1126800
+    },
+    {
+      "at": 1130400,
+      "cutoff": 1130400,
+      "funding_q": "1404089861751144000000000",
+      "kind": "sync",
+      "premium_q": "0",
+      "who": "trader1"
+    },
+    {
+      "at": 1130400,
+      "cutoff": 1130400,
+      "funding_q": "-1404089861751144000000000",
+      "kind": "sync",
+      "premium_q": "0",
+      "who": "trader2"
+    },
+    {
+      "at": 1130400,
+      "cutoff": 1130400,
+      "funding_q": "-1404089861751144000000000",
+      "kind": "sync",
+      "premium_q": "0",
+      "who": "trader3"
+    },
+    {
+      "at": 1130400,
+      "cutoff": 1130400,
+      "funding_q": "1404089861751144000000000",
+      "kind": "sync",
+      "premium_q": "0",
+      "who": "trader4"
+    },
+    {
+      "at": 1130400,
+      "index_wad": "500000000000000000",
+      "kind": "prices",
+      "mark_wad": "512442396313364055"
+    },
+    {
+      "at": 1130400,
+      "budget_q": "0",
+      "end": 1134000,
+      "epoch": 38,
+      "kind": "epoch",
+      "rate": "0",
+      "start": 1130400
+    },
+    {
+      "at": 1130460,
+      "cutoff": 1130460,
+      "funding_q": "0",
+      "kind": "sync",
+      "premium_q": "0",
+      "who": "trader1"
+    },
+    {
+      "at": 1130460,
+      "cutoff": 1130460,
+      "funding_q": "0",
+      "kind": "sync",
+      "premium_q": "0",
+      "who": "trader2"
+    },
+    {
+      "at": 1130460,
+      "cutoff": 1130460,
+      "funding_q": "0",
+      "kind": "sync",
+      "premium_q": "0",
+      "who": "trader3"
+    },
+    {
+      "at": 1130460,
+      "cutoff": 1130460,
+      "funding_q": "0",
+      "kind": "sync",
+      "premium_q": "0",
+      "who": "trader4"
+    },
+    {
+      "at": 1134000,
+      "cutoff": 1134000,
+      "funding_q": "0",
+      "kind": "sync",
+      "premium_q": "0",
+      "who": "trader1"
+    },
+    {
+      "at": 1134000,
+      "cutoff": 1134000,
+      "funding_q": "0",
+      "kind": "sync",
+      "premium_q": "0",
+      "who": "trader2"
+    },
+    {
+      "at": 1134000,
+      "cutoff": 1134000,
+      "funding_q": "0",
+      "kind": "sync",
+      "premium_q": "0",
+      "who": "trader3"
+    },
+    {
+      "at": 1134000,
+      "cutoff": 1134000,
+      "funding_q": "0",
+      "kind": "sync",
+      "premium_q": "0",
+      "who": "trader4"
+    },
+    {
+      "at": 1134000,
+      "index_wad": "500000000000000000",
+      "kind": "prices",
+      "mark_wad": "511405529953917050"
+    },
+    {
+      "at": 1134000,
+      "budget_q": "0",
+      "end": 1137600,
+      "epoch": 39,
+      "kind": "epoch",
+      "rate": "0",
+      "start": 1134000
+    },
+    {
+      "at": 1137600,
+      "cutoff": 1137600,
+      "funding_q": "0",
+      "kind": "sync",
+      "premium_q": "0",
+      "who": "trader1"
+    },
+    {
+      "at": 1137600,
+      "cutoff": 1137600,
+      "funding_q": "0",
+      "kind": "sync",
+      "premium_q": "0",
+      "who": "trader2"
+    },
+    {
+      "at": 1137600,
+      "cutoff": 1137600,
+      "funding_q": "0",
+      "kind": "sync",
+      "premium_q": "0",
+      "who": "trader3"
+    },
+    {
+      "at": 1137600,
+      "cutoff": 1137600,
+      "funding_q": "0",
+      "kind": "sync",
+      "premium_q": "0",
+      "who": "trader4"
+    },
+    {
+      "at": 1137600,
+      "index_wad": "500000000000000000",
+      "kind": "prices",
+      "mark_wad": "510368663594470046"
+    },
+    {
+      "at": 1137600,
+      "budget_q": "0",
+      "end": 1141200,
+      "epoch": 40,
+      "kind": "epoch",
+      "rate": "0",
+      "start": 1137600
+    },
+    {
+      "at": 1141200,
+      "cutoff": 1141200,
+      "funding_q": "0",
+      "kind": "sync",
+      "premium_q": "0",
+      "who": "trader1"
+    },
+    {
+      "at": 1141200,
+      "cutoff": 1141200,
+      "funding_q": "0",
+      "kind": "sync",
+      "premium_q": "0",
+      "who": "trader2"
+    },
+    {
+      "at": 1141200,
+      "cutoff": 1141200,
+      "funding_q": "0",
+      "kind": "sync",
+      "premium_q": "0",
+      "who": "trader3"
+    },
+    {
+      "at": 1141200,
+      "cutoff": 1141200,
+      "funding_q": "0",
+      "kind": "sync",
+      "premium_q": "0",
+      "who": "trader4"
+    },
+    {
+      "at": 1141200,
+      "index_wad": "500000000000000000",
+      "kind": "prices",
+      "mark_wad": "509331797235023041"
+    },
+    {
+      "at": 1141200,
+      "budget_q": "0",
+      "end": 1144800,
+      "epoch": 41,
+      "kind": "epoch",
+      "rate": "0",
+      "start": 1141200
+    },
+    {
+      "at": 1144800,
+      "cutoff": 1144800,
+      "funding_q": "0",
+      "kind": "sync",
+      "premium_q": "0",
+      "who": "trader1"
+    },
+    {
+      "at": 1144800,
+      "cutoff": 1144800,
+      "funding_q": "0",
+      "kind": "sync",
+      "premium_q": "0",
+      "who": "trader2"
+    },
+    {
+      "at": 1144800,
+      "cutoff": 1144800,
+      "funding_q": "0",
+      "kind": "sync",
+      "premium_q": "0",
+      "who": "trader3"
+    },
+    {
+      "at": 1144800,
+      "cutoff": 1144800,
+      "funding_q": "0",
+      "kind": "sync",
+      "premium_q": "0",
+      "who": "trader4"
+    },
+    {
+      "at": 1144800,
+      "index_wad": "500000000000000000",
+      "kind": "prices",
+      "mark_wad": "508294930875576036"
+    },
+    {
+      "at": 1144800,
+      "budget_q": "0",
+      "end": 1148400,
+      "epoch": 42,
+      "kind": "epoch",
+      "rate": "0",
+      "start": 1144800
+    },
+    {
+      "at": 1148400,
+      "cutoff": 1148400,
+      "funding_q": "0",
+      "kind": "sync",
+      "premium_q": "0",
+      "who": "trader1"
+    },
+    {
+      "at": 1148400,
+      "cutoff": 1148400,
+      "funding_q": "0",
+      "kind": "sync",
+      "premium_q": "0",
+      "who": "trader2"
+    },
+    {
+      "at": 1148400,
+      "cutoff": 1148400,
+      "funding_q": "0",
+      "kind": "sync",
+      "premium_q": "0",
+      "who": "trader3"
+    },
+    {
+      "at": 1148400,
+      "cutoff": 1148400,
+      "funding_q": "0",
+      "kind": "sync",
+      "premium_q": "0",
+      "who": "trader4"
+    },
+    {
+      "at": 1148400,
+      "index_wad": "500000000000000000",
+      "kind": "prices",
+      "mark_wad": "507258064516129032"
+    },
+    {
+      "at": 1148400,
+      "budget_q": "0",
+      "end": 1152000,
+      "epoch": 43,
+      "kind": "epoch",
+      "rate": "0",
+      "start": 1148400
+    },
+    {
+      "at": 1152000,
+      "cutoff": 1152000,
+      "funding_q": "0",
+      "kind": "sync",
+      "premium_q": "0",
+      "who": "trader1"
+    },
+    {
+      "at": 1152000,
+      "cutoff": 1152000,
+      "funding_q": "0",
+      "kind": "sync",
+      "premium_q": "0",
+      "who": "trader2"
+    },
+    {
+      "at": 1152000,
+      "cutoff": 1152000,
+      "funding_q": "0",
+      "kind": "sync",
+      "premium_q": "0",
+      "who": "trader3"
+    },
+    {
+      "at": 1152000,
+      "cutoff": 1152000,
+      "funding_q": "0",
+      "kind": "sync",
+      "premium_q": "0",
+      "who": "trader4"
+    },
+    {
+      "at": 1152000,
+      "index_wad": "500000000000000000",
+      "kind": "prices",
+      "mark_wad": "506221198156682027"
+    },
+    {
+      "at": 1152000,
+      "budget_q": "0",
+      "end": 1155600,
+      "epoch": 44,
+      "kind": "epoch",
+      "rate": "0",
+      "start": 1152000
+    },
+    {
+      "at": 1155600,
+      "cutoff": 1155600,
+      "funding_q": "0",
+      "kind": "sync",
+      "premium_q": "0",
+      "who": "trader1"
+    },
+    {
+      "at": 1155600,
+      "cutoff": 1155600,
+      "funding_q": "0",
+      "kind": "sync",
+      "premium_q": "0",
+      "who": "trader2"
+    },
+    {
+      "at": 1155600,
+      "cutoff": 1155600,
+      "funding_q": "0",
+      "kind": "sync",
+      "premium_q": "0",
+      "who": "trader3"
+    },
+    {
+      "at": 1155600,
+      "cutoff": 1155600,
+      "funding_q": "0",
+      "kind": "sync",
+      "premium_q": "0",
+      "who": "trader4"
+    },
+    {
+      "at": 1155600,
+      "index_wad": "500000000000000000",
+      "kind": "prices",
+      "mark_wad": "505184331797235023"
+    },
+    {
+      "at": 1155600,
+      "budget_q": "0",
+      "end": 1159200,
+      "epoch": 45,
+      "kind": "epoch",
+      "rate": "0",
+      "start": 1155600
+    },
+    {
+      "at": 1159200,
+      "cutoff": 1159200,
+      "funding_q": "0",
+      "kind": "sync",
+      "premium_q": "0",
+      "who": "trader1"
+    },
+    {
+      "at": 1159200,
+      "cutoff": 1159200,
+      "funding_q": "0",
+      "kind": "sync",
+      "premium_q": "0",
+      "who": "trader2"
+    },
+    {
+      "at": 1159200,
+      "cutoff": 1159200,
+      "funding_q": "0",
+      "kind": "sync",
+      "premium_q": "0",
+      "who": "trader3"
+    },
+    {
+      "at": 1159200,
+      "cutoff": 1159200,
+      "funding_q": "0",
+      "kind": "sync",
+      "premium_q": "0",
+      "who": "trader4"
+    },
+    {
+      "at": 1159200,
+      "index_wad": "500000000000000000",
+      "kind": "prices",
+      "mark_wad": "504147465437788018"
+    },
+    {
+      "at": 1159200,
+      "budget_q": "0",
+      "end": 1162800,
+      "epoch": 46,
+      "kind": "epoch",
+      "rate": "0",
+      "start": 1159200
+    },
+    {
+      "at": 1162800,
+      "cutoff": 1162800,
+      "funding_q": "0",
+      "kind": "sync",
+      "premium_q": "0",
+      "who": "trader1"
+    },
+    {
+      "at": 1162800,
+      "cutoff": 1162800,
+      "funding_q": "0",
+      "kind": "sync",
+      "premium_q": "0",
+      "who": "trader2"
+    },
+    {
+      "at": 1162800,
+      "cutoff": 1162800,
+      "funding_q": "0",
+      "kind": "sync",
+      "premium_q": "0",
+      "who": "trader3"
+    },
+    {
+      "at": 1162800,
+      "cutoff": 1162800,
+      "funding_q": "0",
+      "kind": "sync",
+      "premium_q": "0",
+      "who": "trader4"
+    },
+    {
+      "at": 1162800,
+      "index_wad": "500000000000000000",
+      "kind": "prices",
+      "mark_wad": "503110599078341013"
+    },
+    {
+      "at": 1162800,
+      "budget_q": "0",
+      "end": 1166400,
+      "epoch": 47,
+      "kind": "epoch",
+      "rate": "0",
+      "start": 1162800
+    },
+    {
+      "at": 1166400,
+      "cutoff": 1166400,
+      "funding_q": "0",
+      "kind": "sync",
+      "premium_q": "0",
+      "who": "trader1"
+    },
+    {
+      "at": 1166400,
+      "cutoff": 1166400,
+      "funding_q": "0",
+      "kind": "sync",
+      "premium_q": "0",
+      "who": "trader2"
+    },
+    {
+      "at": 1166400,
+      "cutoff": 1166400,
+      "funding_q": "0",
+      "kind": "sync",
+      "premium_q": "0",
+      "who": "trader3"
+    },
+    {
+      "at": 1166400,
+      "cutoff": 1166400,
+      "funding_q": "0",
+      "kind": "sync",
+      "premium_q": "0",
+      "who": "trader4"
+    },
+    {
+      "at": 1166400,
+      "index_wad": "500000000000000000",
+      "kind": "prices",
+      "mark_wad": "502073732718894009"
+    },
+    {
+      "at": 1166400,
+      "budget_q": "0",
+      "end": 1170000,
+      "epoch": 48,
+      "kind": "epoch",
+      "rate": "0",
+      "start": 1166400
+    },
+    {
+      "at": 1170000,
+      "cutoff": 1170000,
+      "funding_q": "0",
+      "kind": "sync",
+      "premium_q": "0",
+      "who": "trader1"
+    },
+    {
+      "at": 1170000,
+      "cutoff": 1170000,
+      "funding_q": "0",
+      "kind": "sync",
+      "premium_q": "0",
+      "who": "trader2"
+    },
+    {
+      "at": 1170000,
+      "cutoff": 1170000,
+      "funding_q": "0",
+      "kind": "sync",
+      "premium_q": "0",
+      "who": "trader3"
+    },
+    {
+      "at": 1170000,
+      "cutoff": 1170000,
+      "funding_q": "0",
+      "kind": "sync",
+      "premium_q": "0",
+      "who": "trader4"
+    },
+    {
+      "at": 1170000,
+      "index_wad": "500000000000000000",
+      "kind": "prices",
+      "mark_wad": "501036866359447004"
+    },
+    {
+      "at": 1170000,
+      "budget_q": "0",
+      "end": 1173600,
+      "epoch": 49,
+      "kind": "epoch",
+      "rate": "0",
+      "start": 1170000
+    },
+    {
+      "at": 1170060,
+      "cutoff": 1170060,
+      "funding_q": "0",
+      "kind": "sync",
+      "premium_q": "0",
+      "who": "trader3"
+    },
+    {
+      "at": 1170060,
+      "cutoff": 1170060,
+      "funding_q": "0",
+      "kind": "sync",
+      "premium_q": "0",
+      "who": "trader1"
+    },
+    {
+      "at": 1170060,
+      "cutoff": 1170060,
+      "funding_q": "0",
+      "kind": "sync",
+      "premium_q": "0",
+      "who": "trader1"
+    },
+    {
+      "at": 1170060,
+      "cutoff": 1170060,
+      "funding_q": "0",
+      "kind": "sync",
+      "premium_q": "0",
+      "who": "trader1"
+    }
+  ],
+  "settlements": [
+    {
+      "events": [
+        {
+          "at": 1173600,
+          "cutoff": 1173600,
+          "funding_q": "0",
+          "kind": "sync",
+          "premium_q": "0",
+          "who": "trader1"
+        },
+        {
+          "at": 1173600,
+          "cutoff": 1173600,
+          "funding_q": "0",
+          "kind": "sync",
+          "premium_q": "0",
+          "who": "trader2"
+        },
+        {
+          "at": 1173600,
+          "cutoff": 1173600,
+          "funding_q": "0",
+          "kind": "sync",
+          "premium_q": "0",
+          "who": "trader3"
+        },
+        {
+          "at": 1173600,
+          "cutoff": 1173600,
+          "funding_q": "0",
+          "kind": "sync",
+          "premium_q": "0",
+          "who": "trader4"
+        }
+      ],
+      "lp_atoms": "100000052488",
+      "outcome": 1,
+      "trader_atoms": [
+        "5127038133",
+        "2870409380",
+        "998872930107",
+        "1001129569892"
+      ],
+      "treasury_claim_atoms": "0"
+    },
+    {
+      "events": [
+        {
+          "at": 1173600,
+          "cutoff": 1173600,
+          "funding_q": "0",
+          "kind": "sync",
+          "premium_q": "0",
+          "who": "trader1"
+        },
+        {
+          "at": 1173600,
+          "cutoff": 1173600,
+          "funding_q": "0",
+          "kind": "sync",
+          "premium_q": "0",
+          "who": "trader2"
+        },
+        {
+          "at": 1173600,
+          "cutoff": 1173600,
+          "funding_q": "0",
+          "kind": "sync",
+          "premium_q": "0",
+          "who": "trader3"
+        },
+        {
+          "at": 1173600,
+          "cutoff": 1173600,
+          "funding_q": "0",
+          "kind": "sync",
+          "premium_q": "0",
+          "who": "trader4"
+        }
+      ],
+      "lp_atoms": "100000052488",
+      "outcome": 0,
+      "trader_atoms": [
+        "2627038133",
+        "5370409380",
+        "1001372930107",
+        "998629569892"
+      ],
+      "treasury_claim_atoms": "0"
+    },
+    {
+      "events": [
+        {
+          "at": 1173600,
+          "cutoff": 1173600,
+          "funding_q": "0",
+          "kind": "sync",
+          "premium_q": "0",
+          "who": "trader1"
+        },
+        {
+          "at": 1173600,
+          "cutoff": 1173600,
+          "funding_q": "0",
+          "kind": "sync",
+          "premium_q": "0",
+          "who": "trader2"
+        },
+        {
+          "at": 1173600,
+          "cutoff": 1173600,
+          "funding_q": "0",
+          "kind": "sync",
+          "premium_q": "0",
+          "who": "trader3"
+        },
+        {
+          "at": 1173600,
+          "cutoff": 1173600,
+          "funding_q": "0",
+          "kind": "sync",
+          "premium_q": "0",
+          "who": "trader4"
+        }
+      ],
+      "lp_atoms": "100000052488",
+      "outcome": "invalid",
+      "trader_atoms": [
+        "3877038133",
+        "4120409380",
+        "1000122930107",
+        "999879569892"
+      ],
+      "treasury_claim_atoms": "0"
+    }
+  ],
+  "reference": {
+    "verdict": "match",
+    "checked": 1671
+  }
+}

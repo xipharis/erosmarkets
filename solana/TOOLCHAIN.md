@@ -25,6 +25,7 @@ Exact versions only. Each was checked on 2026-11-29 against the source listed. C
 |---|---|---|---|
 | `@solana/kit` | 8.6.0 *(added in CP09)* | GitHub release `anza-xyz/kit` v8.6.0 (2026-10-28); npm `latest` | |
 | `@anchor-lang/core` | 1.2.2 *(added in CP09)* | npm `latest` | The TS client for Anchor 1.x (renamed from `@coral-xyz/anchor`). |
+| Privy Solana SDK | **`@privy-io/react-auth` 3.47.0**, imported from its `@privy-io/react-auth/solana` subpath *(used from CP12)* | npm registry, checked 2026-11-30: there is no separate `@privy-io/solana` package (404); `@privy-io/react-auth` 3.47.0 (published 2026-10-02) exports `./solana` and lists `@solana/kit >=3.0.3`, `@solana-program/system >=0.8.0`, `@solana-program/token >=0.6.0` and `@solana-program/memo >=0.8.0` as peers. npm `latest` is 3.52.1 (2026-11-24). | One package serves both chains, so the pin is the frontend's existing exact pin (`frontend/package.json`) and the EVM path is unchanged. Moving to 3.52.1 is its own commit with an R4 and R12 run. |
 | Codama | `codama` 1.11.0, `@codama/renderers-js` 2.9.1 *(added in CP09)* | npm `latest` dist-tags | 2.0 is a release candidate and is not used. |
 | Node | unchanged: frontend `engines >=22`, Docker `node:24.21.0` | existing repo pins | Local machine: v25.9.0. |
 | Bun | 1.3.13 | existing Dockerfile pin; matches local | |
