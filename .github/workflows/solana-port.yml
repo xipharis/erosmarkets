@@ -133,14 +133,20 @@ jobs:
         run: sh clients/preview-math/build.sh && npm test --prefix clients/preview-math
 
   solana-sbf:
-    name: Solana on-chain build + CU benchmark (Agave 4.1.2, platform-tools v1.57)
+    name: Solana on-chain build + CU benchmark (Agave 4.1.2, platform-tools v1.57) + R7/R8
     runs-on: ubuntu-24.04
-    timeout-minutes: 25
+    timeout-minutes: 40
     defaults:
       run:
         working-directory: solana
     steps:
       - uses: actions/checkout@v4
+        with:
+          # R8 runs the unchanged Solidity engine (forge-std, solady).
+          submodules: true
+      - uses: foundry-rs/foundry-toolchain@v1
+        with:
+          version: v1.8.3
       - name: Cache Agave CLI and platform-tools
         id: agave-cache
         uses: actions/cache@v4
@@ -173,3 +179,7 @@ jobs:
         run: cargo test -p eros-math-bench --test cu -- --nocapture
       - name: R7 engine program workflow tests + CU snapshot (CP05; LiteSVM over the SBF build, committed IDL)
         run: cargo test -p eros-engine-tests
+      - name: R7 CU regression (CP06; fails above the snapshot + 5% or the 1.4M limit)
+        run: bash scripts/cu-check.sh
+      - name: R8 EVM <-> Solana parity (CP06; every scenario identical on the unchanged BookRiskEngine and the program)
+        run: bash scripts/parity.sh

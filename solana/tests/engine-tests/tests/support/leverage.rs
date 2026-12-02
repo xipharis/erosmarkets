@@ -215,6 +215,8 @@ pub struct Lev {
     /// The market maker and its live quote ids.
     pub mm: Keypair,
     pub live: Vec<u32>,
+    /// (owner, token account) of the reserve LP and the market maker.
+    pub wallets: Vec<(Pk, Pk)>,
 }
 
 /// Seed and activate a market with `traders` funded wallets (already allocated), then bring
@@ -271,7 +273,13 @@ pub fn leveraged_market(env: &mut Env, reserve_usdc: u64, traders: &[(&Keypair, 
     quote(env, &k, &mm, &mut live, 500, 5_000_000);
     feed_sealed(env, &k, end1 + 10, end1 + 70, Q / 2);
     assert!(context(env, &k).mark_ok, "the mark is live");
-    Lev { k, mm, live }
+    let wallets = vec![(lp.pubkey(), lp_t), (mm.pubkey(), mm_t)];
+    Lev {
+        k,
+        mm,
+        live,
+        wallets,
+    }
 }
 
 /// The keeper's `liquidate` instruction.

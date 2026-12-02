@@ -14,7 +14,7 @@ Status values: `not_started` · `in_progress` · `blocked` (say on what) · `unv
 | CP03 | Order book crate | CP02 | done | see turn log | Rust book replays a 900-action Solidity session identically (1,607 lines); invariants and workflows pass; SBF build clean |
 | CP04 | Risk & clearing crate | CP03 | done | `eros-risk`: 89 tests incl. a line-for-line replay of three Solidity `BookRiskEngine` sessions and gates G0–G7 | |
 | CP05 | Engine program | CP04 | done | see turn log (2026-11-30 exit run) | `eros-engine`: 77 instructions (incl. 31 views); 35 LiteSVM workflow tests incl. the IDL-generated account-substitution table, the CU snapshot with leveraged worst cases, and every CP05-named delta test. Bounds lowered by measurement: SD-03a/b/c/d (approved). R4: 7 frontend tests fail on live-RPC state in this environment (frontend unchanged). |
-| CP06 | Engine tests & parity | CP05 | in_progress | | Parity harness and the nine scenarios done (9/9 identical); open: `cu-check.sh`, invariant fuzzing, CI wiring |
+| CP06 | Engine tests & parity | CP05 | done | see turn log | 9 scenarios identical on EVM and Solana (`parity.sh`), `cu-check.sh`, program-level invariant fuzzing (3 seeds), CI R7/R8. CU optimisation deferred by the owner |
 | CP07 | Oracle programs | CP02 | not_started | | |
 | CP08 | Native market on a Solana DEX | CP05, CP07 | not_started | | |
 | CP09 | IDLs, SDKs, manifest | CP05, CP07 | not_started | | |
@@ -475,6 +475,17 @@ Status values: `not_started` · `in_progress` · `blocked` (say on what) · `unv
 - **Tests (command → exit code):** `bash solana/scripts/parity.sh` → 0 (9/9 identical; the Solana driver's checkpoints pass); `cargo fmt --all --check` → 0; `cargo clippy -p eros-engine-tests --all-targets -D warnings` → 0; `scenarios.py --check` → 0.
 - **Real vs mock:** EVM side is the unchanged `BookRiskEngine` with the real `CollateralVault`, MockUSDC and MockResolutionAuthority (as CP04); Solana side the real program, SPL Token and ed25519 precompile in LiteSVM.
 - **Next:** CP06 tasks 4–5 (`cu-check.sh`, program-level invariant fuzzing) and CI wiring of R7/R8.
+
+### 2026-11-30 Claude — CP06 (cu-check, invariant fuzzing, CI) → CP06 done
+- **Did:**
+  - `solana/scripts/cu-check.sh` (task 4): re-measures every instruction and fails above the snapshot + 5%, over 1.4M CU, or on a missing/stale entry (replaces `FORGE_SNAPSHOT_CHECK=true forge test --mc BookGasTest`). Checked to fail: a snapshot entry lowered by 10% → exit 101 naming it.
+  - `tests/engine-tests/tests/fuzz.rs` (task 5): random multi-actor sequences as real transactions on a leveraged market (place of every kind, cancel by id, cancel-all, release, deposit+allocate, withdraw, liquidation with and without a partner, time steps with index walk, book capture and requotes); after every transaction, successful or refused: atom conservation across every wallet and the vault, vault tokens = recognized = free + market atoms, both coverage slacks ≥ 0, net position 0, and book consistency (bitmap ⇔ level, level size = sum of its orders, prev/next/tail links, free list disjoint from queued orders). Seeds `0x45524f530601/02/03`, 150 steps each: 102/116/124 transactions succeeded, 21/15/14 refused, every invariant held.
+  - CI (`solana-port.yml`, on-chain job): R7 `cu-check.sh` and R8 `parity.sh` after the program tests (forge 1.8.3 and the submodules added to that job).
+- **Integration suites → program-level tests (task 3):** `IndexRiseCloseProfit` → `index_rise_close_profit`; `MakerRemainder` → `maker_remainder_and_cancel_all`; `FastStartup` → `fast_startup`; `EndToEnd` / `CombinedSmoke` → `halt_payout_chunks_claim_once`, `invalid_outcome_settlement`, `lifecycle_journey.rs`, `money_journey.rs`; `RealBookIntegration` (leveraged composition) → `direct_5x_entry`, `liquidation_cascade_thin_book`, `fee_escrow_and_keeper_fees`, `keeper_fee.rs`; `ReleaseDefaults` → the release paths in `vault_journey.rs` / `money_journey.rs` and the release preview in `views.rs`; `TestnetRiskSmoke` / `ExerciseTestnetRiskBook` (operational flows) → the tour. Invariant suites → `fuzz.rs`.
+- **CP06 exit criteria:** `bash solana/scripts/parity.sh` → 0 (9/9 identical); `cargo test -p eros-engine-tests` → 0 (in R5, fuzz seeds above); `bash solana/scripts/cu-check.sh` → 0.
+- **Standing suite:** R1 `forge build --sizes` → 0, `FOUNDRY_PROFILE=ci … forge test` → 0 (931 passed, 12 skipped: the engine sessions and the parity harness, which run only under their env flags); R2 → 0 (355); R5 `cargo test --workspace` → 0 (163); R7 → 0; R8 → 0; `cargo fmt --check` → 0; `cargo clippy --workspace --all-targets -D warnings` → 0. R3, R4, R6 not rerun: `reference/`, `frontend/` and `eros-math` unchanged since the CP05 exit run (R3 numpy and R4 live-RPC environment failures as recorded there). R12 skipped (nothing the browser reads changed).
+- **Deferred by the owner (2026-11-30, "optimization later"):** the per-fill and per-close CU optimisation planned for CP06 (to raise SD-03a/b/c bounds back); open, not started.
+- **Next:** CP07 (oracle programs), CP08 needs CP05 + CP07.
 
 Add newest entries at the bottom. Copy this template:
 
