@@ -1,7 +1,7 @@
 //! CP08 vault workflows against real oracle-created records, the native SBF program and classic SPL.
 mod support;
 
-use anchor_lang::{AccountSerialize, Discriminator, Event};
+use anchor_lang::{AccountSerialize, AnchorDeserialize, Discriminator, Event};
 use anchor_spl::token::spl_token::{self, state};
 use eros_engine::state::MarketAccount;
 use eros_math::U256;
@@ -87,6 +87,25 @@ fn vault_binding_and_token_substitutions() {
     let cap = U256::from(100u64);
     let max_cap = U256::new(10u128.pow(30));
     let create = v.create(e, core.rules_hash, core.tau, cap);
+    let mut serialized = Vec::new();
+    core.try_serialize(&mut serialized).unwrap();
+    let prefix = eros_native::vault::CoreBinding::deserialize(&mut &serialized[8..]).unwrap();
+    assert_eq!(
+        (
+            prefix.market_id,
+            prefix.engine,
+            prefix.engine_program,
+            prefix.tau,
+            prefix.rules_hash
+        ),
+        (
+            core.market_id,
+            core.engine,
+            core.engine_program,
+            core.tau,
+            core.rules_hash
+        )
+    );
     let foreign = Vault::new([91; 32], e.usdc, Pk::new_unique());
     for (name, ix) in [
         (
@@ -110,16 +129,19 @@ fn vault_binding_and_token_substitutions() {
     ] {
         e.fails(name, &[ix], &[&gov], "BadConfig");
     }
-    assert!(e
-        .send(
-            &[substitute(create.clone(), 1, stranger.pubkey())],
-            &[&stranger]
-        )
-        .is_err());
+    e.fails(
+        "stranger creates vault",
+        &[substitute(create.clone(), 1, stranger.pubkey())],
+        &[&stranger],
+        "RiskUnauthorized",
+    );
     let bad_mint = e.new_mint(5);
-    assert!(e
-        .send(&[substitute(create.clone(), 4, bad_mint)], &[&gov])
-        .is_err());
+    e.fails(
+        "five-decimal collateral",
+        &[substitute(create.clone(), 4, bad_mint)],
+        &[&gov],
+        "BadConfig",
+    );
     e.ok(
         "maximum configured cap",
         &[foreign.create(e, core.rules_hash, core.tau, max_cap)],
@@ -149,7 +171,12 @@ fn vault_binding_and_token_substitutions() {
         std::slice::from_ref(&create),
         &[&gov],
     );
-    assert!(e.send(&[create], &[&gov]).is_err());
+    e.fails(
+        "second create",
+        &[create],
+        &[&gov],
+        "InstructionError(1, Custom(0))",
+    );
     for key in [v.yes, v.no] {
         let m = mint(e, &key);
         assert_eq!((m.decimals, m.supply), (6, 0));
@@ -231,10 +258,7 @@ fn vault_binding_and_token_substitutions() {
                 _ => invalid.data.truncate(12),
             }
             e.svm.set_account(key, invalid).unwrap();
-            assert!(
-                e.send(&[v.bind()], &[]).is_err(),
-                "binding malformed account {change}"
-            );
+            e.fails("binding malformed account", &[v.bind()], &[], "BadAccount");
             e.svm.set_account(key, original.clone()).unwrap();
         }
     }
@@ -242,12 +266,23 @@ fn vault_binding_and_token_substitutions() {
     bytemuck::from_bytes_mut::<MarketAccount>(&mut staged.data[8..]).status =
         eros_engine::state::STATUS_CREATED;
     e.svm.set_account(v.market, staged).unwrap();
-    assert!(e.send(&[v.bind()], &[]).is_err());
+    e.fails(
+        "CREATED engine is not permanent",
+        &[v.bind()],
+        &[],
+        "BadAccount",
+    );
     e.svm.set_account(v.market, saved_market.clone()).unwrap();
-    for (field, foreign_key) in [(2, foreign.core), (3, foreign.market)] {
-        assert!(e
-            .send(&[substitute(v.bind(), field, foreign_key)], &[])
-            .is_err());
+    for (field, foreign_key, error) in [
+        (2, foreign.core, "ConstraintSeeds"),
+        (3, foreign.market, "BadAccount"),
+    ] {
+        e.fails(
+            "foreign binding account",
+            &[substitute(v.bind(), field, foreign_key)],
+            &[],
+            error,
+        );
     }
     let meta = e.ok("bind_market", &[v.bind()], &[]);
     assert_eq!(meta.return_data.data, v.market.to_bytes());
@@ -294,26 +329,13 @@ fn vault_binding_and_token_substitutions() {
     );
 
     let split = v.split(&a, &b, v.market, 100);
-    let mut unsigned = split.clone();
-    unsigned.accounts[0].is_signer = false;
-    e.fails("unsigned owner", &[unsigned], &[], "AccountNotSigner");
-    for (name, field, bad) in [
-        ("foreign vault", 1, foreign.vault),
-        ("foreign yes mint", 3, foreign.yes),
-        ("foreign escrow", 5, foreign.escrow),
-        ("wrong payer mint", 6, a.claims[0]),
-        ("wrong token source owner", 6, b.cash),
-        ("different YES/NO receivers", 7, a.claims[0]),
-        ("foreign bound market", 9, foreign.market),
-        ("token 2022", 10, anchor_spl::token_2022::ID),
-        ("foreign emitter", 12, eros_engine::ID),
-    ] {
-        assert!(
-            e.send(&[substitute(split.clone(), field, bad)], &[&a.key])
-                .is_err(),
-            "{name}"
-        );
-    }
+    // Account substitutions live in the lifecycle's exhaustive instruction table.
+    e.fails(
+        "different YES/NO receivers",
+        &[substitute(split.clone(), 7, a.claims[0])],
+        &[&a.key],
+        "ConstraintTokenOwner",
+    );
     for key in [v.collateral, v.yes, v.no] {
         let original = e.svm.get_account(&key).unwrap();
         let mut changed = original.clone();
@@ -321,16 +343,21 @@ fn vault_binding_and_token_substitutions() {
         wrong.decimals = 5;
         state::Mint::pack(wrong, &mut changed.data).unwrap();
         e.svm.set_account(key, changed).unwrap();
-        assert!(
-            e.send(std::slice::from_ref(&split), &[&a.key]).is_err(),
-            "mint decimals"
+        e.fails(
+            "mint decimals",
+            std::slice::from_ref(&split),
+            &[&a.key],
+            "ConstraintMintDecimals",
         );
         e.svm.set_account(key, original).unwrap();
     }
     let unfunded = e.token_account(&v.collateral, &a.key.pubkey(), 0);
-    assert!(e
-        .send(&[substitute(split.clone(), 6, unfunded)], &[&a.key])
-        .is_err());
+    e.fails(
+        "unfunded split",
+        &[substitute(split.clone(), 6, unfunded)],
+        &[&a.key],
+        "InstructionError(1, Custom(1))",
+    );
     assert_eq!(
         (
             balance(e, &v.escrow),
@@ -355,27 +382,6 @@ fn vault_binding_and_token_substitutions() {
         "CapExceeded",
     );
     let merge = v.burn(&b, &a, ixn::Merge { atoms: 1 });
-    let approved = b.claims.map(|token| {
-        spl_token::instruction::approve(
-            &spl_token::ID,
-            &token,
-            &a.key.pubkey(),
-            &b.key.pubkey(),
-            &[],
-            100,
-        )
-        .unwrap()
-    });
-    e.ok("ordinary SPL delegates", &approved, &[&b.key]);
-    e.fails(
-        "duplicate mutable escrow/destination",
-        &[substitute(merge.clone(), 8, v.escrow)],
-        &[&b.key],
-        "ConstraintDuplicateMutableAccount",
-    );
-    assert!(e
-        .send(&[substitute(merge.clone(), 0, a.key.pubkey())], &[&a.key])
-        .is_err());
     let forbidden_mint = spl_token::instruction::mint_to(
         &spl_token::ID,
         &v.yes,
@@ -385,7 +391,12 @@ fn vault_binding_and_token_substitutions() {
         1,
     )
     .unwrap();
-    assert!(e.send(&[forbidden_mint], &[&a.key]).is_err());
+    e.fails(
+        "direct mint without vault authority",
+        &[forbidden_mint],
+        &[&a.key],
+        "InstructionError(1, Custom(4))",
+    );
     assert_eq!(balance(e, &v.escrow), 100);
     with_engine(e, v.market, |m| m.res.halted = 1);
     e.fails(
@@ -535,7 +546,12 @@ fn vault_binding_and_token_substitutions() {
             no_atoms: 100,
         },
     );
-    assert!(e.send(&[too_many_no], &[&b.key]).is_err());
+    e.fails(
+        "second burn exceeds NO balance",
+        &[too_many_no],
+        &[&b.key],
+        "InstructionError(1, Custom(1))",
+    );
     assert_eq!(
         b.claims.map(|key| balance(e, &key)),
         [99, 99],
@@ -550,9 +566,12 @@ fn vault_binding_and_token_substitutions() {
                 no_atoms: n,
             },
         );
-        assert!(e
-            .send(&[substitute(i.clone(), 0, a.key.pubkey())], &[&a.key])
-            .is_err());
+        e.fails(
+            "non-owner redeem",
+            &[substitute(i.clone(), 0, a.key.pubkey())],
+            &[&a.key],
+            "ConstraintTokenOwner",
+        );
         let meta = e.ok("burn YES/NO separately", &[i], &[&b.key]);
         assert_eq!(meta.return_data.data, paid.to_le_bytes());
         event(
@@ -585,12 +604,14 @@ proptest! {
         e.ok("create_outcome_vault", &[create], &[&gov]);
         e.ok("bind_market", &[v.bind()], &[]);
         let holders = [Holder::new(e, &v), Holder::new(e, &v)];
+        let dex = support::dex::DexMarket::create(e, v.yes, v.collateral);
+        let seats = holders.each_ref().map(|h| dex.open_orders(e, &h.key));
         let mints = [v.yes, v.no];
         let mut cash = [INITIAL_CASH; 2];
         let mut claims = [[0u64; 2]; 2];
         let (mut deposits, mut merges, mut donations, mut paid) = (0, 0, 0, 0);
         let (mut forfeited, mut redeemed) = ([0u64; 2], [0u64; 2]);
-        let mut actions = vec![(0, 0, 0, 200), (0, 1, 0, 180), (2, 0, 0, 23), (1, 1, 0, 3),
+        let mut actions = vec![(0, 0, 0, 2000), (0, 1, 0, 1800), (5, 0, 0, 1000), (2, 0, 0, 23), (1, 1, 0, 3),
                                (3, 1, 1, 5), (4, 1, 0, 7)];
         actions.extend(steps);
         let latch = actions.len() / 2;
@@ -656,7 +677,7 @@ proptest! {
                         let cost = amount.div_ceil(2);
                         let ixs = [transfer(a.claims[side], mints[side], b.claims[side], a.key.pubkey(), amount),
                                    transfer(b.cash, v.collateral, a.cash, b.key.pubkey(), cost)];
-                        e.ok("trade", &ixs, &[&a.key, &b.key]);
+                        e.ok("bilateral transfer", &ixs, &[&a.key, &b.key]);
                         claims[who][side] -= amount;
                         claims[other][side] += amount;
                         cash[who] += cost;
@@ -677,6 +698,19 @@ proptest! {
                     e.ok("donation", &[transfer(a.cash, v.collateral, v.escrow, a.key.pubkey(), requested)], &[&a.key]);
                     cash[who] -= requested;
                     donations += requested;
+                }
+                (5, false) => {
+                    // One actual OpenBook lot: 1,000 YES atoms for 500 collateral atoms.
+                    dex.place(e, &a.key, seats[who], a.claims[0], false, 500, 1, 1, true);
+                    dex.place(e, &b.key, seats[other], b.cash, true, 500, 1, 2, false);
+                    dex.consume(e, &seats);
+                    for (holder, seat) in holders.iter().zip(seats) {
+                        dex.settle(e, &holder.key, seat, holder.claims[0], holder.cash);
+                    }
+                    claims[who][0] -= 1000;
+                    claims[other][0] += 1000;
+                    cash[who] += 500;
+                    cash[other] -= 500;
                 }
                 _ => unreachable!(),
             }

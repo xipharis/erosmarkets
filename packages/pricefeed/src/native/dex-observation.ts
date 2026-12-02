@@ -4,7 +4,7 @@ import { Ed25519Program, type Keypair, type PublicKey } from '@solana/web3.js';
 export type DexPrices = {
   priceWad: bigint; impactBidWad: bigint; impactAskWad: bigint; bidDepthLots: bigint; askDepthLots: bigint;
 };
-export type DexObservation = DexPrices & {
+type DexObservation = DexPrices & {
   marketId: Buffer; sourceId: Buffer; sequence: bigint; observedAt: bigint; publishedAt: bigint; sourceRulesHash: Buffer;
 };
 

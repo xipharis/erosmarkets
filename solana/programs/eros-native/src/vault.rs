@@ -80,19 +80,19 @@ pub struct BindMarket<'info> {
 /// Serialized prefix of eros_oracle::listing::MarketCore, through rules_hash. A program crate
 /// dependency here would form a CPI cycle. Keep the intervening fixed-width Borsh fields in order.
 #[derive(AnchorDeserialize)]
-struct CoreBinding {
-    market_id: [u8; 32],
-    engine: Pubkey,
-    engine_program: Pubkey,
+pub struct CoreBinding {
+    pub market_id: [u8; 32],
+    pub engine: Pubkey,
+    pub engine_program: Pubkey,
     _listed_at_and_window: [u64; 3],
-    tau: u64,
+    pub tau: u64,
     _group_id: [u8; 32],
     _group_exclusive: bool,
     _has_feed: bool,
     _deadlines: [u32; 4],
     _monitor: Pubkey,
     _oi_cap_lots: u64,
-    rules_hash: [u8; 32],
+    pub rules_hash: [u8; 32],
 }
 
 enum Source<'a> {

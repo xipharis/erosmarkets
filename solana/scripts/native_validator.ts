@@ -1,8 +1,9 @@
 // Node 24 NDJSON transport for the CP08 Rust lifecycle. Only the validator spawned here is writable.
 import { spawn, execFileSync, type ChildProcess } from 'node:child_process';
+import assert from 'node:assert/strict';
 import { createHash, randomInt } from 'node:crypto';
 import { createSocket, type Socket } from 'node:dgram';
-import { appendFileSync, closeSync, existsSync, mkdirSync, mkdtempSync, openSync, readFileSync, rmSync } from 'node:fs';
+import { appendFileSync, closeSync, existsSync, mkdirSync, mkdtempSync, openSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { createServer, type Server } from 'node:net';
 import { homedir, tmpdir } from 'node:os';
@@ -13,7 +14,10 @@ import { setTimeout as sleep } from 'node:timers/promises';
 type Clock = { slot: number; unixTimestamp: number };
 type Account = { owner: string; executable: boolean; lamports: number | bigint; rentEpoch: number | bigint; data: [string, string] };
 type Commitment = 'confirmed' | 'finalized';
+type Service = { op: 'service'; command: string; args: string[]; payer: number[]; publisher: number[]; maker: number[]; funding?: string;
+  binding: { engine: string; vault: string; registration: string; marketId: string } };
 type Input =
+  | Service
   | { op: 'start'; payer: string; upgrade: string }
   | { op: 'fund'; address: string; lamports: number | bigint }
   | { op: 'send'; transaction: string; accounts: string[]; label?: string }
@@ -209,6 +213,98 @@ async function advance(targetTime: number) {
   return after;
 }
 
+// Run the shipped CLI on this private ledger. Copy every changed account back to the Rust
+// mirror, including accounts created by the SDK; no transaction or RPC response is mocked.
+async function service(req: Service) {
+  if (lastSignature) await confirmed(lastSignature, 'finalized');
+  const { DexChain } = await import('../../packages/pricefeed/dist/src/native/dex-chain.js');
+  const manifest = join(work, 'native.json');
+  writeFileSync(manifest, json({ genesisHash, markets: [req.binding] }));
+  const env = { ...process.env, SOLANA_NATIVE_RPC: rpcUrl, SOLANA_NATIVE_MANIFEST: manifest,
+    MINIMUM_HEADROOM_MS: '1', LOTS: '10' };
+  for (const [role, bytes] of [['SOLANA_KEYPAIR', req.payer], ['SOLANA_PUBLISHER_KEYPAIR', req.publisher],
+    ['SOLANA_MAKER_KEYPAIR', req.maker]] as const) {
+    const file = join(work, role + '.json');
+    writeFileSync(file, json(bytes), { mode: 0o600 });
+    env[role] = file;
+  }
+  // The account set is immutable while publish runs: only the engine observation accounts
+  // can change. The finalized before/after byte comparison pins Rust to the same DEX data.
+  Object.assign(process.env, env);
+  const c = await DexChain.connect(req.binding.engine, true, join(solana, '..'));
+  const signatures: string[] = [];
+  const { Keypair } = packages('@solana/web3.js');
+  const { getAssociatedTokenAddressSync, createTransferInstruction } = packages('@solana/spl-token');
+  const owner = Keypair.fromSecretKey(Uint8Array.from(req.payer));
+  const { collateral } = await c.vaultState();
+  const tokens = [collateral, c.yes, c.no].map(m => getAssociatedTokenAddressSync(m, owner.publicKey));
+  if (req.funding) {
+    const { SpotDesk } = await import('../../packages/pricefeed/dist/src/native/dex-spot.js');
+    await new SpotDesk(c, owner).ensureTokenAccounts(collateral);
+    const source = new PublicKey(req.funding);
+    const balance = await c.rpc.getTokenAccountBalance(source);
+    signatures.push(await c.send(owner, [createTransferInstruction(source, tokens[0], owner.publicKey, BigInt(balance.value.amount))]));
+  }
+  const registered = await c.registered();
+  const { decodeDexMarket } = await import('../../packages/pricefeed/dist/src/native/dex.js');
+  const market = await c.rpc.getAccountInfo(registered.yes, 'finalized');
+  assert.ok(market);
+  const header = decodeDexMarket({ key: registered.yes, ...market });
+  const keys = [registered.yes, header.bids, header.asks].map(k => k.toBase58());
+  const before = await accounts(keys, 'finalized');
+  const output = execFileSync(process.execPath, [join(solana, '../packages/pricefeed/dist/scripts/native-spot/solana-ops.js'),
+    req.command, req.binding.engine, ...req.args], { env, encoding: 'utf8', timeout: 120_000 });
+  const result = parse(output.trim());
+  assert.ok(!json(result).includes('"error"'), output);
+  function collect(value: unknown) {
+    if (typeof value === 'string' && /^[1-9A-HJ-NP-Za-km-z]{80,90}$/.test(value)) signatures.push(value);
+    else if (Array.isArray(value)) value.forEach(collect);
+    else if (value && typeof value === 'object') Object.values(value).forEach(collect);
+  }
+  collect(result);
+  assert.ok(signatures.length, `service ${req.command} submitted no transaction: ${output}`);
+  const changed = new Set<string>();
+  let packet: string | undefined;
+  for (const signature of signatures) {
+    const status = await confirmed(signature, 'finalized');
+    assert.equal(status.err, null);
+    lastSignature = signature; lastSlot = status.slot;
+    const tx = await rpc('getTransaction', [signature, { commitment: 'finalized', encoding: 'jsonParsed', maxSupportedTransactionVersion: 0 }]);
+    assert.equal(tx.meta.err, null);
+    assert.ok(Number.isSafeInteger(tx.meta.computeUnitsConsumed) && tx.meta.computeUnitsConsumed <= 1_260_000,
+      `service ${req.command} must retain 10% CU headroom`);
+    for (const key of tx.transaction.message.accountKeys) if (key.writable) { changed.add(key.pubkey); observed.add(key.pubkey); }
+    for (const ix of tx.transaction.message.instructions) {
+      if (ix.programId !== c.engineId.toBase58() || !ix.data) continue;
+      const anchor = packages('@coral-xyz/anchor');
+      const bytes = Buffer.from(anchor.utils.bytes.bs58.decode(ix.data));
+      const disc = c.engineIdl.instructions.find(i => i.name === 'submit_observation')!.discriminator;
+      if (bytes.subarray(0, 8).equals(Buffer.from(disc))) packet = bytes.subarray(8).toString('hex');
+    }
+    record({ op: 'service', command: req.command, signature, slot: status.slot, computeUnitsConsumed: tx.meta.computeUnitsConsumed });
+  }
+  if (req.command === 'publish') {
+    assert.equal(result.status, 'COLLECTING');
+    assert.equal(packet?.length, 560);
+    const after = await accounts(keys, 'finalized', lastSlot);
+    assert.deepEqual(after, before, 'publisher DEX accounts changed during the finalized read');
+  }
+  if (req.command === 'crank') {
+    const output = execFileSync(process.execPath, ['--import', 'tsx', '--input-type=module', '-e',
+      `import { dexTrades } from './src/server/dex-trades.ts';
+       console.log(JSON.stringify(await dexTrades(process.argv[1])));`, req.binding.engine],
+      { cwd: join(solana, '../frontend'), env, encoding: 'utf8', timeout: 120_000 });
+    const history = parse(output.trim());
+    assert.equal(history.complete, true);
+    for (const [outcome, tick] of [['yes', '610'], ['no', '380']])
+      assert.ok(history.trades.some(t => t.outcome === outcome && t.tick === tick && t.lots === '1000' && t.execution && t.recorded));
+    record({ op: 'dex-trades', trades: history.trades.length, complete: history.complete });
+  }
+  const addresses = [...changed];
+  return { result, packet, tokens: tokens.map(k => k.toBase58()), snapshot: { keys, accounts: before }, keys: addresses,
+    accounts: await accounts(addresses, 'finalized', lastSlot), clock: await clock() };
+}
+
 async function handle(req: Input) {
   if (req.op === 'close') { await close(); record({ op: 'close', lastSignature, lastSlot }); return {}; }
   if (req.op === 'start') {
@@ -232,8 +328,10 @@ async function handle(req: Input) {
     const pin = parse(readFileSync(join(solana, 'tests/fixtures/openbook-pin.json'), 'utf8'));
     const file = join(solana, 'tests/fixtures/openbook_v2.so');
     const bytes = readFileSync(file);
-    if (bytes.length !== pin.bytes || hash(bytes) !== pin.sha256) throw new Error('OpenBook binary pin mismatch');
-    record({ program: pin.dex, id: pin.program_id, file, sha256: pin.sha256 });
+    const sha256 = hash(bytes);
+    const builds: { sha256: string; bytes: number }[] = Object.values(pin.executables);
+    if (!builds.some(p => p.bytes === bytes.length && p.sha256 === sha256)) throw new Error('OpenBook binary pin mismatch');
+    record({ program: pin.dex, id: pin.program_id, file, sha256 });
     common.push('--bpf-program', pubkey(pin.program_id), file);
     await launch([]);
     genesisHash = await rpc('getGenesisHash');
@@ -243,6 +341,7 @@ async function handle(req: Input) {
     return result;
   }
   if (!child) throw new Error('validator is not running');
+  if (req.op === 'service') return service(req);
   if (req.op === 'advance') return { clock: await advance(req.unixTimestamp), genesisHash };
   if (req.op === 'context') {
     const value = await until('fresh confirmed blockhash', async () => {
@@ -294,3 +393,6 @@ try {
     }
   }
 } finally { input.close(); await close(); }
+// SDK connections used by service setup may retain WebSocket reconnect timers.
+// The owned validator and temporary ledger are already closed before this process exits.
+process.stdout.end(() => process.exit(0));

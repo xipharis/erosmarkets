@@ -1,4 +1,4 @@
-//! Instructions from the pinned OpenBook IDL. Every operation executes the real devnet SBF.
+//! Instructions from the pinned OpenBook IDL. Every operation executes the pinned official OpenBook SBF.
 use super::oracle::{kp, Env, Pk};
 use anchor_lang::solana_program::system_instruction;
 use anchor_spl::{associated_token, token::spl_token};

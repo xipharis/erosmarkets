@@ -3,4 +3,4 @@
 set -euo pipefail
 root=$(cd "$(dirname "$0")/../.." && pwd)
 pkg="$root/packages/pricefeed"
-exec "$pkg/node_modules/.bin/node" "$pkg/scripts/native-spot/solana-ops.ts" "$@"
+exec "$pkg/node_modules/.bin/node" "$pkg/dist/scripts/native-spot/solana-ops.js" "$@"

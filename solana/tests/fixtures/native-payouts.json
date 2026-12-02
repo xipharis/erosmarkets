@@ -3,12 +3,19 @@
   "allocation_atoms": 100000,
   "lots": 10,
   "tick": 500,
+  "dex_bid_tick": 520,
+  "dex_ask_tick": 540,
+  "invalid_price_wad": 530000000000000000,
   "payouts": {
     "YES": [
       105000,
       95000
     ],
     "INVALID": [
+      100300,
+      99700
+    ],
+    "INVALID_FALLBACK": [
       100000,
       100000
     ]

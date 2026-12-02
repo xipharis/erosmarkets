@@ -8135,14 +8135,14 @@
           {
             "name": "engine",
             "docs": [
-              "The eros-engine `Market` account."
+              "The eros-engine `Market` or eros-native `SpotAnchor` account."
             ],
             "type": "pubkey"
           },
           {
             "name": "engine_program",
             "docs": [
-              "The engine program it was listed through (`factory` at listing time)."
+              "The engine program it was listed through (`factory` at listing time: eros-engine or eros-native)."
             ],
             "type": "pubkey"
           },
@@ -8492,7 +8492,7 @@
           {
             "name": "factory",
             "docs": [
-              "`MarketRegistry.factory`: the eros-engine program (default = none: `create_market` refuses)."
+              "`MarketRegistry.factory`: the eros-engine or eros-native program (default = none: `create_market` refuses)."
             ],
             "type": "pubkey"
           },

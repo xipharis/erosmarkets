@@ -10,9 +10,9 @@ import { uintLE, word, type DexPrices } from './dex-observation.js';
 const coder = new anchor.BorshCoder(IDL);
 const bookDisc = createHash('sha256').update('account:BookSide').digest().subarray(0, 8);
 const atomScaled = WAD / 1_000_000n;
-export type DexAccount = { key: PublicKey; owner: PublicKey; data: Buffer };
-export type DexSnapshot = { market: DexAccount; bids: DexAccount; asks: DexAccount; blockTime: bigint };
-export type DexPin = { market: PublicKey; baseMint: PublicKey; quoteMint: PublicKey;
+type DexAccount = { key: PublicKey; owner: PublicKey; data: Buffer };
+type DexSnapshot = { market: DexAccount; bids: DexAccount; asks: DexAccount; blockTime: bigint };
+type DexPin = { market: PublicKey; baseMint: PublicKey; quoteMint: PublicKey;
   scheduledT: bigint; depthNLots: bigint; maxSpreadWad: bigint };
 
 export function decodeDexMarket(market: DexAccount): MarketAccount {
@@ -23,12 +23,12 @@ export function decodeDexMarket(market: DexAccount): MarketAccount {
 /** Policy validated by register_dex_markets and rechecked before orders or trading scripts spend. */
 export function checkNativeMarket(m: MarketAccount, base: PublicKey, collateral: PublicKey) {
   if (!m.baseMint.equals(base) || !m.quoteMint.equals(collateral) || m.baseDecimals !== 6 || m.quoteDecimals !== 6 ||
-      m.baseLotSize.toString() !== '1000' || m.quoteLotSize.toString() !== '1' || !m.makerFee.isZero() || !m.takerFee.isZero() ||
+      m.baseLotSize.toString() !== '1000' || m.quoteLotSize.toString() !== '1' || !m.makerFee.isZero() || !m.takerFee.isZero() || !m.timeExpiry.isZero() ||
       ![m.oracleA, m.oracleB, m.openOrdersAdmin, m.consumeEventsAdmin, m.closeMarketAdmin].every(p => p.key.equals(PublicKey.default)))
     throw new Error('REGISTERED_MARKET_IDENTITY_MISMATCH');
 }
 
-function levels(data: Buffer, ask: boolean, now: bigint, baseAtoms: bigint, tickWad: bigint): Level[] {
+function levels(data: Buffer, ask: boolean, now: bigint, baseAtoms: bigint, tickWad: bigint, target: bigint): Level[] {
   if (data.length !== 90952 || !data.subarray(0, 8).equals(bookDisc)) throw new Error('BAD_BOOK_ACCOUNT');
   const { roots, nodes } = BookSide.decodeAccountfromBuffer(data);
   const root = roots[0]!, pegged = roots[1]!;
@@ -38,6 +38,7 @@ function levels(data: Buffer, ask: boolean, now: bigint, baseAtoms: bigint, tick
   const visited = new Set<number>();
   const result: Level[] = [];
   let leafCount = 0, previous: bigint | undefined;
+  let total = 0n;
   while (stack.length) {
     const index = stack.pop()!;
     if (index >= nodes.bumpIndex || visited.has(index)) throw new Error('BAD_BOOK_HANDLE');
@@ -64,9 +65,13 @@ function levels(data: Buffer, ask: boolean, now: bigint, baseAtoms: bigint, tick
     }
     const priceLots = key >> 64n, lots = BigInt(leaf.quantity.toString());
     const priceWad = priceLots * tickWad;
-    if (priceWad <= 0n || priceWad >= WAD || priceLots >= 1n << 63n) throw new Error('PRICE_OUT_OF_DOMAIN');
     if (lots <= 0n) throw new Error('BAD_BOOK_QUANTITY');
+    if (priceWad <= 0n || priceWad >= WAD || priceLots >= 1n << 63n) {
+      if (total >= target) continue; // SD-32: exclude out-of-domain liquidity beyond impact depth.
+      throw new Error('PRICE_OUT_OF_DOMAIN');
+    }
     const quantityScaled = lots * baseAtoms * atomScaled;
+    total += quantityScaled;
     const last = result.at(-1);
     if (last?.priceWad === priceWad) last.quantityScaled += quantityScaled;
     else result.push({ priceWad, quantityScaled });
@@ -75,12 +80,14 @@ function levels(data: Buffer, ask: boolean, now: bigint, baseAtoms: bigint, tick
   return result;
 }
 
-export function decodeDexBook(m: MarketAccount, bids: Buffer, asks: Buffer, now: bigint): Book {
+export function decodeDexBook(m: MarketAccount, bids: Buffer, asks: Buffer, now: bigint, depthNLots: bigint): Book {
   const base = BigInt(m.baseLotSize.toString()), quote = BigInt(m.quoteLotSize.toString());
   if (m.baseDecimals !== 6 || m.quoteDecimals !== 6 || base <= 0n || quote <= 0n || quote * WAD % base !== 0n)
     throw new Error('BAD_BOOK_UNITS');
   const tickWad = quote * WAD / base;
-  return { bids: levels(bids, false, now, base, tickWad), asks: levels(asks, true, now, base, tickWad),
+  if (depthNLots <= 0n) throw new Error('BAD_DEPTH_RULE');
+  const target = depthNLots * WAD / 1000n;
+  return { bids: levels(bids, false, now, base, tickWad, target), asks: levels(asks, true, now, base, tickWad, target),
     tickWad, minimumQuantityScaled: base * atomScaled };
 }
 
@@ -115,7 +122,7 @@ export function inspectDexSnapshot(s: DexSnapshot, pin: DexPin, receivedMs: bigi
       throw new Error('DEX_IDENTITY_MISMATCH');
     const time = sourceTime((s.blockTime * 1000n).toString(), receivedMs, last === null ? null : last * 1000n, headroom);
     if (!time.monotone) throw new Error('BACKWARDS_SOURCE_TIME');
-    const summary = summarizeBook(decodeDexBook(m, s.bids.data, s.asks.data, s.blockTime), pin.depthNLots, pin.maxSpreadWad, 'vwap');
+    const summary = summarizeBook(decodeDexBook(m, s.bids.data, s.asks.data, s.blockTime, pin.depthNLots), pin.depthNLots, pin.maxSpreadWad, 'vwap');
     if (s.blockTime >= pin.scheduledT || (!m.timeExpiry.isZero() && BigInt(m.timeExpiry.toString()) < s.blockTime))
       return { status: 'DEGRADED', reason: 'MARKET_EXPIRED', summary };
     if (!time.advanced || !time.hasHeadroom) return { status: 'DEGRADED', reason: 'SOURCE_TIME_UNAVAILABLE', summary };
@@ -128,13 +135,13 @@ export function inspectDexSnapshot(s: DexSnapshot, pin: DexPin, receivedMs: bigi
   }
 }
 
-export type DexRules = { clusterTag: Buffer; marketId: Buffer; sourceId: Buffer; market: PublicKey; bids: PublicKey;
+type DexRules = { clusterTag: Buffer; marketId: Buffer; sourceId: Buffer; market: PublicKey; bids: PublicKey;
   asks: PublicKey; yes: PublicKey; no: PublicKey; collateral: PublicKey; vault: PublicKey; eventRulesHash: Buffer;
   scheduledT: bigint; depthNLots: bigint; maxSpreadWad: bigint };
 
-/** SD-32 version 1 fixes the YES orientation, fixed orders, finalized time, VWAP and invalid-depth policies. */
+/** SD-32 version 2 fixes the YES orientation, fixed orders, finalized time, VWAP and invalid-depth policies. */
 export function dexRulesHash(r: DexRules): Buffer {
-  const h = createHash('sha256').update('eros.openbook.native-index.v1');
+  const h = createHash('sha256').update('eros.openbook.native-index.v2');
   for (const b of [r.clusterTag, r.marketId, r.sourceId, ...[OPENBOOK_PROGRAM_ID, r.market, r.bids, r.asks, r.yes,
     r.no, r.collateral, r.vault].map(k => k.toBuffer()), r.eventRulesHash]) h.update(word(b));
   return h.update(uintLE(r.scheduledT, 8)).update(uintLE(r.depthNLots, 32)).update(uintLE(r.maxSpreadWad, 32)).digest();

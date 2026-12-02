@@ -4,7 +4,9 @@ mod engine;
 mod support;
 
 use anchor_lang::AnchorDeserialize;
-use eros_dex::{DexAccount, DexError, MarketView, NativeBinding, Publication, Snapshot};
+use eros_dex::{
+    DexAccount, DexError, InvalidDepth, MarketView, NativeBinding, Publication, Snapshot,
+};
 use eros_engine::generated::{EngineEvent, RiskContext};
 use eros_engine::instructions::view::WarmupIndex;
 use solana_account::Account;
@@ -81,14 +83,19 @@ fn thin_or_crossed_dex_book_is_refused_by_guards() {
     let mut last = None;
     let mut sequence = 1u64;
     let cases = [
-        ("one-sided", 0, false),
-        ("thin", 150, false),
-        ("healthy", 800, true),
-        ("crossed mixed-slot copy", 500, false),
-        ("wide", 500, false),
-        ("healthy again", 800, true),
+        ("one-sided", 0, false, Some(InvalidDepth::InsufficientDepth)),
+        ("thin", 150, false, Some(InvalidDepth::InsufficientDepth)),
+        ("healthy", 800, true, None),
+        (
+            "crossed mixed-slot copy",
+            500,
+            false,
+            Some(InvalidDepth::CrossedBook),
+        ),
+        ("wide", 500, false, Some(InvalidDepth::ExcessiveSpread)),
+        ("healthy again", 800, true, None),
     ];
-    for (case, ask_depth, valid) in cases {
+    for (case, ask_depth, valid, reason) in cases {
         spot.set_time(spot.now().checked_add(1).unwrap());
         match case {
             "one-sided" => {
@@ -135,6 +142,16 @@ fn thin_or_crossed_dex_book_is_refused_by_guards() {
             last_observed_at: last,
             minimum_headroom_ms: 1,
         };
+        let summary = market
+            .summarize(
+                snap.bids.data,
+                snap.asks.data,
+                t,
+                eros_math::U256::from_le_bytes(listing.depth_n_lots),
+                eros_math::U256::from_le_bytes(listing.max_spread_wad),
+            )
+            .unwrap();
+        assert_eq!(summary.reason, reason, "{case}");
         let obs = snap
             .prepare_observation(&binding, &listing, publication)
             .unwrap()

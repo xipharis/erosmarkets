@@ -1,13 +1,15 @@
 //! CP08: real OpenBook fills, signed source observations, oracle finality and both cash paths.
 mod support;
 
-use anchor_lang::AnchorDeserialize;
+use anchor_lang::{AnchorDeserialize, AnchorSerialize};
 use anchor_spl::token::spl_token;
+use base64::{engine::general_purpose::STANDARD, Engine};
 use eros_dex::{DexAccount, MarketView, NativeBinding, Publication, Snapshot};
 use eros_math::U256;
 use eros_native::{accounts, instruction as native_ixn, OutcomeVault};
 use eros_oracle::{instruction as oracle_ixn, MarketCore, Resolution};
 use solana_instruction::{AccountMeta, Instruction};
+use solana_keypair::Keypair;
 use solana_program_pack::Pack;
 use solana_signer::Signer;
 use support::oracle::{
@@ -25,6 +27,38 @@ fn balance(w: &World, key: Pk) -> u64 {
     spl_token::state::Account::unpack(&w.env.data(&key))
         .unwrap()
         .amount
+}
+
+fn service(
+    w: &mut World,
+    v: &Vault,
+    payer: &Holder,
+    publisher: &Keypair,
+    command: &str,
+    args: &[&str],
+    funding: bool,
+) -> serde_json::Value {
+    if w.env.svm.get_account(&payer.key.pubkey()).is_none() {
+        w.env.fund(payer.key.pubkey(), 1_000_000_000);
+    }
+    let response = w.env.validator.as_mut().unwrap().call(serde_json::json!({
+        "op": "service", "command": command, "args": args,
+        "payer": payer.key.to_bytes().to_vec(), "publisher": publisher.to_bytes().to_vec(),
+        "maker": payer.key.to_bytes().to_vec(), "funding": funding.then(|| payer.cash.to_string()),
+        "binding": { "engine": v.market.to_string(), "vault": v.vault.to_string(),
+            "registration": native_pda(&[eros_native::DEX_MARKETS_SEED, &v.id]).to_string(),
+            "marketId": v.id.iter().map(|b| format!("{b:02x}")).collect::<String>() }
+    }));
+    for (key, value) in response["keys"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .zip(response["accounts"].as_array().unwrap())
+    {
+        oracle::validator::account(&mut w.env, key.as_str().unwrap().parse().unwrap(), value);
+    }
+    oracle::validator::clock(&mut w.env, &response);
+    response
 }
 
 /// The oracle's spot wire uses the outer oracle program as the optional-account sentinel.
@@ -73,6 +107,8 @@ fn list_spot(w: &mut World, pack: &eros_oracle::ListingPack) -> Live {
     let prefund = w.env.svm.minimum_balance_for_rent_exemption(0);
     w.env.fund(anchor, prefund);
     let mut ix = w.create(&lister.pubkey(), id, [0; 32], hash);
+    // Spot has no engine book initialization payload.
+    ix.data[72..76].copy_from_slice(&0u32.to_le_bytes());
     for meta in &mut ix.accounts {
         if meta.pubkey == eros_engine::ID {
             meta.pubkey = eros_native::ID;
@@ -247,6 +283,112 @@ fn native_lifecycle_yes_and_invalid() {
             };
             let core: MarketCore = w.env.anchor(&vault.core);
             w.env.ok("bind native custody", &[vault.bind()], &[]);
+            if w.env.validator.is_some() && outcome == 1 && !spot_only {
+                // A separate round trip leaves the lifecycle's vault liability unchanged.
+                let operator = Holder::new(&mut w.env, &vault);
+                let arbitrageur = Holder::new(&mut w.env, &vault);
+                let auth = w.env.mint_auth.insecure_clone();
+                w.env.ok(
+                    "fund service maker",
+                    &[spl_token::instruction::mint_to(
+                        &spl_token::ID,
+                        &vault.collateral,
+                        &operator.cash,
+                        &auth.pubkey(),
+                        &[],
+                        2_000_000,
+                    )
+                    .unwrap()],
+                    &[&auth],
+                );
+                let result = service(
+                    &mut w,
+                    &vault,
+                    &operator,
+                    &signer,
+                    "split",
+                    &["1000000"],
+                    true,
+                );
+                let tokens: Vec<Pk> = result["tokens"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .map(|k| k.as_str().unwrap().parse().unwrap())
+                    .collect();
+                let operator = Holder {
+                    key: operator.key,
+                    cash: tokens[0],
+                    claims: [tokens[1], tokens[2]],
+                };
+                service(
+                    &mut w,
+                    &vault,
+                    &operator,
+                    &signer,
+                    "spot-quotes",
+                    &["600", "10", "1000"],
+                    false,
+                );
+                // Assert the actual OpenBook leaves retain no expiry, even though T > 65535s.
+                for book in [&yes, &no] {
+                    for side in [book.bids, book.asks] {
+                        let data = w.env.data(&side);
+                        let leaf = data[840..].chunks_exact(88).find(|n| n[0] == 2).unwrap();
+                        assert_eq!(&leaf[2..4], &[0, 0]);
+                    }
+                }
+                service(
+                    &mut w,
+                    &vault,
+                    &operator,
+                    &signer,
+                    "cancel-spot",
+                    &[],
+                    false,
+                );
+                for (book, token, tick) in [
+                    (&yes, operator.claims[0], 610),
+                    (&no, operator.claims[1], 380),
+                ] {
+                    let seat = book.open_orders(&mut w.env, &operator.key);
+                    book.place(
+                        &mut w.env,
+                        &operator.key,
+                        seat,
+                        token,
+                        false,
+                        tick,
+                        1000,
+                        1,
+                        true,
+                    );
+                }
+                let result = service(
+                    &mut w,
+                    &vault,
+                    &arbitrageur,
+                    &signer,
+                    "arb",
+                    &["buy-merge", "1"],
+                    true,
+                );
+                assert_eq!(result["result"]["grossAtoms"], "10000"); // 1,000,000 - (610 + 380) * 1000.
+                let cash: Pk = result["tokens"][0].as_str().unwrap().parse().unwrap();
+                assert_eq!(balance(&w, cash), 1_010_000);
+                service(&mut w, &vault, &operator, &signer, "crank", &[], false);
+                service(
+                    &mut w,
+                    &vault,
+                    &operator,
+                    &signer,
+                    "cancel-spot",
+                    &[],
+                    false,
+                );
+                assert_eq!(balance(&w, vault.escrow), 0);
+                assert_eq!(balance(&w, operator.cash), 2_990_000);
+            }
             let maker = Holder::new(&mut w.env, &vault);
             let taker = Holder::new(&mut w.env, &vault);
             let auth = w.env.mint_auth.insecure_clone();
@@ -284,7 +426,7 @@ fn native_lifecycle_yes_and_invalid() {
             let mo = yes.open_orders(&mut w.env, &maker.key);
             let to = yes.open_orders(&mut w.env, &taker.key);
             yes.place(
-                &mut w.env, &maker.key, mo, maker.cash, true, 490, 500, 1, true,
+                &mut w.env, &maker.key, mo, maker.cash, true, 520, 500, 1, true,
             );
             yes.place(
                 &mut w.env,
@@ -292,19 +434,19 @@ fn native_lifecycle_yes_and_invalid() {
                 mo,
                 maker.claims[0],
                 false,
-                510,
+                540,
                 1500,
                 2,
                 true,
             );
             let before = balance(&w, taker.cash);
             yes.place(
-                &mut w.env, &taker.key, to, taker.cash, true, 510, 1000, 3, false,
+                &mut w.env, &taker.key, to, taker.cash, true, 540, 1000, 3, false,
             );
             yes.consume(&mut w.env, &[mo, to]);
             yes.settle(&mut w.env, &taker.key, to, taker.claims[0], taker.cash);
             assert_eq!(balance(&w, taker.claims[0]), 1_000_000);
-            assert_eq!(before - balance(&w, taker.cash), 510_000);
+            assert_eq!(before - balance(&w, taker.cash), 540_000);
             let one_no = spl_token::instruction::transfer_checked(
                 &spl_token::ID,
                 &maker.claims[1],
@@ -327,9 +469,147 @@ fn native_lifecycle_yes_and_invalid() {
                 }
                 let index_start = u64::try_from(w.env.now()).unwrap();
                 for sequence in 1u64..=7 {
-                    let at = index_start
+                    let mut at = index_start
                         .checked_add(sequence.checked_sub(1).unwrap().checked_mul(10).unwrap())
+                        .unwrap()
+                        .max(u64::try_from(w.env.now()).unwrap());
+                    w.env.set_time(i64::try_from(at).unwrap());
+                    let mut raw = [yes.market, yes.bids, yes.asks]
+                        .map(|key| w.env.svm.get_account(&key).unwrap());
+                    let submitted = if sequence == 1 && w.env.validator.is_some() {
+                        let result =
+                            service(&mut w, &vault, &maker, &signer, "publish", &["1"], false);
+                        let hex = result["packet"].as_str().unwrap();
+                        let bytes: Vec<u8> = (0..hex.len())
+                            .step_by(2)
+                            .map(|i| u8::from_str_radix(&hex[i..i + 2], 16).unwrap())
+                            .collect();
+                        assert_eq!(bytes.len(), 280);
+                        let sent = eros_engine::ObservationArgs::try_from_slice(&bytes).unwrap();
+                        assert_eq!(sent.sequence, sequence);
+                        at = sent.observed_at;
+                        for (i, account) in raw.iter_mut().enumerate() {
+                            let snapshot = &result["snapshot"];
+                            assert_eq!(
+                                snapshot["keys"][i],
+                                [yes.market, yes.bids, yes.asks][i].to_string()
+                            );
+                            account.owner = snapshot["accounts"][i]["owner"]
+                                .as_str()
+                                .unwrap()
+                                .parse()
+                                .unwrap();
+                            account.data = STANDARD
+                                .decode(snapshot["accounts"][i]["data"][0].as_str().unwrap())
+                                .unwrap();
+                        }
+                        Some((sent, bytes))
+                    } else {
+                        None
+                    };
+                    let snapshot = Snapshot {
+                        market: DexAccount {
+                            key: yes.market,
+                            owner: raw[0].owner,
+                            data: &raw[0].data,
+                        },
+                        bids: DexAccount {
+                            key: yes.bids,
+                            owner: raw[1].owner,
+                            data: &raw[1].data,
+                        },
+                        asks: DexAccount {
+                            key: yes.asks,
+                            owner: raw[2].owner,
+                            data: &raw[2].data,
+                        },
+                        block_time: at,
+                    };
+                    let obs = snapshot
+                        .prepare_observation(
+                            &binding,
+                            &pack.engine,
+                            Publication {
+                                sequence,
+                                published_at_ms: u128::from(
+                                    submitted.as_ref().map_or(at, |(s, _)| s.published_at),
+                                ) * 1000,
+                                last_observed_at: (sequence > 1).then(|| at - 10),
+                                minimum_headroom_ms: 1,
+                            },
+                        )
+                        .unwrap()
                         .unwrap();
+                    assert_eq!(
+                        U256::from_le_bytes(obs.price_wad),
+                        U256::new(530_000_000_000_000_000)
+                    );
+                    if let Some((_, bytes)) = submitted {
+                        let mut expected = Vec::new();
+                        obs.serialize(&mut expected).unwrap();
+                        assert_eq!(bytes, expected, "shipped publisher packet must equal Rust on the finalized DEX accounts");
+                        let path = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+                            .join("../../../artifacts/port/CP08/runner/publisher-expected.json");
+                        std::fs::write(path, serde_json::to_vec_pretty(&expected).unwrap())
+                            .unwrap();
+                    } else {
+                        perp::observe(&mut w.env, &live, &signer, obs);
+                    }
+                }
+                let read = perp::read(&live, eros_engine::instruction::ViewMarketRisk {});
+                let m = w.env.ok("perp follows real DEX mid", &[read], &[]);
+                let risk =
+                    eros_engine::generated::MarketRiskView::try_from_slice(&m.return_data.data)
+                        .unwrap();
+                assert!(risk.index_available);
+                assert_eq!(
+                    U256::from_le_bytes(risk.index_wad),
+                    U256::new(530_000_000_000_000_000)
+                );
+                if w.env.validator.is_some() && outcome == 1 {
+                    service(&mut w, &vault, &maker, &signer, "keeper", &["1"], false);
+                    // CancelAll only advances an epoch; its stale nodes still cross post-only
+                    // orders. Remove the keeper's actual quotes before the reference trade.
+                    let trader_index =
+                        engine_pda(&[b"trader", live.market.as_ref(), maker.key.pubkey().as_ref()]);
+                    let trader: eros_engine::state::TraderIndex = w.env.anchor(&trader_index);
+                    let mut data = w.env.data(&live.book);
+                    let parts = eros_engine::views::book_parts(&mut data).unwrap();
+                    let cancels: Vec<u32> = parts
+                        .orders
+                        .iter()
+                        .enumerate()
+                        .filter(|(_, order)| order.owner == trader.id && order.size != 0)
+                        .map(|(slot, order)| {
+                            (u32::from(order.gen) << 24) | u32::try_from(slot).unwrap()
+                        })
+                        .collect();
+                    assert_eq!(cancels.len(), 2);
+                    let cancel = perp::ix(
+                        eros_engine::accounts::Trade {
+                            owner: maker.key.pubkey(),
+                            core: perp::core(&live),
+                            book: live.book,
+                            trader_index,
+                            event_authority: engine_pda(&[b"__event_authority"]),
+                            program: eros_engine::ID,
+                        },
+                        eros_engine::instruction::Batch {
+                            cancels,
+                            places: Vec::new(),
+                        },
+                    );
+                    w.env
+                        .ok("cancel service perp quotes", &[cancel], &[&maker.key]);
+                }
+                perp::place(&mut w.env, &live, &maker.key, false, 2);
+                perp::place(&mut w.env, &live, &taker.key, true, 1);
+            }
+            if !spot_only && outcome == 3 && w.env.validator.is_none() {
+                // A full [T-24h,T] history, with the existing FastTestnet 120-second carry.
+                // The private validator separately retains the genuine missing-data fallback.
+                let mut last = u64::try_from(w.env.now()).unwrap();
+                for (sequence, at) in (8..).zip((last + 120..core.tau).step_by(120)) {
                     w.env.set_time(i64::try_from(at).unwrap());
                     let raw = [yes.market, yes.bids, yes.asks]
                         .map(|key| w.env.svm.get_account(&key).unwrap());
@@ -358,37 +638,22 @@ fn native_lifecycle_yes_and_invalid() {
                             Publication {
                                 sequence,
                                 published_at_ms: u128::from(at) * 1000,
-                                last_observed_at: (sequence > 1).then(|| at - 10),
+                                last_observed_at: Some(last),
                                 minimum_headroom_ms: 1,
                             },
                         )
                         .unwrap()
                         .unwrap();
-                    assert_eq!(
-                        U256::from_le_bytes(obs.price_wad),
-                        U256::new(500_000_000_000_000_000)
-                    );
                     perp::observe(&mut w.env, &live, &signer, obs);
+                    last = at;
                 }
-                let read = perp::read(&live, eros_engine::instruction::ViewMarketRisk {});
-                let m = w.env.ok("perp follows real DEX mid", &[read], &[]);
-                let risk =
-                    eros_engine::generated::MarketRiskView::try_from_slice(&m.return_data.data)
-                        .unwrap();
-                assert!(risk.index_available);
-                assert_eq!(
-                    U256::from_le_bytes(risk.index_wad),
-                    U256::new(500_000_000_000_000_000)
-                );
-                perp::place(&mut w.env, &live, &maker.key, false, 2);
-                perp::place(&mut w.env, &live, &taker.key, true, 1);
             }
             yes.cancel(&mut w.env, &maker.key, mo);
             yes.settle(&mut w.env, &maker.key, mo, maker.claims[0], maker.cash);
             resolve(&mut w, &live, &core, outcome, spot_only);
             if !spot_only && outcome == 3 {
                 w.env.ok(
-                    "capture INVALID fallback",
+                    "capture INVALID TWAP or disclosed missing-data fallback",
                     &[perp::keep(
                         &live,
                         eros_engine::instruction::CaptureInvalidPrice {},
@@ -404,17 +669,16 @@ fn native_lifecycle_yes_and_invalid() {
             let v: OutcomeVault = w.env.anchor(&vault.vault);
             let payout = if outcome == 1 {
                 1_000_000_000_000_000_000
+            } else if !spot_only && w.env.validator.is_none() {
+                u128::from(reference["invalid_price_wad"].as_u64().unwrap())
             } else {
                 500_000_000_000_000_000
             };
             assert_eq!(U256::from_le_bytes(v.payout_yes_wad), U256::new(payout));
+            let yes_paid = u64::try_from(payout / 1_000_000_000_000).unwrap();
             for (y, n, expected) in [
-                (
-                    1_000_000u64,
-                    0u64,
-                    if outcome == 1 { 1_000_000u64 } else { 500_000 },
-                ),
-                (0, 1_000_000, if outcome == 1 { 0 } else { 500_000 }),
+                (1_000_000u64, 0u64, yes_paid),
+                (0, 1_000_000, 1_000_000 - yes_paid),
             ] {
                 let view = w.env.ok(
                     "native redeem quote",
@@ -427,8 +691,15 @@ fn native_lifecycle_yes_and_invalid() {
                 );
             }
             for (holder, expected) in [
-                (&taker, if outcome == 1 { 1_000_000 } else { 500_000 }),
-                (&maker, if outcome == 1 { 1_000_000 } else { 1_499_999 }),
+                (&taker, yes_paid),
+                (
+                    &maker,
+                    if outcome == 1 {
+                        1_000_000
+                    } else {
+                        1_999_999 - yes_paid
+                    },
+                ),
             ] {
                 let (y, n) = (balance(&w, holder.claims[0]), balance(&w, holder.claims[1]));
                 let before = balance(&w, holder.cash);
@@ -449,7 +720,13 @@ fn native_lifecycle_yes_and_invalid() {
                 for (index, holder) in [&taker, &maker].into_iter().enumerate() {
                     let before = balance(&w, holder.cash);
                     perp::claim(&mut w.env, &live, holder.key.pubkey(), holder.cash);
-                    let name = if outcome == 1 { "YES" } else { "INVALID" };
+                    let name = if outcome == 1 {
+                        "YES"
+                    } else if w.env.validator.is_some() {
+                        "INVALID_FALLBACK"
+                    } else {
+                        "INVALID"
+                    };
                     assert_eq!(
                         balance(&w, holder.cash) - before,
                         reference["payouts"][name][index].as_u64().unwrap()

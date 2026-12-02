@@ -1,7 +1,7 @@
 import { UINT64_MAX, WAD } from '../math.js';
 
 export const WAD_PER_TICK = WAD / 1000n;
-export type Top = { tick: bigint; lots: bigint };
+type Top = { tick: bigint; lots: bigint };
 export type ArbitrageSide = 'split-sell' | 'buy-merge';
 
 export function arbitragePlan(side: ArbitrageSide, claims: bigint, yes: Top, no: Top) {

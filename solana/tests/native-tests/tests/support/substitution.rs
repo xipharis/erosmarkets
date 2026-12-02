@@ -169,33 +169,69 @@ impl Call<'_> {
         self.positions[self.native.position(role)]
     }
 
-    /// None requires refusal, Some("ok") requires success, a named error checks its exact guard.
+    /// Every refusal names the first Anchor, native or runtime guard that must reject it.
     fn check(
         &self,
         vm: &LiteSVM,
         label: &str,
-        expected: Option<&str>,
+        expected: &str,
         change: impl FnOnce(&mut Instruction),
     ) {
         let mut ixs = self.ixs.to_vec();
         change(&mut ixs[self.at]);
         let (_, result) = simulate(vm, self.env, &ixs, self.signers);
-        match expected {
-            Some("ok") => assert!(
-                result.is_ok(),
-                "{} {label}: {:?}",
-                self.native.name,
-                result.err()
-            ),
-            Some(error) => assert_eq!(
-                result.err().as_deref(),
-                Some(error),
-                "{} {label}",
-                self.native.name
-            ),
-            None => assert!(result.is_err(), "{} accepted {label}", self.native.name),
-        }
+        assert_eq!(
+            result.err().as_deref(),
+            (expected != "ok").then_some(expected),
+            "{} {label}",
+            self.native.name
+        );
         self.count.set(self.count.get() + 1);
+    }
+
+    // Expected precedence follows the declared Accounts constraints: init seeds/CPI,
+    // typed owner/discriminator, duplicate mutable accounts, then per-field constraints.
+    fn foreign_error(&self, role: &str) -> &'static str {
+        let name = self.native.name.as_str();
+        match role {
+            "payer" => {
+                if name == "create_spot_market" {
+                    "Unauthorized"
+                } else {
+                    "ok"
+                }
+            }
+            "upgrade_authority" | "governance" | "program_data" => "RiskUnauthorized",
+            "program" => match name {
+                "initialize_native" => "InvalidProgramId",
+                "create_spot_market" => "NoFactory",
+                _ => "BadAccount",
+            },
+            "system_program" | "token_program" => "InvalidProgramId",
+            "registry" | "resolution_authority" | "registry_core" | "markets" => "ConstraintSeeds",
+            "config" if name == "initialize_native" => "ConstraintSeeds",
+            "vault" | "yes" | "no" | "escrow" if name == "create_outcome_vault" => {
+                "ConstraintSeeds"
+            }
+            "anchor" => match name {
+                "create_spot_market" => "ConstraintSeeds",
+                "materialize_scheduled_halt" => "AccountOwnedByWrongProgram",
+                _ => "BadArgument", // oracle core binding precedes the native CPI
+            },
+            "config" | "vault" | "escrow" => "AccountOwnedByWrongProgram",
+            "collateral" => match name {
+                "initialize_native" => "AccountOwnedByWrongProgram",
+                "create_outcome_vault" => "BadConfig",
+                _ => "ConstraintHasOne",
+            },
+            "yes" | "no" | "yes_to" | "no_to" | "yes_from" | "no_from" | "collateral_from"
+            | "collateral_to" => "ConstraintDuplicateMutableAccount",
+            "owner" => "ConstraintTokenOwner",
+            "market" | "yes_market" | "no_market" => "BadAccount",
+            "event_authority" => "ConstraintAddress",
+            "oracle_program" => "ConstraintExecutable",
+            _ => panic!("missing expected guard for {name}.{role}"),
+        }
     }
 
     fn account_cases(&self, t: &Coverage) {
@@ -237,7 +273,7 @@ impl Call<'_> {
             self.check(
                 vm,
                 &format!("{r} foreign account"),
-                payer_is_open.then_some("ok"),
+                self.foreign_error(r),
                 |v| {
                     v.accounts[i].pubkey = foreign;
                     if matches!(r, "registry" | "resolution_authority") {
@@ -247,20 +283,38 @@ impl Call<'_> {
                 },
             );
             if meta.is_signer {
-                self.check(vm, &format!("{r} unsigned"), None, |v| {
+                self.check(vm, &format!("{r} unsigned"), "AccountNotSigner", |v| {
                     v.accounts[i].is_signer = false
                 });
             }
             if meta.is_writable {
-                self.check(vm, &format!("{r} read-only"), None, |v| {
-                    v.accounts[i].is_writable = false
-                });
+                self.check(
+                    vm,
+                    &format!("{r} read-only"),
+                    if matches!(
+                        self.native.name.as_str(),
+                        "initialize_native" | "create_outcome_vault" | "register_dex_markets"
+                    ) || r == "payer"
+                    {
+                        "InstructionError(1, PrivilegeEscalation)"
+                    } else {
+                        "ConstraintMut"
+                    },
+                    |v| v.accounts[i].is_writable = false,
+                );
                 if let Some(other) = self.positions.iter().map(|p| &ix.accounts[*p]).find(|a| {
                     a.is_writable && !a.is_signer && a.pubkey != meta.pubkey && !meta.is_signer
                 }) {
-                    self.check(vm, &format!("{r} duplicate mutable account"), None, |v| {
-                        v.accounts[i].pubkey = other.pubkey
-                    });
+                    self.check(
+                        vm,
+                        &format!("{r} duplicate mutable account"),
+                        if self.native.name == "create_outcome_vault" {
+                            "ConstraintSeeds"
+                        } else {
+                            "AccountOwnedByWrongProgram"
+                        },
+                        |v| v.accounts[i].pubkey = other.pubkey,
+                    );
                 }
             }
             // Isolate the owner, discriminator and address of genuine native state in forks.
@@ -275,19 +329,28 @@ impl Call<'_> {
                     self.check(
                         &fork,
                         &format!("{r} identical contents off PDA"),
-                        None,
+                        if r == "anchor" && !direct {
+                            "BadArgument"
+                        } else {
+                            "ConstraintSeeds"
+                        },
                         |v| v.accounts[i].pubkey = other,
                     );
                     let mut wrong_owner = account.clone();
                     wrong_owner.owner = solana_sdk_ids::system_program::id();
                     fork.set_account(meta.pubkey, wrong_owner).unwrap();
-                    self.check(&fork, &format!("{r} wrong owner at PDA"), None, |_| {});
+                    self.check(
+                        &fork,
+                        &format!("{r} wrong owner at PDA"),
+                        "AccountOwnedByWrongProgram",
+                        |_| {},
+                    );
                     account.data[..8].fill(0);
                     fork.set_account(meta.pubkey, account).unwrap();
                     self.check(
                         &fork,
                         &format!("{r} wrong discriminator at PDA"),
-                        None,
+                        "AccountDiscriminatorMismatch",
                         |_| {},
                     );
                 }
@@ -295,37 +358,60 @@ impl Call<'_> {
         }
         if direct || self.native.name == "create_spot_market" {
             let error = if direct { "BadAccount" } else { "BadArgument" };
-            self.check(vm, "unexpected remaining account", Some(error), |v| {
+            self.check(vm, "unexpected remaining account", error, |v| {
                 v.accounts
                     .push(AccountMeta::new_readonly(self.env.upgrade.pubkey(), false))
             });
         }
         if self.native.name == "initialize_native" {
             let collateral = self.pos("collateral");
-            self.check(vm, "five-decimal collateral", Some("BadConfig"), |v| {
+            self.check(vm, "five-decimal collateral", "BadConfig", |v| {
                 v.accounts[collateral].pubkey = t.five_decimals
             });
             self.check(
                 vm,
                 "authority selects another six-decimal mint",
-                Some("ok"),
+                "ok",
                 |v| v.accounts[collateral].pubkey = t.alternate_mint,
             );
+            self.check(vm, "authority selects an executable oracle", "ok", |v| {
+                v.accounts[self.pos("oracle_program")].pubkey = eros_venue::ID
+            });
+            self.check(vm, "zero governance", "BadConfig", |v| v.data[8..].fill(0));
+            self.check(vm, "zero oracle", "ZeroAddress", |v| {
+                v.accounts[self.pos("oracle_program")].pubkey = solana_sdk_ids::system_program::id()
+            });
+        }
+        if self.native.name == "create_spot_market" {
+            self.check(vm, "nonempty engine init", "BadListing", |v| {
+                v.data[72..76].copy_from_slice(&256u32.to_le_bytes());
+            });
             self.check(
                 vm,
-                "authority selects an executable oracle",
-                Some("ok"),
-                |v| v.accounts[self.pos("oracle_program")].pubkey = eros_venue::ID,
+                "missing provider before event authority",
+                "BadAllowList",
+                |v| {
+                    v.accounts.remove(v.accounts.len() - 2);
+                },
             );
-            self.check(vm, "zero governance", Some("BadConfig"), |v| {
-                v.data[8..].fill(0)
-            });
+        }
+        if self.native.name == "materialize_scheduled_halt" {
+            let anchor: eros_native::SpotAnchor = self.env.anchor(&existing("anchor"));
+            let mut fork = vm.clone();
+            let mut clock: anchor_lang::solana_program::clock::Clock = fork.get_sysvar();
+            clock.unix_timestamp = i64::try_from(anchor.listing.scheduled_t - 1).unwrap();
+            fork.set_sysvar(&clock);
+            self.check(&fork, "before scheduled T", "ScheduledHaltNotYet", |_| {});
         }
         if self.native.name == "register_dex_markets" {
             let repeated = [ix.clone(), ix.clone()];
-            assert!(
-                simulate(vm, self.env, &repeated, self.signers).1.is_err(),
-                "registration succeeded twice"
+            assert_eq!(
+                simulate(vm, self.env, &repeated, self.signers)
+                    .1
+                    .err()
+                    .as_deref(),
+                Some("InstructionError(2, Custom(0))"),
+                "registration must reject reinitialization"
             );
             self.count.set(self.count.get() + 1);
             for name in ["yes_market", "no_market"] {
@@ -335,15 +421,12 @@ impl Call<'_> {
                 self.check(
                     vm,
                     &format!("{name} DEX owner, BookSide discriminator"),
-                    Some("BadAccount"),
+                    "BadAccount",
                     |v| v.accounts[i].pubkey = market.bids,
                 );
-                self.check(
-                    vm,
-                    &format!("{name} foreign owner"),
-                    Some("BadAccount"),
-                    |v| v.accounts[i].pubkey = self.env.usdc,
-                );
+                self.check(vm, &format!("{name} foreign owner"), "BadAccount", |v| {
+                    v.accounts[i].pubkey = self.env.usdc
+                });
             }
         }
         if matches!(
@@ -365,7 +448,7 @@ impl Call<'_> {
                 self.check(
                     vm,
                     &format!("{role} present on spot route"),
-                    Some("BadArgument"),
+                    "BadArgument",
                     |v| {
                         v.accounts[i] = AccountMeta::new(self.env.usdc, false);
                     },
@@ -454,6 +537,7 @@ impl Call<'_> {
             ("base lot", 999),
             ("maker fee", 1),
             ("taker fee", 1),
+            ("expiry", self.env.now().checked_add(86_400).unwrap()),
         ]
         .into_iter()
         .enumerate()

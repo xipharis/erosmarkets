@@ -103,13 +103,7 @@ impl<'info> EngineMarket<'info> {
                     && self.reserve.is_none()
                     && self.global.key() == crate::ID
                     && self.event_authority.key() == crate::ID
-                    && !self.global.is_writable
-                    && self.program.executable
-                    && self.market.owner == &eros_native::ID
-                    && self
-                        .market
-                        .try_borrow_data()?
-                        .starts_with(eros_native::SpotAnchor::DISCRIMINATOR),
+                    && !self.global.is_writable,
                 OracleError::BadArgument
             );
         } else {

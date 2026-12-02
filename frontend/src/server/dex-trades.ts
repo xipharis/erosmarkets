@@ -12,8 +12,11 @@ type Row = { signature: string; slot: number; blockTime: number | null; err: unk
 type Receipt = { slot: number; signature: string };
 type Logged = DexFill & { logIndex: number; recorded: Receipt };
 type Trade = DexFill & { execution: Receipt | null; recorded: Receipt | null; logIndex?: number; heapSlot?: number };
-type History = { engine: string; through: number; spanSeconds: number; trades: Trade[] };
-type Cache = { history: History; logged: Logged[]; matches: Map<string, Row>; at: number; cutoff: bigint };
+type History = { engine: string; through: number; spanSeconds: number; trades: Trade[]; complete: boolean };
+type Scan = { through: number; since: number; before: (string | undefined)[]; done: boolean[] };
+type Cache = { history: History; logged: Logged[]; matches: Map<string, Row>; at: number; cutoff: bigint;
+  seen: Map<string, Row>; completeThrough: number; scan?: Scan };
+const REFRESH_TRANSACTIONS = 100; // Owner-approved RPC budget; resume cursors on the next refresh.
 const prior = new Map<string, Cache>();
 const inflight = new Map<string, Promise<History>>();
 const finalized = { commitment: 'finalized' };
@@ -73,41 +76,57 @@ async function refresh(binding: DexBinding, genesis: string, spanSeconds: number
   if (time === null || !Number.isSafeInteger(time)) throw new Error('Unavailable finalized time');
   const cutoff = BigInt(time) - BigInt(spanSeconds), last = prior.get(key);
   const previous = last && last.history.through <= through && last.cutoff <= cutoff ? last : undefined;
-  const txs = new Map<string, Row>();
-  for (const market of [books.yes, books.no]) {
-    let before: string | undefined, finished = false;
-    while (!finished) {
-      const page = await rpc<Row[]>('getSignaturesForAddress', [market, { ...finalized, before }]);
-      for (const row of page) {
-        if (row.slot > through) continue;
-        if ((previous && row.slot <= previous.history.through) || (row.blockTime !== null && BigInt(row.blockTime) < cutoff)) { finished = true; break; }
-        if (!row.err) txs.set(row.signature, row);
+  const logged = previous?.logged.filter(t => BigInt(t.timestamp) >= cutoff) ?? [];
+  const retained = (rows: Map<string, Row> | undefined) => new Map([...rows ?? []]
+    .filter(([, row]) => row.blockTime === null || BigInt(row.blockTime) >= cutoff));
+  const matches = retained(previous?.matches), seen = retained(previous?.seen);
+  const scan = previous?.scan ?? { through, since: previous?.completeThrough ?? 0,
+    before: [undefined, undefined], done: [false, false] };
+  let remaining = REFRESH_TRANSACTIONS;
+  // Advance a market's cursor only after preserving that row. A failed RPC leaves its row
+  // eligible for retry, while prior fills and cross-market transaction deduplication survive.
+  scanBooks: for (const [side, market] of [books.yes, books.no].entries()) {
+    while (!scan.done[side] && remaining > 0) {
+      const limit = remaining;
+      try {
+        const page = await rpc<Row[]>('getSignaturesForAddress', [market, { ...finalized, before: scan.before[side], limit }]);
+        if (page.length && page.at(-1)?.signature === scan.before[side]) throw new Error('Signature cursor did not advance');
+        for (const row of page) {
+          remaining--;
+          if (row.slot <= scan.since || (row.blockTime !== null && BigInt(row.blockTime) < cutoff)) {
+            scan.done[side] = true; break;
+          }
+          if (row.slot <= scan.through && !row.err && !seen.has(row.signature)) {
+            const tx = await rpc<{ slot: number; meta: { err: unknown; logMessages: string[] | null } | null } | null>(
+              'getTransaction', [row.signature, { ...finalized, encoding: 'json', maxSupportedTransactionVersion: 0 }]);
+            if (!tx?.meta || tx.slot !== row.slot || !tx.meta.logMessages) throw new Error('Transaction history unavailable');
+            if (!tx.meta.err) {
+              const events = fillLogs(tx.meta.logMessages, pin.program_id, books);
+              for (const id of events.matches) matches.set(id, row);
+              for (const fill of events.fills) if (BigInt(fill.timestamp) >= cutoff)
+                logged.push({ ...fill, recorded: { signature: row.signature, slot: row.slot } });
+            }
+            seen.set(row.signature, row);
+          }
+          scan.before[side] = row.signature;
+        }
+        if (page.length < limit) scan.done[side] = true;
+      } catch {
+        break scanBooks;
       }
-      const next = page.at(-1)?.signature;
-      if (!next || page.length < 1000) break; // default RPC page size
-      if (before === next) throw new Error('Signature cursor did not advance');
-      before = next;
     }
   }
-  const logged = previous?.logged.filter(t => BigInt(t.timestamp) >= cutoff) ?? [];
-  const matches = new Map([...previous?.matches ?? []].filter(([, row]) => row.blockTime === null || BigInt(row.blockTime) >= cutoff));
-  for (const [signature, row] of txs) {
-    const tx = await rpc<{ slot: number; meta: { err: unknown; logMessages: string[] | null } | null } | null>(
-      'getTransaction', [signature, { ...finalized, encoding: 'json', maxSupportedTransactionVersion: 0 }]);
-    if (!tx?.meta || tx.slot !== row.slot || !tx.meta.logMessages) throw new Error('Transaction history unavailable');
-    if (tx.meta.err) continue;
-    const events = fillLogs(tx.meta.logMessages, pin.program_id, books);
-    for (const id of events.matches) matches.set(id, row);
-    for (const fill of events.fills) if (BigInt(fill.timestamp) >= cutoff) logged.push({ ...fill, recorded: { signature, slot: row.slot } });
-  }
+  const finished = scan.done.every(Boolean), complete = finished && scan.through === through;
   const trades: Trade[] = [...logged, ...pending.filter(f => BigInt(f.timestamp) >= cutoff).map(f => ({ ...f, recorded: null }))].map(fill => {
     const row = matches.get(fill.outcome + '/' + fill.sequence);
     return { ...fill, execution: row ? { signature: row.signature, slot: row.slot } : null };
   });
   trades.sort((a, b) => BigInt(a.timestamp) < BigInt(b.timestamp) ? -1 : BigInt(a.timestamp) > BigInt(b.timestamp) ? 1 :
     (a.execution?.slot ?? through) - (b.execution?.slot ?? through) || (a.logIndex ?? 0) - (b.logIndex ?? 0));
-  const history = { engine: binding.engine, through, spanSeconds, trades };
-  prior.set(key, { at: Date.now(), history, logged, matches, cutoff });
+  const history = { engine: binding.engine, through, spanSeconds, trades, complete };
+  prior.set(key, { at: Date.now(), history, logged, matches, cutoff, seen,
+    completeThrough: finished ? scan.through : previous?.completeThrough ?? 0,
+    ...(finished ? {} : { scan }) });
   return history;
 }
 

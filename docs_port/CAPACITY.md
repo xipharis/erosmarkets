@@ -290,9 +290,9 @@ NativeConfig and NativeDexMarkets each allocate 105 bytes, OutcomeVault 403 byte
 
 Each pinned OpenBook market has an 848-byte market account, two 90,952-byte book sides and a 91,288-byte event heap, plus two token vaults. The devnet rent queries recorded for SD-12 total 1.4169607 SOL for both markets before trader accounts, Eros mints/accounts and transaction fees. This is observed devnet rent, not the older CP01 estimate formula. The complete existing 1,024 node slots per side are read without a new depth limit. Base lots are 1,000 atoms and quote lots one atom; OpenBook’s eight-event consume limit and i64 quantity fields are existing protocol limits (SD-37). No public-devnet spending was performed.
 
-The native instruction CU table is generated from real-program workflow maxima in `solana/snapshots/native-cu.json`. It includes all 15 native instructions and four oracle spot CPI paths, compares each at +5%, and enforces at least 10% transaction headroom below 1.4M CU. Engine CU limits and its snapshot are unchanged.
+The native instruction CU table records the latest real-program workflow maxima, checked against `solana/snapshots/native-cu.json`. It includes all 15 native instructions and four oracle spot CPI paths, compares each at +5%, and enforces at least 10% transaction headroom below 1.4M CU. Engine CU limits and its snapshot are unchanged.
 
-Measured native CU (fresh pinned Agave 4.1.2 SBF workflows):
+Measured native CU (CP08 deep-audit rerun, 2026-12-01; fresh pinned Agave 4.1.2 SBF workflows):
 
 | Instruction | CU | Headroom below 1.4M |
 |---|---:|---:|
@@ -304,16 +304,18 @@ Measured native CU (fresh pinned Agave 4.1.2 SBF workflows):
 | `eros_native::materialize_scheduled_halt` | 6,079 | 99.57% |
 | `eros_native::merge` | 29,714 | 97.88% |
 | `eros_native::redeem` | 31,233 | 97.77% |
-| `eros_native::register_dex_markets` | 17,173 | 98.77% |
+| `eros_native::register_dex_markets` | 17,181 | 98.77% |
 | `eros_native::settle` | 6,064 | 99.57% |
 | `eros_native::settle_invalid` | 6,057 | 99.57% |
 | `eros_native::split` | 33,442 | 97.61% |
 | `eros_native::sync_resolution` | 16,768 | 98.80% |
 | `eros_native::view_issuance_open` | 12,263 | 99.12% |
 | `eros_native::view_redeem_value` | 5,462 | 99.61% |
-| `eros_oracle::create_market_spot` | 130,720 | 90.66% |
-| `eros_oracle::finalize_market_spot` | 69,389 | 95.04% |
-| `eros_oracle::halt_scheduled_spot` | 34,887 | 97.51% |
-| `eros_oracle::void_market_spot` | 49,639 | 96.45% |
+| `eros_oracle::create_market_spot` | 128,480 | 90.82% |
+| `eros_oracle::finalize_market_spot` | 69,585 | 95.03% |
+| `eros_oracle::halt_scheduled_spot` | 34,857 | 97.51% |
+| `eros_oracle::void_market_spot` | 49,609 | 96.46% |
 
-Largest complete transaction: **130,870 CU**, 90.65% headroom. No bound was lowered to obtain these results.
+Largest complete native-suite transaction: **128,630 CU**, **90.81% headroom**. The oracle/venue suite covers 51 instructions and peaks at **114,640 CU** (**91.81% headroom**); engine worst case remains **1,242,890 CU** (**11.22% headroom**). All snapshots pass their existing +5% tolerances; none was rewritten. No bound was lowered to obtain these results.
+
+The private-validator service round passes with both pinned official OpenBook source builds (SD-12). Its 20 recorded transactions (18 CLI writes plus two fixture collateral-funding transfers) total **553,543 CU** in the macOS-artifact run and **531,583 CU** in the Linux-artifact run; the keeper's second write performs different work. FOK arbitrage is the largest in both at **85,895 CU** (**93.86% headroom**). Each service receipt also asserts the existing 1,260,000-CU ceiling for 10% headroom. The 19 native instruction measurements above match exactly across the two artifacts.

@@ -7,7 +7,7 @@ pub use book::{BookSummary, InvalidDepth};
 mod publisher;
 #[cfg(not(target_os = "solana"))]
 pub use publisher::{DexAccount, NativeBinding, Publication, Snapshot};
-// Generated from upstream declare_id via tests/fixtures/openbook-pin.json.
+// Pinned upstream declare_id; the shared OpenBook test checks this constant against openbook-pin.json.
 pub const ID: Pubkey = pubkey!("opnb2LAfJYbRMAHHvqjCwQxanZn7ReEHp1k81EohpZb");
 
 /// OpenBook listing parameters for Eros's six-decimal native outcome markets.

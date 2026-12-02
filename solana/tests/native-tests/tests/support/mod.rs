@@ -28,9 +28,13 @@ pub fn load_native_and_dex(env: &mut oracle::Env) {
         serde_json::from_str(include_str!("../../../fixtures/openbook-pin.json")).unwrap();
     let dex = std::fs::read(root.join("tests/fixtures/openbook_v2.so"))
         .expect("run bash solana/scripts/fetch_dex.sh; mocks do not satisfy CP08");
-    assert_eq!(
-        format!("{:x}", Sha256::digest(&dex)),
-        pins["sha256"].as_str().unwrap()
+    let digest = format!("{:x}", Sha256::digest(&dex));
+    assert!(
+        pins["executables"].as_object().unwrap().values().any(|p| {
+            p["sha256"].as_str() == Some(digest.as_str())
+                && p["bytes"].as_u64() == Some(u64::try_from(dex.len()).unwrap())
+        }),
+        "run fetch_dex.sh: unrecognized OpenBook executable"
     );
     env.svm
         .add_program(eros_dex::ID, &dex)

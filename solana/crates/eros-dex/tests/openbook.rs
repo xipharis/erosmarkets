@@ -1,4 +1,4 @@
-use anchor_lang::{prelude::Pubkey, AnchorDeserialize};
+use anchor_lang::{prelude::Pubkey, AnchorDeserialize, AnchorSerialize};
 use base64::{engine::general_purpose::STANDARD, Engine};
 use eros_dex::{
     DexAccount, DexError, InvalidDepth, MarketView, NativeBinding, Publication, Snapshot,
@@ -27,6 +27,12 @@ fn fixture() -> (Value, Vec<Vec<u8>>) {
 
 #[test]
 fn finalized_devnet_book_matches_the_upstream_sdk() {
+    let pin: Value =
+        serde_json::from_str(include_str!("../../../tests/fixtures/openbook-pin.json")).unwrap();
+    assert_eq!(
+        eros_dex::ID.to_string(),
+        pin["program_id"].as_str().unwrap()
+    );
     let (file, data) = fixture();
     let expected = &file["expected"];
     let amount = |key: &str| U256::from_str(expected[key].as_str().unwrap()).unwrap();
@@ -64,6 +70,35 @@ fn finalized_devnet_book_matches_the_upstream_sdk() {
     assert_eq!(summary.price_wad, Some(amount("price_wad")));
     assert_eq!(summary.bid_depth_lots, amount("bid_depth_lots"));
     assert_eq!(summary.ask_depth_lots, amount("ask_depth_lots"));
+    let outside = &file["out_of_domain_case"];
+    let mut endpoint = data[2].clone();
+    let offset = usize::try_from(outside["ask_node_offset"].as_u64().unwrap()).unwrap() + 16;
+    endpoint[offset..offset + 8]
+        .copy_from_slice(&outside["price_lots"].as_u64().unwrap().to_le_bytes());
+    let beyond = market
+        .summarize(
+            &data[1],
+            &endpoint,
+            t,
+            amount("depth_n_lots"),
+            amount("max_spread_wad"),
+        )
+        .unwrap();
+    assert_eq!(beyond.price_wad, summary.price_wad);
+    assert_eq!(
+        beyond.ask_depth_lots,
+        U256::from_str(outside["ask_depth_lots"].as_str().unwrap()).unwrap()
+    );
+    assert_eq!(
+        market.summarize(
+            &data[1],
+            &endpoint,
+            t,
+            U256::from_str(outside["within_depth_n_lots"].as_str().unwrap()).unwrap(),
+            amount("max_spread_wad")
+        ),
+        Err(DexError::PriceOutOfDomain)
+    );
     // The source minimum is 10 Eros lots. One lot and the largest legal depth
     // both yield invalid checkpoints with the full side depth still available.
     for (depth, reason) in [
@@ -132,6 +167,34 @@ fn finalized_devnet_book_matches_the_upstream_sdk() {
     assert_eq!(
         snapshot.prepare_observation(&binding, &listing, publication),
         Ok(None)
+    );
+    let valid = &file["valid_packet"];
+    let mut open_market = data[0].clone();
+    open_market[48..56].fill(0);
+    let open = Snapshot {
+        market: DexAccount {
+            data: &open_market,
+            ..snapshot.market
+        },
+        ..snapshot
+    };
+    let packet = open
+        .prepare_observation(
+            &binding,
+            &listing,
+            Publication {
+                sequence: valid["sequence"].as_u64().unwrap(),
+                ..publication
+            },
+        )
+        .unwrap()
+        .unwrap();
+    let mut bytes = Vec::new();
+    packet.serialize(&mut bytes).unwrap();
+    assert_eq!(bytes.len(), 280);
+    assert_eq!(
+        bytes.iter().map(|b| format!("{b:02x}")).collect::<String>(),
+        valid["hex"].as_str().unwrap()
     );
 }
 

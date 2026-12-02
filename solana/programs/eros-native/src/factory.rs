@@ -112,6 +112,7 @@ pub fn run_register_dex_markets(ctx: Context<RegisterDexMarkets>) -> Result<()> 
                 && market.quote_lot_size == QUOTE_LOT_SIZE
                 && market.maker_fee == 0
                 && market.taker_fee == 0
+                && market.time_expiry == 0
                 && market.open_orders_admin.is_none()
                 && market.consume_events_admin.is_none()
                 && market.close_market_admin.is_none()

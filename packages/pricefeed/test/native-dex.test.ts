@@ -2,16 +2,17 @@ import assert from 'node:assert/strict';
 import { createHash, createPublicKey, verify } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import test from 'node:test';
 import { Connection, Ed25519Program, Keypair, PublicKey } from '@solana/web3.js';
-import { OPENBOOK_PROGRAM_ID } from '@openbook-dex/openbook-v2';
+import { IDL, OPENBOOK_PROGRAM_ID } from '@openbook-dex/openbook-v2';
 import { summarizeBook } from '../src/book.js';
-import { decodeDexBook, decodeDexMarket, dexRulesHash, inspectDexSnapshot, readDexSnapshot } from '../src/native/dex.js';
+import { checkNativeMarket, decodeDexBook, decodeDexMarket, dexRulesHash, inspectDexSnapshot, readDexSnapshot } from '../src/native/dex.js';
 import { encodeDexObservation, signDexObservation } from '../src/native/dex-observation.js';
 import { arbitragePlan, breakerReady, quoteTicks } from '../src/native/dex-plans.js';
 import { dexTradeResponse, fillLogs, heapFills, parseDexManifest } from '../src/native/dex-history.js';
 
-const fixtureDir = resolve('../../solana/tests/fixtures');
+const fixtureDir = fileURLToPath(new URL('../../../../solana/tests/fixtures', import.meta.url));
 const fixture = JSON.parse(readFileSync(resolve(fixtureDir, 'openbook-devnet-book.json'), 'utf8'));
 const e = fixture.expected;
 const [market, bids, asks] = (fixture.accounts as { address: string; owner: string; data: [string, string] }[])
@@ -27,6 +28,15 @@ const h = (s: string) => createHash('sha256').update(s).digest();
 test('finalized_shared_book_prices_signs_or_withholds_the_existing_engine_packet', async () => {
   assert.equal(OPENBOOK_PROGRAM_ID.toBase58(), fixture.program_id);
   assert.equal(fixture.program_id, JSON.parse(readFileSync(resolve(fixtureDir, 'openbook-pin.json'), 'utf8')).program_id);
+  // The SDK lowercases account initials; restore upstream IDL spelling before hashing.
+  const upstreamIdl = { ...IDL, accounts: IDL.accounts.map(a => ({ ...a, name: a.name[0]!.toUpperCase() + a.name.slice(1) })) };
+  assert.equal(createHash('sha256').update(JSON.stringify(upstreamIdl, null, 2) + '\n').digest('hex'),
+    JSON.parse(readFileSync(resolve(fixtureDir, 'openbook-pin.json'), 'utf8')).idl_sha256);
+  const zero = header.timeExpiry.muln(0), absent = { key: PublicKey.default };
+  const native = { ...header, baseLotSize: zero.addn(1000), quoteLotSize: zero.addn(1), makerFee: zero, takerFee: zero,
+    timeExpiry: zero, oracleA: absent, oracleB: absent, openOrdersAdmin: absent, consumeEventsAdmin: absent, closeMarketAdmin: absent };
+  checkNativeMarket(native, header.baseMint, header.quoteMint);
+  assert.throws(() => checkNativeMarket({ ...native, timeExpiry: zero.addn(1) }, header.baseMint, header.quoteMint), /REGISTERED_MARKET_IDENTITY/);
   const rpc = new Connection('http://127.0.0.1:8899');
   const wire = (a: typeof market) => ({ ...a, lamports: 1, executable: false, rentEpoch: 0 });
   rpc.getAccountInfoAndContext = async (key, commitment) => {
@@ -42,7 +52,7 @@ test('finalized_shared_book_prices_signs_or_withholds_the_existing_engine_packet
   assert.equal((await readDexSnapshot(rpc, market.key)).blockTime, blockTime);
   rpc.getBlockTime = async () => null;
   await assert.rejects(readDexSnapshot(rpc, market.key), /MISSING_BLOCK_TIME/);
-  const data = decodeDexBook(header, bids.data, asks.data, blockTime);
+  const data = decodeDexBook(header, bids.data, asks.data, blockTime, pin.depthNLots);
   const s = summarizeBook(data, pin.depthNLots, pin.maxSpreadWad, 'vwap');
   assert.deepEqual([header.baseLotSize, header.quoteLotSize, header.timeExpiry].map(x => x.toString()),
     [e.base_lot_size, e.quote_lot_size, e.time_expiry]);
@@ -56,6 +66,14 @@ test('finalized_shared_book_prices_signs_or_withholds_the_existing_engine_packet
   open.market.data.writeBigInt64LE(0n, 48);
   const inspect = (ms = blockTime * 1000n, last: bigint | null = null) => inspectDexSnapshot(open, pin, ms, last, 1n);
   assert.deepEqual([inspect().status, inspect().summary?.priceWad], ['COLLECTING', BigInt(e.price_wad)]);
+  const outside = fixture.out_of_domain_case;
+  const endpoint = { ...open, asks: { ...asks, data: Buffer.from(asks.data) } };
+  endpoint.asks.data.writeBigUInt64LE(BigInt(outside.price_lots), outside.ask_node_offset + 16);
+  const beyond = inspectDexSnapshot(endpoint, pin, blockTime * 1000n, null, 1n);
+  assert.equal(beyond.prices?.priceWad, BigInt(e.price_wad));
+  assert.equal(beyond.prices?.askDepthLots, BigInt(outside.ask_depth_lots));
+  assert.equal(inspectDexSnapshot(endpoint, { ...pin, depthNLots: BigInt(outside.within_depth_n_lots) },
+    blockTime * 1000n, null, 1n).reason, 'PRICE_OUT_OF_DOMAIN');
   for (const [ms, last, status] of [[-1n, null, 'DEGRADED'], [29_999n, null, 'COLLECTING'],
     [30_000n, null, 'DEGRADED'], [0n, blockTime, 'DEGRADED'], [0n, blockTime + 1n, 'QUARANTINED']] as const)
     assert.equal(inspect(blockTime * 1000n + ms, last).status, status);
@@ -87,7 +105,7 @@ test('finalized_shared_book_prices_signs_or_withholds_the_existing_engine_packet
   crossed.bids.data.writeUInt16LE(5, 842);
   assert.equal(inspectDexSnapshot(crossed, pin, blockTime * 1000n, null, 1n).prices?.bidDepthLots, 0n);
   const bad = Buffer.from(bids.data); bad.writeUInt32LE(0, 840 + 24); // cycle at the fixed root
-  assert.throws(() => decodeDexBook(header, bad, asks.data, blockTime), /BOOK/);
+  assert.throws(() => decodeDexBook(header, bad, asks.data, blockTime, pin.depthNLots), /BOOK/);
   assert.equal(inspectDexSnapshot({ ...open, bids: asks }, pin, blockTime * 1000n, null, 1n).status, 'QUARANTINED');
 
   const rv = fixture.rules_vector;
@@ -97,6 +115,14 @@ test('finalized_shared_book_prices_signs_or_withholds_the_existing_engine_packet
     collateral: header.quoteMint, vault: new PublicKey(field('vault')), eventRulesHash: field('event_rules_hash'),
     scheduledT: BigInt(e.time_expiry), depthNLots: pin.depthNLots, maxSpreadWad: pin.maxSpreadWad });
   assert.equal(rules.toString('hex'), rv.sha256);
+  const valid = fixture.valid_packet;
+  const liveRules = dexRulesHash({ clusterTag: field('cluster_tag'), marketId: field('market_id'), sourceId: field('source_id'),
+    market: market.key, bids: bids.key, asks: asks.key, yes: header.baseMint, no: new PublicKey(field('no_mint')),
+    collateral: header.quoteMint, vault: new PublicKey(field('vault')), eventRulesHash: field('event_rules_hash'),
+    scheduledT: BigInt(valid.scheduled_t), depthNLots: pin.depthNLots, maxSpreadWad: pin.maxSpreadWad });
+  assert.equal(liveRules.toString('hex'), valid.rules_sha256);
+  assert.equal(encodeDexObservation({ marketId: field('market_id'), sourceId: field('source_id'), sequence: BigInt(valid.sequence),
+    observedAt: blockTime, publishedAt: BigInt(valid.published_at), ...inspect().prices!, sourceRulesHash: liveRules }).toString('hex'), valid.hex);
   const packet = { marketId: field('market_id'), sourceId: field('source_id'), sequence: 17n, observedAt: blockTime,
     publishedAt: blockTime + 2n, ...thin.prices!, sourceRulesHash: rules };
   const encoded = encodeDexObservation(packet);

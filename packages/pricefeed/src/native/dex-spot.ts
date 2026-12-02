@@ -65,7 +65,7 @@ export class SpotDesk {
       const key = registered[outcome], snap = await readDexSnapshot(c.rpc, key), m = decodeDexMarket(snap.market);
       checkNativeMarket(m, c[outcome], collateral);
       if (!m.timeExpiry.isZero() && BigInt(m.timeExpiry.toString()) < snap.blockTime) throw new Error('EXPIRED_DEX_MARKET');
-      const book = decodeDexBook(m, snap.bids.data, snap.asks.data, snap.blockTime);
+      const book = decodeDexBook(m, snap.bids.data, snap.asks.data, snap.blockTime, claims * 1000n);
       const level = (side === 'split-sell' ? book.bids : book.asks)[0];
       if (!level) throw new Error('EMPTY_EXECUTABLE_TOP');
       return { key, m, top: { tick: level.priceWad / WAD_PER_TICK, lots: level.quantityScaled * 1000n / WAD } };
@@ -131,7 +131,7 @@ export class SpotDesk {
           [ix] = await this.sdk.cancelAllOrdersIx(seat, orders, m, 255, null);
         } else {
           const mid = outcome === 'yes' ? fair : 1000n - fair;
-          const order = (tick: bigint) => ({ priceLots: bn(tick), maxQuoteLotsIncludingFees: bn(lots * tick), expiryTimestamp: bn(vault.scheduledT) });
+          const order = (tick: bigint) => ({ priceLots: bn(tick), maxQuoteLotsIncludingFees: bn(lots * tick), expiryTimestamp: bn(0n) });
           [ix] = await this.sdk.cancelAllAndPlaceOrdersIx(seat, key, m, userBase, userQuote, null, { postOnly: {} },
             [order(mid - half)], [order(mid + half)]);
         }

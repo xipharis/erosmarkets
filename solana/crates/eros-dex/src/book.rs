@@ -158,6 +158,11 @@ impl BookSide {
                         || price == U256::ZERO
                         || price >= WAD
                     {
+                        // SD-32: a permissionless leaf beyond the completed impact walk
+                        // supplies neither price nor depth and cannot black out the index.
+                        if remaining == U256::ZERO {
+                            continue;
+                        }
                         return Err(DexError::PriceOutOfDomain);
                     }
                     best.get_or_insert(price);

@@ -156,7 +156,7 @@ export class NativeKeeper {
       const txs: string[] = [];
       do {
         const ix = c.ix('engine', 'roll_pages', s.keys, Buffer.concat([uintLE(s.epoch, 8), uintLE(BigInt(s.work), 1),
-          uintLE(s.cursor, 8), uintLE(4n, 1)]));
+          uintLE(s.cursor, 8), uintLE(1n, 1)]));
         txs.push(await c.send(this.keeper, [ix]));
         s = await c.engineState();
       } while (s.work === 1);

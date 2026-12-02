@@ -32,7 +32,14 @@ These have no EVM function of their own; `check_mapping.py` requires every IDL i
 | `eros-engine::view_status` | read | Returns (`phase`, `claimsStatus`) in one call. |
 | `eros-engine::view_claim_atoms` | read | `CollateralVault.claimAtoms(engine, owner)` for one market (SD-23). |
 | `eros-oracle::begin_listing_text` / `close_listing_text` | lister / lister or governance | Open and close the staged listing text (SD-15). |
-| `eros-native::register_dex_markets` | governance | Binds the market's OpenBook YES/NO markets once (SD-12/35). |
+| `eros-native::register_dex_markets` | governance | Creates immutable `NativeDexMarkets` `["native_dex_markets", market_id]`; verifies OpenBook owners/discriminators, YES/NO collateral pairs, six decimals, 1000/1 lot sizes, zero fees/expiry, and absent admins/oracles (SD-12/35/37). |
+
+### Solana-only native errors
+
+| Error | Code | Meaning |
+|---|---:|---|
+| `eros-native::BadAccount` | 6020 | Invalid program, source account, binding, layout or unexpected remaining accounts. |
+| `eros-native::ArithmeticOverflow` | 6021 | Checked native amount, payout or timestamp arithmetic failed. |
 
 ## 2. Accounts and PDA seeds (`eros-engine`)
 
@@ -99,7 +106,7 @@ Large zero-copy accounts use **keypair addresses**: a PDA can't be created above
 1. **List a market.**
    1. The lister uploads the listing text to `MarketText` in 768-byte chunks (`stage_listing_chunk`), leaving room for transaction signatures and accounts.
    2. `eros-oracle::create_market` (lister signs) checks the listing, commits the bond (`BondTreasury.commitListing`, now internal) and initialises `Resolution` (`initResolution`, internal).
-   3. It then CPIs `eros-engine::create_market` as `registry_signer`. The engine checks the listing hash, exactly as `MarketFactory` does. The lister subsequently creates and binds the large engine accounts in `init_market_accounts` (SD-23).
+   3. It then CPIs `eros-engine::create_market` as `registry_signer`. Spot listings instead CPI `eros-native::create_spot_market`, with the native event authority after the allow-list provider accounts. The perp engine checks the listing hash, exactly as `MarketFactory` does; the atomic native initializer stores it without a separate factory handshake (SD-36). The lister subsequently creates and binds the large engine accounts in `init_market_accounts` (SD-23).
    Before that initialization, governance may call `abandon_listing(market_id)`: release the listing commitment, reset the staged text, CPI the registry-only engine close and close the per-market `MarketCore`, `Resolution` and `Commitment`. Rent returns to the original lister. The shared Group stays intact; CREATED listings have no YES lock. A failed close rolls back the whole cleanup, and a successful one permits listing the same staged pack again (SD-15, SD-23).
 2. **Trader money:** `deposit` (SPL `transfer_checked` user → vault) → `allocate(market, atoms, reserve)` (vault free → market, runs the old `onAllocate` logic in the same instruction) → trade → `release(atoms)` → `withdraw`. After settlement: `claim_trader` (anyone) → `claim(market, owner)` (anyone; pays into the owner's free balance) → `withdraw`.
 3. **Halt and settlement:** keepers call `eros-oracle::halt_scheduled` or the client's `halt_and_request` (two transactions), which CPI `eros-engine::halt` / `materialize_scheduled_halt` as `resolution_signer`. Later `finalize_market` CPIs `settle(y)` / `settle_invalid`. Payout preparation is permissionless and chunked (`prepare_snapshot_chunk`, `prepare_payout_chunk`, `finish_preparation`).
@@ -917,7 +924,7 @@ Source: `oracle/src/MarketRegistry.sol` → **eros-oracle**
 | `ctor MarketRegistry.constructor` constructor(address,address,address,address,address,address) | `eros-oracle::initialize_oracle` | deployer / governance | |
 | `fn MarketRegistry.authRefKnown` authRefKnown(bytes32) | account read: `AuthRef(auth_ref).known` | read | |
 | `fn MarketRegistry.category` category(bytes32) | account read: `Category(category_id)` | read | |
-| `fn MarketRegistry.createMarket` createMarket(tuple,tuple,bytes) | `eros-oracle::create_market` (after `stage_listing_chunk` uploads) | `OracleConfig.lister` | Listing text exceeds one tx; staged into `MarketText` (SD-15). CPIs `eros-engine::create_market`. Governance `abandon_listing` atomically resets a CREATED listing, retaining the shared Group (SD-23). |
+| `fn MarketRegistry.createMarket` createMarket(tuple,tuple,bytes) | `eros-oracle::create_market` (after `stage_listing_chunk` uploads) | `OracleConfig.lister` | Listing text exceeds one tx; staged into `MarketText` (SD-15). CPIs `eros-engine::create_market` for perps or `eros-native::create_spot_market` for spot (trailing native event authority; SD-36). Governance `abandon_listing` atomically resets a CREATED listing, retaining the shared Group (SD-23). |
 | `fn MarketRegistry.factory` factory() | account read: `OracleConfig`.factory | read | |
 | `fn MarketRegistry.getAIConfig` getAIConfig(bytes32) | account read: `MarketCore(market_id)` | read | |
 | `fn MarketRegistry.getAllowList` getAllowList(bytes32) | account read: `MarketText(market_id)` listing pack | read | |
@@ -1457,12 +1464,12 @@ Source: `oracle/src/native/SpotResolutionAnchor.sol` → **eros-native**
 | `fn SpotResolutionAnchor.activeProfile` activeProfile() | constant zero (spot has no perp risk profile) | read | |
 | `fn SpotResolutionAnchor.factory` factory() | eros_native::ID (the atomic initializer, SD-36) | read | |
 | `fn SpotResolutionAnchor.getHaltSnapshot` getHaltSnapshot() | SpotAnchor halt fields; economic time is listing.scheduled_t and spot OI/accounting fields are zero | read | |
-| `fn SpotResolutionAnchor.getSettlementStatus` getSettlementStatus() | SpotAnchor.final_outcome; INVALID is INVALID_PRICE_WAD; preparation/accounting fields are zero | read | |
+| `fn SpotResolutionAnchor.getSettlementStatus` getSettlementStatus() | SpotAnchor halt/finality fields; final outcome enables claims and completes accounting; phase LIVE / HALTED / READY follows halted and finality; INVALID price is INVALID_PRICE_WAD | read | |
 | `fn SpotResolutionAnchor.halt` halt() | `eros-native::halt` | eros-oracle `resolution_signer` PDA (CPI) | |
 | `fn SpotResolutionAnchor.initialize` initialize(tuple,bytes) | internal (part of `create_spot_market`) | n/a | |
 | `fn SpotResolutionAnchor.listing` listing() | account read: `SpotAnchor`.listing | read | |
 | `fn SpotResolutionAnchor.listingHash` listingHash() | account read: `SpotAnchor`.listing_hash | read | |
-| `fn SpotResolutionAnchor.marketRiskView` marketRiskView() | SpotAnchor.halted; remaining spot risk fields are constant zero | read | |
+| `fn SpotResolutionAnchor.marketRiskView` marketRiskView() | Clock unix time as asOfTime; every other risk field is zero, including halted (EVM parity) | read | |
 | `fn SpotResolutionAnchor.materializeScheduledHalt` materializeScheduledHalt() | `eros-native::materialize_scheduled_halt` | permissionless at scheduled T | Returns typed HaltView; no event emitter. |
 | `fn SpotResolutionAnchor.settle` settle(uint8) | `eros-native::settle` | eros-oracle `resolution_signer` PDA (CPI) | |
 | `fn SpotResolutionAnchor.settleInvalid` settleInvalid() | `eros-native::settle_invalid` | eros-oracle `resolution_signer` PDA (CPI) | |

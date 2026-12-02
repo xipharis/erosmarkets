@@ -21,7 +21,7 @@ impl NativeBinding {
     pub fn rules_hash(&self, market: &MarketView, listing: &ListingArgs) -> [u8; 32] {
         let mut hash = Sha256::new();
         for part in [
-            b"eros.openbook.native-index.v1".as_slice(),
+            b"eros.openbook.native-index.v2".as_slice(),
             &self.cluster_tag,
             &listing.market_id,
             &listing.index_source_id,

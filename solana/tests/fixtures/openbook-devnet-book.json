@@ -67,6 +67,21 @@
     "vault": "28d2769164e44a0d680149a73fd4f6750321dec36af1e73f2b44212ee584a8da",
     "event_rules_hash": "6f5e6e5628bf2d8bcc9d57d73821b48bcd0b1696209f33bdef549996ce8e7f36",
     "derivation": "Missing Eros identities are SHA256(ASCII 'CP08 archival vector ' plus field name). The real expired market was never registered by Eros.",
-    "sha256": "0b9e3e010a19f7afc19bd1fb6a0d27f7909642280926329f76a01b4a9562ac7e"
+    "sha256": "68d2b4fc460125a7241cbbc2f7fd906483217da7afb85bfdf7a0be6fa0e99aa3"
+  },
+  "out_of_domain_case": {
+    "source": "Replace the final ask leaf (tick 98, 16700 OpenBook lots) with tick 100; the first 75003 Eros lots are unchanged. Valid remaining ask depth is 867000 - 16700 * 10.",
+    "ask_node_offset": 2248,
+    "price_lots": 100,
+    "ask_depth_lots": "700000",
+    "within_depth_n_lots": "700001"
+  },
+  "valid_packet": {
+    "source": "Hand-encoded ObservationArgs, using the independent SDK/arithmetic expected prices above. Replay changes only market expiry to zero and the listing schedule to block_time + 1. The canonical SD-32 hash is independently computed with Python hashlib.",
+    "scheduled_t": "1796074951",
+    "sequence": 17,
+    "published_at": 1796074950,
+    "rules_sha256": "3e3af9395931d312e51127a01721b70bdde2c1760326612e8536339ea0dafb8c",
+    "hex": "ddeeb4a91f04d90f827c33d4fcc5ac9b7d53859b00f773cfad194d5e320eb2c1698de62c54a474fbfe5091c643352fc509cef5b5da6b40a26d186dc9e4b38f1d1100000000000000c6ed0d6b00000000c6ed0d6b000000004ce1086c71ef4f0b00000000000000000000000000000000000000000000000099c34e6164460f0b00000000000000000000000000000000000000000000000000ffc2767e98900b000000000000000000000000000000000000000000000000e814120000000000000000000000000000000000000000000000000000000000b83a0d00000000000000000000000000000000000000000000000000000000003e3af9395931d312e51127a01721b70bdde2c1760326612e8536339ea0dafb8c"
   }
 }

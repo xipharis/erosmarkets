@@ -2,11 +2,11 @@
 // Invoke through scripts/native-market/solana-ops.sh. Its help lists arguments and signer roles.
 import { resolve } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
-import { DexChain, readKeypair } from '../../dist/src/native/dex-chain.js';
-import { envUint, NativeKeeper, quotes, breaker } from '../../dist/src/native/dex-keeper.js';
-import { publish, listingRules } from '../../dist/src/native/dex-publisher.js';
-import { SpotDesk } from '../../dist/src/native/dex-spot.js';
-import { json } from '../../dist/src/math.js';
+import { DexChain, readKeypair } from '../../src/native/dex-chain.js';
+import { envUint, NativeKeeper, quotes, breaker } from '../../src/native/dex-keeper.js';
+import { publish, listingRules } from '../../src/native/dex-publisher.js';
+import { SpotDesk } from '../../src/native/dex-spot.js';
+import { json } from '../../src/math.js';
 
 const [cmd, engine, ...args] = process.argv.slice(2);
 const usage = `solana-ops.sh COMMAND ENGINE [arguments]
@@ -38,7 +38,7 @@ const uint = (s: string | undefined) => {
   if (s === undefined || !/^(0|[1-9]\d*)$/.test(s)) throw new Error('Unsigned decimal argument required');
   return BigInt(s);
 };
-const root = resolve(import.meta.dirname, '../../../..');
+const root = resolve(import.meta.dirname, '../../../../..');
 const c = await DexChain.connect(engine, cmd !== 'rules', root);
 if (cmd === 'rules') {
   if (!/^[a-f0-9]{64}$/.test(args[0]!)) throw new Error('Source ID must be 32 bytes of lowercase hex');

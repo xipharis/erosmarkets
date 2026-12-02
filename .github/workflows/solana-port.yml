@@ -170,7 +170,7 @@ jobs:
           path: |
             ~/.local/share/solana
             ~/.cache/solana
-          key: agave-4.1.2-platform-tools-v1.57
+          key: agave-4.1.2-platform-tools-v1.57-openbook-v1.37
       - name: Install Agave 4.1.2
         if: steps.agave-cache.outputs.cache-hit != 'true'
         run: sh -c "$(curl -sSfL https://release.anza.xyz/v4.1.2/install)" -- --no-modify-path v4.1.2
@@ -208,7 +208,7 @@ jobs:
           fi
       - name: R7 engine program workflows (CU snapshot runs once in the next step)
         run: cargo test -p eros-engine-tests -- --skip every_instruction_fits_and_matches_the_snapshot
-      - name: CP08 pinned real OpenBook executable (read-only devnet dump)
+      - name: CP08 pinned official OpenBook source build (FillOrKill)
         run: bash scripts/fetch_dex.sh
       - name: R7 + R9 + R9b workflows and CU regression (snapshot + 5%, at least 10% headroom)
         run: bash scripts/cu-check.sh

@@ -32,7 +32,14 @@ These have no EVM function of their own; `check_mapping.py` requires every IDL i
 | `eros-engine::view_status` | read | Returns (`phase`, `claimsStatus`) in one call. |
 | `eros-engine::view_claim_atoms` | read | `CollateralVault.claimAtoms(engine, owner)` for one market (SD-23). |
 | `eros-oracle::begin_listing_text` / `close_listing_text` | lister / lister or governance | Open and close the staged listing text (SD-15). |
-| `eros-native::register_dex_markets` | governance | Binds the market's OpenBook YES/NO markets once (SD-12/35). |
+| `eros-native::register_dex_markets` | governance | Creates immutable `NativeDexMarkets` `["native_dex_markets", market_id]`; verifies OpenBook owners/discriminators, YES/NO collateral pairs, six decimals, 1000/1 lot sizes, zero fees/expiry, and absent admins/oracles (SD-12/35/37). |
+
+### Solana-only native errors
+
+| Error | Code | Meaning |
+|---|---:|---|
+| `eros-native::BadAccount` | 6020 | Invalid program, source account, binding, layout or unexpected remaining accounts. |
+| `eros-native::ArithmeticOverflow` | 6021 | Checked native amount, payout or timestamp arithmetic failed. |
 
 ## 2. Accounts and PDA seeds (`eros-engine`)
 
@@ -99,7 +106,7 @@ Large zero-copy accounts use **keypair addresses**: a PDA can't be created above
 1. **List a market.**
    1. The lister uploads the listing text to `MarketText` in 768-byte chunks (`stage_listing_chunk`), leaving room for transaction signatures and accounts.
    2. `eros-oracle::create_market` (lister signs) checks the listing, commits the bond (`BondTreasury.commitListing`, now internal) and initialises `Resolution` (`initResolution`, internal).
-   3. It then CPIs `eros-engine::create_market` as `registry_signer`. The engine checks the listing hash, exactly as `MarketFactory` does. The lister subsequently creates and binds the large engine accounts in `init_market_accounts` (SD-23).
+   3. It then CPIs `eros-engine::create_market` as `registry_signer`. Spot listings instead CPI `eros-native::create_spot_market`, with the native event authority after the allow-list provider accounts. The perp engine checks the listing hash, exactly as `MarketFactory` does; the atomic native initializer stores it without a separate factory handshake (SD-36). The lister subsequently creates and binds the large engine accounts in `init_market_accounts` (SD-23).
    Before that initialization, governance may call `abandon_listing(market_id)`: release the listing commitment, reset the staged text, CPI the registry-only engine close and close the per-market `MarketCore`, `Resolution` and `Commitment`. Rent returns to the original lister. The shared Group stays intact; CREATED listings have no YES lock. A failed close rolls back the whole cleanup, and a successful one permits listing the same staged pack again (SD-15, SD-23).
 2. **Trader money:** `deposit` (SPL `transfer_checked` user → vault) → `allocate(market, atoms, reserve)` (vault free → market, runs the old `onAllocate` logic in the same instruction) → trade → `release(atoms)` → `withdraw`. After settlement: `claim_trader` (anyone) → `claim(market, owner)` (anyone; pays into the owner's free balance) → `withdraw`.
 3. **Halt and settlement:** keepers call `eros-oracle::halt_scheduled` or the client's `halt_and_request` (two transactions), which CPI `eros-engine::halt` / `materialize_scheduled_halt` as `resolution_signer`. Later `finalize_market` CPIs `settle(y)` / `settle_invalid`. Payout preparation is permissionless and chunked (`prepare_snapshot_chunk`, `prepare_payout_chunk`, `finish_preparation`).

@@ -36,7 +36,7 @@ pub struct OracleConfig {
     pub usdc: Pubkey,
     /// `MarketRegistry.lister`.
     pub lister: Pubkey,
-    /// `MarketRegistry.factory`: the eros-engine program (default = none: `create_market` refuses).
+    /// `MarketRegistry.factory`: the eros-engine or eros-native program (default = none: `create_market` refuses).
     pub factory: Pubkey,
     /// The CRE chain selector of this cluster (SD-10, SD-26).
     pub cre_chain_selector: u64,

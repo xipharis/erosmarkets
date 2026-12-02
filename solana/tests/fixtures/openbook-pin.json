@@ -1,14 +1,31 @@
 {
   "dex": "openbook-v2",
   "program_id": "opnb2LAfJYbRMAHHvqjCwQxanZn7ReEHp1k81EohpZb",
-  "cluster": "devnet",
-  "last_deploy_slot": 282042596,
-  "sha256": "9f724b3d9c207307c3bcb4ed308900af33a325f081126ea1b740fbb74a9f3642",
-  "bytes": 2059776,
   "source_repository": "https://github.com/openbook-dex/openbook-v2",
   "source_commit": "f3e17421e675b083b584867594bf3cf4f675d156",
   "sdk_package": "@openbook-dex/openbook-v2",
   "sdk_version": "0.2.10",
   "idl_sha256": "d45c6cb865f45e70460189d4f7436c04d43ef6bdc6a22593aa45cb9fbe040bf4",
-  "verified_at": "2026-12-01"
+  "verified_at": "2026-12-01",
+  "devnet_reference": {
+    "cluster": "devnet",
+    "last_deploy_slot": 282042596,
+    "sha256": "9f724b3d9c207307c3bcb4ed308900af33a325f081126ea1b740fbb74a9f3642",
+    "bytes": 2059776
+  },
+  "provenance": "official-source-build",
+  "executables": {
+    "darwin-arm64": {
+      "sha256": "375236b7d06af6d449b8c99e9cc59bad2155862d78c9a50ccd32effcb6e894b4",
+      "bytes": 814872
+    },
+    "linux-x86_64": {
+      "sha256": "e75836ffbd9b403e1d02ad5e80d9f1f94b89f2f2db1965692a450bfebd51932c",
+      "bytes": 814920
+    }
+  },
+  "source_ref": "v0.2.10",
+  "platform_tools": "v1.37",
+  "host_toolchain": "1.96.0",
+  "cargo_lock_sha256": "a69b06e15c57709513fb4eb8d648380d3edf0754aeca8914d3001681c93d8a05"
 }

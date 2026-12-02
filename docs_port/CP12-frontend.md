@@ -22,7 +22,7 @@ CP09 done. CP10 and CP11 are needed for live data, and their local versions are 
 4. **Transactions.** `tx.ts` builds instructions, sets the CU limit (from simulation) and the priority fee, uses ALTs, signs through Privy, sends, then confirms at `confirmed` and shows the existing finality states at `finalized`. Keep the transaction lock and the user-facing errors (via the CP09 error map).
 5. **Units and display.** Addresses are base58, with the same shortening. Explorer links point to the devnet explorer. All amounts still go through `lib/units.ts`, with Q, lots and ticks unchanged.
 6. **Faucet.** The test USDC faucet calls the CP07 faucet instruction. Add a SOL airdrop helper on localnet and devnet.
-7. **Native spot UI.** Wire the DEX trades route and the spot terminal from CP08.
+7. **Native spot UI.** Wire the CP08 DEX trades route. Spot-terminal order placement and cancellation were deferred from CP08 and remain open in this task, after the CP09 adapter/SDK.
 8. **Delegated trading and protection.** Wire the CP10 automation for Solana. Permissions UI grants and revokes Privy Solana signers.
 
 ## Deliverables

@@ -121,9 +121,9 @@ pub struct ListingPack {
 #[derive(InitSpace)]
 pub struct MarketCore {
     pub market_id: [u8; 32],
-    /// The eros-engine `Market` account.
+    /// The eros-engine `Market` or eros-native `SpotAnchor` account.
     pub engine: Pubkey,
-    /// The engine program it was listed through (`factory` at listing time).
+    /// The engine program it was listed through (`factory` at listing time: eros-engine or eros-native).
     pub engine_program: Pubkey,
     pub listed_at: u64,
     pub window_start: u64,
@@ -280,15 +280,15 @@ pub struct CreateMarket<'info> {
         bump,
     )]
     pub commitment: Box<Account<'info, Commitment>>,
-    /// CHECK: the engine's registry, a PDA of this program that signs the engine CPI.
+    /// CHECK: the factory's registry, a PDA of this program that signs the engine or native CPI.
     #[account(seeds = [REGISTRY_SIGNER_SEED], bump)]
     pub registry_signer: UncheckedAccount<'info>,
-    /// CHECK: the engine's `Global`; the engine checks it.
+    /// CHECK: the factory's `Global` (engine or native); that program checks it.
     pub engine_global: UncheckedAccount<'info>,
-    /// CHECK: the engine `Market` PDA the engine creates.
+    /// CHECK: the engine or native `Market` PDA the factory program creates.
     #[account(mut)]
     pub engine_market: UncheckedAccount<'info>,
-    /// CHECK: `config.factory` (the eros-engine program).
+    /// CHECK: `config.factory` (the eros-engine or eros-native program).
     #[account(address = config.factory @ OracleError::NoFactory)]
     pub engine_program: UncheckedAccount<'info>,
     pub system_program: Program<'info, System>,
@@ -533,26 +533,6 @@ pub fn run_create_market<'info>(
     if code != 0 {
         return Err(coded_err("BadFeed", OracleError::BadFeed, code));
     }
-    // Native listing adds exactly its event authority after the authenticated provider accounts.
-    // Existing perp listing account order is unchanged.
-    let native_event = if ctx.accounts.engine_program.key() == eros_native::ID {
-        let providers = m.allow_list.len();
-        require!(
-            hosts.len() == providers.saturating_add(1),
-            OracleError::BadArgument
-        );
-        let event = hosts.last().ok_or(OracleError::BadArgument)?;
-        let expected = Pubkey::find_program_address(&[b"__event_authority"], &eros_native::ID).0;
-        require_keys_eq!(*event.key, expected, OracleError::BadArgument);
-        Some(event)
-    } else {
-        require_keys_eq!(
-            ctx.accounts.engine_program.key(),
-            eros_engine::ID,
-            OracleError::NoFactory
-        );
-        None
-    };
     // Host i of the allow-list is checked against remaining account i.
     let code = rules::allow_list_code(&m.allow_list, |h| {
         let i = m.allow_list.iter().position(|x| x.as_slice() == h);
@@ -561,6 +541,22 @@ pub fn run_create_market<'info>(
     if code != 0 {
         return Err(coded_err("BadAllowList", OracleError::BadAllowList, code));
     }
+    // Validate providers first, preserving BadAllowList precedence for missing providers.
+    // The native callee checks its trailing event authority's canonical PDA.
+    let native_event = if ctx.accounts.engine_program.key() == eros_native::ID {
+        require!(
+            hosts.len() == m.allow_list.len().saturating_add(1),
+            OracleError::BadArgument
+        );
+        hosts.last()
+    } else {
+        require_keys_eq!(
+            ctx.accounts.engine_program.key(),
+            eros_engine::ID,
+            OracleError::NoFactory
+        );
+        None
+    };
     let code = rules::ai_code(&m.ai, &g);
     if code != 0 {
         return Err(coded_err("BadAIConfig", OracleError::BadAIConfig, code));
@@ -609,7 +605,6 @@ pub fn run_create_market<'info>(
         .copy_from_slice(&eros_oracle_core::types::ENGINE_FALLBACK_PRICE_WAD.to_le_bytes());
     l.fallback_price_wad = fallback;
     l.void_secs = u64::from(a.void_secs);
-    let listing_hash = eros_engine::instructions::factory::listing_hash(&l.to_pod());
     let bump = ctx.bumps.registry_signer;
     if let Some(event_authority) = native_event {
         eros_native::cpi::create_spot_market(
@@ -627,9 +622,14 @@ pub fn run_create_market<'info>(
                 &[&[REGISTRY_SIGNER_SEED, &[bump]]],
             ),
             l,
-            Vec::new(),
+            if book_capacity == 0 {
+                Vec::new()
+            } else {
+                book_capacity.to_le_bytes().to_vec()
+            },
         )?;
     } else {
+        let listing_hash = eros_engine::instructions::factory::listing_hash(&l.to_pod());
         eros_engine::cpi::create_market(
             CpiContext::new_with_signer(
                 ctx.accounts.engine_program.key(),

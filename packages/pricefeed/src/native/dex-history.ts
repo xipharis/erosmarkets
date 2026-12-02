@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto';
 
 /** Shared with the read-only Next route. Only keys configured by the operator reach the RPC. */
 export type DexBinding = { marketId: string; engine: string; vault: string; registration: string };
-export type DexManifest = { genesisHash: string; markets: DexBinding[] };
+type DexManifest = { genesisHash: string; markets: DexBinding[] };
 const alphabet = '123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz';
 
 export function base58(bytes: Buffer): string {
