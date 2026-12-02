@@ -338,9 +338,12 @@ pub fn run_scenario_with(sc: &Value, hook: &mut dyn FnMut(&mut Env, Phase)) -> V
     };
     env.init_global();
     let horizon = sc["listing"]["scheduled_t_secs"].as_i64().unwrap_or(86_400);
+    // Real time advances while a validator-mode market is set up; preserve the minimum horizon with the bounded setup
+    // allowance CP08's and CP09's validator fixtures use (900 s). LiteSVM's frozen clock needs none.
+    let allowance = if env.validator.is_some() { 900 } else { 0 };
     let k = env.new_market_with(1, 1024, |l| {
         l.listed_at = t0 as u64;
-        l.scheduled_t = (t0 + horizon) as u64;
+        l.scheduled_t = (t0 + horizon + allowance) as u64;
         l.deployment_cap_x = le(5);
         l.funding_enabled = 0;
     });
@@ -721,4 +724,50 @@ fn every_scenario_runs_on_the_program_and_meets_its_checkpoints() {
         }
         println!("{name}: {} lines, checkpoints met", lines.len());
     }
+}
+
+/// One CP11 indexer request to the validator driver (op "cp11"); returns the runner's public result.
+fn cp11(env: &mut Env, request: Value) -> Value {
+    env.validator.as_mut().expect("CP11 needs the validator").call(serde_json::json!({"op":"cp11", "request":request}))["result"].clone()
+}
+
+/// CP11: the CP06 `halt_payout_chunks_claim_once` scenario on a private Agave validator with the indexer attached.
+/// Before the scenario's 7-day warp (which discards older RPC history), the indexer is crashed mid-backfill,
+/// restarted to completion, and a second indexer replays from the deploy slot into a fresh database; after the
+/// warp it continues on a new scanner segment. Results are printed for solana/indexer/test/workflows.test.ts,
+/// which checks them against a projection derived from the scenario script.
+#[test]
+#[ignore = "requires the private Agave validator (EROS_NATIVE_VALIDATOR=1) and the CP11 indexer packages"]
+fn cp11_validator_scenario() {
+    assert!(std::env::var_os("EROS_NATIVE_VALIDATOR").is_some());
+    let path = root().join("tests/scenarios/halt_payout_chunks_claim_once.json");
+    let sc: Value = serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
+    let dir = std::env::temp_dir().join(format!("eros-cp11-{}", std::process::id()));
+    let (state, replay) = (dir.join("state"), dir.join("replay"));
+    // CP10's journal refuses a directory others can read: the indexer state lives in private (0700) directories.
+    for dir in [&state, &replay] {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::create_dir_all(dir).unwrap();
+        std::fs::set_permissions(dir, std::fs::Permissions::from_mode(0o700)).unwrap();
+    }
+    let (state, replay) = (state.to_string_lossy().to_string(), replay.to_string_lossy().to_string());
+    let chain = 1; // a private local cluster
+    let mut segment = 0;
+    let lines = run_scenario_with(&sc, &mut |env, phase| match phase {
+        Phase::BeforeWarp => {
+            let crash = cp11(env, serde_json::json!({"mode":"crash","stateDir":state,"chainId":chain,"segment":0,"after":3}));
+            let index = cp11(env, serde_json::json!({"mode":"index","stateDir":state,"chainId":chain,"segment":0}));
+            let rerun = cp11(env, serde_json::json!({"mode":"replay","stateDir":state,"replayDir":replay,"chainId":chain}));
+            let q = cp11(env, serde_json::json!({"mode":"query","stateDir":state,"replayDir":replay,"chainId":chain}));
+            println!("CP11_REPLAY:{}", serde_json::json!({"crash":crash,"index":index,"replay":rerun,"tables":q["tables"],"replayTables":q["replayTables"]}));
+        }
+        Phase::AfterWarp => segment += 1,
+        Phase::End => {
+            let index = cp11(env, serde_json::json!({"mode":"index","stateDir":state,"chainId":chain,"segment":segment}));
+            let q = cp11(env, serde_json::json!({"mode":"query","stateDir":state,"chainId":chain}));
+            println!("CP11_FINAL:{}", serde_json::json!({"index":index,"segment":segment,"tables":q["tables"]}));
+        }
+    });
+    println!("CP11_LINES:{}", serde_json::to_string(&lines).unwrap());
+    std::fs::remove_dir_all(&dir).ok();
 }

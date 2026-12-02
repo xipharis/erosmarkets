@@ -1148,6 +1148,19 @@ Status values: `not_started` · `in_progress` · `blocked` (say on what) · `unv
 - **Open questions / blocked on:** disk space (≈0.9 GB free) for CP11's validator workflows.
 - **Next turn:** CP11 indexer core (storage + Hasura-shape GraphQL), then handlers, ingestion, workflows.
 
+### 2026-12-02 Claude: CP11 indexer (in progress)
+- **Did (committed):** `5b85999` indexer core: SQLite/Postgres store, Envio-schema entities plus `extend type` additions (`finalized`, `*Base58`), Hasura-shaped GraphQL API proved identical to Envio's surface (`findBreakingChanges` → none), every consumer query extracted automatically from frontend/SDK/services. `db3ad35` handlers (trading, vault, oracle, venue, treasury), decoder (event-CPI authority check, SPL collateral transfers, forwarder reports), projector (confirmed rows with undo images; finalized applied once; dropped-fork rollback), chain source on CP10's `ProgramEventScanner`, service CLI (`--once`, `--replay`, `--port`); CP06 runner made validator-aware (LiteSVM parity unchanged). Proposed **SD-43** (four-part event id).
+- **Did (uncommitted, in progress):**
+  - Validator workflows: `cp11_validator_scenario` (engine-tests `parity.rs`, CP06 `halt_payout_chunks_claim_once`, plus crash mid-backfill → restart, and a fresh replay from the deploy slot) and `cp11_validator_dispute` (new `oracle-tests/tests/cp11.rs`, CP07 watchdog dispute → void → stuck bond → late arbiter answer, settle, skim). The indexer catches up before each long clock warp (a warp discards older RPC history) and continues on a new scanner segment after it. Checks in `solana/indexer/test/workflows.test.ts`; every expectation is worked out by hand from the scenario script and the EVM oracle's rules.
+  - Harness: both test harnesses send a transaction to the validator only when the LiteSVM mirror accepted it, so expected-revert steps stay local. Validator-mode listings get the +900 s setup allowance (CP08/CP09 precedent). The indexer state directories are created 0700 because CP10's journal refuses readable directories, which caused the first run's failure.
+  - `solana/scripts/native_validator.ts`: new driver op `cp11` (waits for finalization, runs `solana/indexer/test/support/cp11-runner.ts`). The private validator's epoch was raised from 1M to 2M slots: the CP06 scenario's 7-day warp (≈1.51M slots) was refused with "warp outside the private epoch".
+  - Query compatibility: `solana/indexer/test/evm-fixture/export.test.ts` exports the EVM indexer fixture (the real Envio handlers over `oracle/indexer/test/replay.ts` recorded events + `trading.test.ts`'s lifecycle) to `solana/indexer/test/fixtures/evm-indexer-rows.json`; run from `oracle/indexer`: `npx vitest run --root . --dir ../../solana/indexer evm-fixture/export` → 0.
+- **Tests so far (command → exit code):**
+  - `cd solana/indexer && npm test` → 0 (38/38, incl. `fork_skipped_confirmed_slot_leaves_no_rows`).
+  - `EROS_CP11_VALIDATOR=1 node --import tsx --test test/workflows.test.ts` → 1, three attempts: (1) a validator rejection on an expected-revert step, fixed by the mirror filter; (2) `BadUnits` from the live clock, fixed by the setup allowance; (3) journal directory not private, fixed (0700); (4) "warp outside the private epoch", fixed (2M-slot epoch). Re-run pending.
+- **Environment:** disk ran out (`No space left on device` compiling); removed only `solana/target/debug/incremental` (rebuildable cache, under the owner's earlier OK); builds now use `CARGO_INCREMENTAL=0`.
+- **Open / needed from owner:** SD-43 approval. R12 Journey A must pass for CP11's exit (pre-existing failure since CP08 needs the owner's decision again if it persists).
+
 Add newest entries at the bottom. Copy this template:
 
 ```

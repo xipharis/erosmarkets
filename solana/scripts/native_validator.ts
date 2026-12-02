@@ -19,6 +19,7 @@ type Service = { op: 'service'; command: string; args: string[]; payer: number[]
 type Input =
   | Service
   | { op: 'cp09'; fixture: Record<string, unknown> }
+  | { op: 'cp11'; request: Record<string, unknown> }
   | { op: 'start'; payer: string; upgrade: string }
   | { op: 'fund'; address: string; lamports: number | bigint }
   | { op: 'send'; transaction: string; accounts: string[]; label?: string }
@@ -365,7 +366,8 @@ async function handle(req: Input) {
     validator = binary('solana-test-validator'); ledgerTool = binary('agave-ledger-tool');
     const port = await freePort();
     rpcUrl = `http://${host}:${port}`;
-    common = ['--quiet', '--ledger', ledger, '--bind-address', host, '--rpc-port', String(port), '--slots-per-epoch', '1000000',
+    common = ['--quiet', '--ledger', ledger, '--bind-address', host, '--rpc-port', String(port), '--slots-per-epoch', '2000000',
+      // One private epoch holds the CP06 scenarios' 7-day warp (2.5 slots/s); a warp may not leave the epoch.
       '--mint', payer, '--faucet-port', String(port + 2), '--gossip-port', String(port + 3), '--dynamic-port-range', `${port + 8}-${port + 39}`];
     for (const name of ['eros_native', 'eros_engine', 'eros_oracle', 'eros_venue']) {
       const id = pubkey(parse(readFileSync(join(solana, 'idl', name + '.json'), 'utf8')).address);
@@ -421,6 +423,32 @@ async function handle(req: Input) {
     const value = parse(result.slice('CP09_RESULT:'.length));
     record({ op: 'cp09', ...value });
     return value;
+  }
+  if (req.op === 'cp11') {
+    // CP11: the indexer against this validator. Wait for the scenario's last transaction to finalize, then run the
+    // indexer runner with the validator's RPC; it reports public results only.
+    let untilSlot = lastSlot;
+    if (lastSignature) {
+      const status = await confirmed(lastSignature, 'finalized');
+      if (status.err) throw new Error('Scenario transaction failed before indexer handoff');
+      untilSlot = status.slot;
+    }
+    const runnerEnv = { ...process.env };
+    delete runnerEnv.NODE_TEST_CONTEXT;
+    const runner = spawn(process.execPath, [
+      '--import', join(solana, 'indexer/node_modules/tsx/dist/loader.mjs'),
+      join(solana, 'indexer/test/support/cp11-runner.ts'),
+    ], { cwd: join(solana, 'indexer'), env: runnerEnv, stdio: ['pipe', 'pipe', 'pipe'] });
+    let output = '';
+    runner.stdout.on('data', data => { output += data.toString(); appendFileSync(join(evidence, 'cp11.log'), data); });
+    runner.stderr.on('data', data => { process.stderr.write(data); appendFileSync(join(evidence, 'cp11.log'), data); });
+    runner.stdin.end(json({ untilSlot, ...req.request, rpcUrl }));
+    const code = await new Promise<number | null>((ok, bad) => { runner.once('error', bad); runner.once('close', ok); });
+    const result = output.split('\n').find(line => line.startsWith('CP11_RESULT:'));
+    if (code !== 0 || !result) throw new Error(`CP11 indexer runner exited ${code}: ${output.slice(-2000)}`);
+    const value = parse(result.slice('CP11_RESULT:'.length));
+    record({ op: 'cp11', mode: (req.request as { mode?: string }).mode, untilSlot });
+    return { result: value, clock: await clock() };
   }
   if (req.op === 'service') return service(req);
   if (req.op === 'advance') return { clock: await advance(req.unixTimestamp), genesisHash };

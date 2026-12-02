@@ -116,6 +116,9 @@ pub struct Env {
     /// Optional instruction audit used by the native lifecycle's substitution table.
     pub before_send: Option<InstructionAudit>,
     pub validator: Option<validator::Validator>,
+    /// CP11: called with `true` before and `false` after a validator clock jump longer than the driver's ordinary
+    /// wait (a warp discards older RPC history), so an attached indexer can catch up first.
+    pub warp_hook: Option<Box<dyn FnMut(&mut validator::Validator, bool)>>,
 }
 
 fn so_path() -> PathBuf {
@@ -182,6 +185,7 @@ impl Env {
             mint_auth: kp(),
             before_send: None,
             validator: None,
+            warp_hook: None,
         };
         let mut env = env;
         if std::env::var_os("EROS_NATIVE_VALIDATOR").is_some() {
@@ -330,9 +334,18 @@ impl Env {
     }
 
     pub fn set_time(&mut self, unix: i64) {
-        if let Some(driver) = self.validator.as_mut() {
-            let response = driver.call(serde_json::json!({"op":"advance", "unixTimestamp":unix}));
+        if self.validator.is_some() {
+            let long = unix - self.now() > 60;
+            let mut hook = if long { self.warp_hook.take() } else { None };
+            if let Some(h) = hook.as_mut() {
+                h(self.validator.as_mut().unwrap(), true);
+            }
+            let response = self.validator.as_mut().unwrap().call(serde_json::json!({"op":"advance", "unixTimestamp":unix}));
             validator::clock(self, &response);
+            if let Some(mut h) = hook {
+                h(self.validator.as_mut().unwrap(), false);
+                self.warp_hook = Some(h);
+            }
             return;
         }
         let mut c: anchor_lang::solana_program::clock::Clock = self.svm.get_sysvar();
@@ -383,7 +396,8 @@ impl Env {
         }
         let tx = Transaction::new(&keys, msg.clone(), self.svm.latest_blockhash());
         let mut out = self.svm.send_transaction(tx);
-        if let Some(context) = context {
+        // Only a transaction the mirror accepted lands on the validator; an expected failure stays local.
+        if let Some(context) = context.filter(|_| out.is_ok()) {
             let blockhash = context["blockhash"].as_str().unwrap().parse().unwrap();
             let real = Transaction::new(&keys, msg.clone(), blockhash);
             let writable: Vec<Pk> = msg
@@ -409,9 +423,7 @@ impl Env {
                 validator::account(self, *key, value);
             }
             validator::clock(self, &response);
-            let meta = out
-                .as_mut()
-                .expect("LiteSVM mirror must also accept the real transaction");
+            let meta = out.as_mut().unwrap();
             meta.logs = serde_json::from_value(response["logs"].clone()).unwrap();
             meta.compute_units_consumed = response["computeUnitsConsumed"].as_u64().unwrap();
             let returned = &response["returnData"];

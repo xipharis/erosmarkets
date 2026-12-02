@@ -341,7 +341,9 @@ impl Env {
         }
         let tx = Transaction::new(&keys, msg.clone(), self.svm.latest_blockhash());
         let mut out = self.svm.send_transaction(tx);
-        if let Some(context) = context {
+        // A transaction the mirror (whose accounts are the validator's) refuses would fail on the validator too: it
+        // is not sent, and its refusal is the result. A failed transaction leaves nothing on chain to index.
+        if let Some(context) = context.filter(|_| out.is_ok()) {
             // The same message, signed for the validator's blockhash; its writable accounts are copied back.
             use base64::{engine::general_purpose::STANDARD, Engine as _};
             let blockhash = context["blockhash"].as_str().unwrap().parse().unwrap();
