@@ -80,6 +80,23 @@ Status values: `proposed` (chosen by the agent, conservative, no approval needed
 - **Tests:** `roll_pages_batches_a_rollover_under_stale_snapshot_guards` (CP05), `roll_pages_leaves_the_same_market_state_as_single_steps` (CP05).
 - **Approval:** yes: a maximum below the EVM value (SD-03 rule). The owner approved 2 pages per call on 2026-11-30. **Status:** approved
 
+### SD-25 · Listing hashes keep the EVM encoding (keccak256 of the ABI encoding)
+- **EVM:** `specHash = keccak256(abi.encode(feed))`, `rulesHash = keccak256(bytes(rules))`, `gateHash = keccak256(abi.encode(modelIdHashes, promptHash, calibratorHash, highConfBps))`, `sourceHash = keccak256(abi.encode(specHash, keccak256(abi.encode(allowList))))`.
+- **Solana:** the same values: `eros-oracle-core` encodes the same ABI tuples (`abi.rs`) and the programs hash them with the keccak syscall.
+- **Reason:** the CRE workflow, its listener and the `feedspec` package compute and compare `specHash` off-chain; keeping the encoding keeps every off-chain tool and listing pack unchanged, and a CRE report's spec hash compares equal on both chains. (SD-21's domain-separated hashes are for identifiers no off-chain tool recomputes.)
+- **Alternatives:** sha256 over Borsh (rejected: every off-chain hasher would change, for no safety gain).
+- **Spec:** oracle plan §6.3 (listing), Appendix C.7 (spec-hash vectors).
+- **Tests:** `spec_hashes_equal_the_viem_abi_encoding` (CP07).
+- **Approval:** no. **Status:** proposed.
+
+### SD-26 · Claim tokens `{{CHAIN_ID}}` and `{{ORACLE}}` on Solana
+- **EVM:** `{{CHAIN_ID}}` renders `block.chainid` (bounded at 20 digits) and `{{ORACLE}}` the oracle's checksummed address (42 characters) in the claim the venue asserts; the registry bounds the worst-case claim length with those sizes.
+- **Solana:** `{{CHAIN_ID}}` renders the CRE chain selector of the cluster (a u64: at most 20 digits, the same bound) and `{{ORACLE}}` the eros-oracle program id in base58 (at most 44 characters). The template rules are unchanged; the worst case is exactly 2 bytes longer, so a listing at the `maxClaimBytes` edge is refused 2 bytes earlier (conservative).
+- **Reason:** Solana has no chain id or 20-byte address.
+- **Spec:** oracle plan §6.3 rule 6, §6.4 (claim).
+- **Tests:** `claim_templates_and_worst_case_lengths_follow_the_token_rules` (CP07).
+- **Approval:** no. **Status:** proposed.
+
 ### SD-04 · Code-store factory and code hashes → one program, verifiable builds, upgrade authority
 - **EVM:** each market is a new contract created from code split across `EngineCodeStore` + `EngineCodeStoreTail` (Monad's 128 KiB limit). `MarketFactory` checks the creation-code hash; the manifest pins each contract's `codehash`.
 - **Solana:** one deployed `eros-engine` program serves every market. `create_market` creates accounts, not code. The manifest pins each program's **verifiable-build hash** and **upgrade authority** instead of a `codehash`.

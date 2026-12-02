@@ -15,7 +15,7 @@ Status values: `not_started` · `in_progress` · `blocked` (say on what) · `unv
 | CP04 | Risk & clearing crate | CP03 | done | `eros-risk`: 89 tests incl. a line-for-line replay of three Solidity `BookRiskEngine` sessions and gates G0–G7 | |
 | CP05 | Engine program | CP04 | done | see turn log (2026-11-30 exit run) | `eros-engine`: 77 instructions (incl. 31 views); 35 LiteSVM workflow tests incl. the IDL-generated account-substitution table, the CU snapshot with leveraged worst cases, and every CP05-named delta test. Bounds lowered by measurement: SD-03a/b/c/d (approved). R4: 7 frontend tests fail on live-RPC state in this environment (frontend unchanged). |
 | CP06 | Engine tests & parity | CP05 | done | see turn log | 9 scenarios identical on EVM and Solana (`parity.sh`), `cu-check.sh`, program-level invariant fuzzing (3 seeds), CI R7/R8. CU optimisation deferred by the owner |
-| CP07 | Oracle programs | CP02 | not_started | | |
+| CP07 | Oracle programs | CP02 | in_progress | | Piece 1a (registry rules core) done; open: registry accounts and instructions, resolution, signatures, CRE receiver, treasury, venue, router, faucet |
 | CP08 | Native market on a Solana DEX | CP05, CP07 | not_started | | |
 | CP09 | IDLs, SDKs, manifest | CP05, CP07 | not_started | | |
 | CP10 | Off-chain services | CP09 | not_started | | |
@@ -486,6 +486,15 @@ Status values: `not_started` · `in_progress` · `blocked` (say on what) · `unv
 - **Standing suite:** R1 `forge build --sizes` → 0, `FOUNDRY_PROFILE=ci … forge test` → 0 (931 passed, 12 skipped: the engine sessions and the parity harness, which run only under their env flags); R2 → 0 (355); R5 `cargo test --workspace` → 0 (163); R7 → 0; R8 → 0; `cargo fmt --check` → 0; `cargo clippy --workspace --all-targets -D warnings` → 0. R3, R4, R6 not rerun: `reference/`, `frontend/` and `eros-math` unchanged since the CP05 exit run (R3 numpy and R4 live-RPC environment failures as recorded there). R12 skipped (nothing the browser reads changed).
 - **Deferred by the owner (2026-11-30, "optimization later"):** the per-fill and per-close CU optimisation planned for CP06 (to raise SD-03a/b/c bounds back); open, not started.
 - **Next:** CP07 (oracle programs), CP08 needs CP05 + CP07.
+
+### 2026-11-30 Claude — CP07 piece 1a (registry rules)
+- **Plan (owner: "go", 2026-11-30):** the oracle's rules in a pure `no_std` crate `solana/crates/eros-oracle-core` (as `eros-risk` for the engine); the `eros-oracle` and `eros-venue` programs are account plumbing around it. Pieces in CP07 task order: 1 registry, 2 resolution state machine, 3 ed25519 signatures, 4 CRE receiver, 5 bond treasury, 6 `eros-venue`, 7 keeper router + faucet + workflow tests + exit.
+- **Did (piece 1a):** `HostLib`, `FeedSpecLib` (validation, `specHash`, `isZero`), `ClaimRenderer` (template rules, worst-case length), `VoidBound`, `BondMath`, and the `MarketRegistry` rules (`_globalsCode` 1-17, `createMarket` rules 2-6 `BadTimes`/`BadFeed`/`BadAllowList`/`BadAIConfig`/`BadUMAConfig`, `rulesHash`, `gateHash`, `sourceHash`), ported line for line with the EVM codes. Time and keccak are arguments (the syscall on-chain).
+- **Tests (expected values from the committed oracle vectors and hand rules, never this crate):** `every_feedspec_case_returns_its_listing_code` (72 cases), `spec_hashes_equal_the_viem_abi_encoding` (5 viem hashes: the ABI encoder is byte-exact), `claim_templates_and_worst_case_lengths_follow_the_token_rules` (27 templates; worst case = EVM + 2, SD-26), `void_bounds_and_bonds_match_appendix_c7`, `hosts_and_url_substitution_follow_hostlib`, `globals_bounds_return_the_first_failing_rule` (the testnet deployment's globals valid; 19 one-rule breaks), `a_valid_listing_passes_and_each_broken_rule_returns_its_code` (24 one-rule breaks; the void bound 6,300 s by hand).
+- **Commands → exit:** `cargo test -p eros-oracle-core` → 0 (7); `cargo clippy -p eros-oracle-core --all-targets -D warnings` → 0; `cargo fmt --all --check` → 0; `cargo-build-sbf` of the crate → 0.
+- **Spec deltas:** SD-25 (listing hashes keep keccak256 of the ABI encoding), SD-26 (claim tokens on Solana, worst case +2 bytes); both proposed, no approval needed.
+- **Standing suite:** R1–R4, R12 not rerun (EVM tree, reference and frontend untouched); R5 covered by the crate's tests (new crate only).
+- **Next:** piece 1b, the registry accounts and instructions (`set_globals`, `set_provider`, `set_auth_ref`, `set_category`, `set_lister`, `set_factory`, `stage_listing_chunk`), `create_market` wired once the trust set (piece 2), treasury (piece 5) and venue (piece 6) exist.
 
 Add newest entries at the bottom. Copy this template:
 
