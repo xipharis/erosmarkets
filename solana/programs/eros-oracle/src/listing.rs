@@ -176,7 +176,6 @@ pub struct Resolution {
     pub evidence_hash: [u8; 32],
     pub value_hash: [u8; 32],
     pub assertion_id: [u8; 32],
-    pub assertion_venue: Pubkey,
     pub bond: u64,
     pub proposer: Pubkey,
     pub reward_atoms: u64,
@@ -295,6 +294,64 @@ pub struct CreateMarket<'info> {
     pub system_program: Program<'info, System>,
 }
 
+/// Reset a listing whose engine market has not bound its large accounts (SD-23).
+/// The shared Group is retained: a CREATED market cannot hold a resolution YES lock.
+#[event_cpi]
+#[derive(Accounts)]
+#[instruction(market_id: [u8; 32])]
+pub struct AbandonListing<'info> {
+    pub governance: Signer<'info>,
+    #[account(seeds = [ORACLE_SEED], bump = config.bump, has_one = governance @ OracleError::Unauthorized)]
+    pub config: Account<'info, OracleConfig>,
+    #[account(mut, seeds = [MARKET_CORE_SEED, market_id.as_ref()], bump = core.bump, close = rent_receiver)]
+    pub core: Box<Account<'info, MarketCore>>,
+    #[account(mut, seeds = [RESOLUTION_SEED, market_id.as_ref()], bump = resolution.bump, close = rent_receiver)]
+    pub resolution: Box<Account<'info, Resolution>>,
+    #[account(mut, seeds = [COMMITMENT_SEED, market_id.as_ref()], bump = commitment.bump, close = rent_receiver)]
+    pub commitment: Account<'info, Commitment>,
+    #[account(mut, seeds = [MARKET_TEXT_SEED, market_id.as_ref()], bump)]
+    pub text: Account<'info, MarketText>,
+    #[account(mut, seeds = [TREASURY_SEED], bump = treasury.bump)]
+    pub treasury: Account<'info, Treasury>,
+    /// CHECK: the engine registry PDA signs the close CPI.
+    #[account(seeds = [REGISTRY_SIGNER_SEED], bump)]
+    pub registry_signer: UncheckedAccount<'info>,
+    /// CHECK: the engine checks its Global PDA.
+    pub engine_global: UncheckedAccount<'info>,
+    /// CHECK: bound at listing; the engine checks its owner, seeds, creator and CREATED status.
+    #[account(mut, address = core.engine @ OracleError::BadArgument)]
+    pub engine_market: UncheckedAccount<'info>,
+    /// CHECK: the engine program recorded when this market was listed.
+    #[account(address = core.engine_program @ OracleError::BadArgument)]
+    pub engine_program: UncheckedAccount<'info>,
+    /// CHECK: refund the lister who paid for these records and the engine market.
+    #[account(mut, address = text.lister @ OracleError::Unauthorized)]
+    pub rent_receiver: UncheckedAccount<'info>,
+}
+
+pub fn run_abandon_listing(mut ctx: Context<AbandonListing>, market_id: [u8; 32]) -> Result<()> {
+    let a = &mut ctx.accounts;
+    let amount = a.commitment.amount;
+    a.treasury.total_committed = a
+        .treasury
+        .total_committed
+        .checked_sub(amount)
+        .ok_or(OracleError::BadArgument)?;
+    a.text.consumed = false;
+    eros_engine::cpi::close_created_market(CpiContext::new_with_signer(
+        a.engine_program.key(),
+        eros_engine::cpi::accounts::CloseCreatedMarket {
+            authority: a.registry_signer.to_account_info(),
+            global: a.engine_global.to_account_info(),
+            market: a.engine_market.to_account_info(),
+            rent_receiver: a.rent_receiver.to_account_info(),
+        },
+        &[&[REGISTRY_SIGNER_SEED, &[ctx.bumps.registry_signer]]],
+    ))?;
+    emit_cpi!(crate::assertions::ListingReleased { market_id, amount });
+    Ok(())
+}
+
 fn coded_err(name: &str, e: OracleError, code: u8) -> Error {
     coded(e, name, code)
 }
@@ -404,20 +461,12 @@ fn record_group<'info>(
         }
         return Ok(());
     }
-    let space = 8 + Group::INIT_SPACE;
-    let lamports = Rent::get()?.minimum_balance(space);
-    anchor_lang::system_program::create_account(
-        CpiContext::new_with_signer(
-            system.key(),
-            anchor_lang::system_program::CreateAccount {
-                from: payer.clone(),
-                to: group.clone(),
-            },
-            &[&[GROUP_SEED, &a.group_id, &[bump]]],
-        ),
-        lamports,
-        space as u64,
-        &crate::ID,
+    crate::init_pda(
+        payer,
+        group,
+        system,
+        8 + Group::INIT_SPACE,
+        &[GROUP_SEED, &a.group_id, &[bump]],
     )?;
     let g = Group {
         group_id: a.group_id,

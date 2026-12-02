@@ -61,12 +61,14 @@ impl V {
     }
 
     /// Assert `MARKET` by `who` with `bond`; returns the assertion id.
-    fn assert(&mut self, who: &Keypair, token: &Pk, bond: u64) -> Result<[u8; 32], String> {
-        let n = self
-            .env
-            .anchor::<eros_venue::VenueConfig>(&v(&[eros_venue::VENUE_SEED]))
-            .assertion_count;
-        let id = eros_venue::assertion_id(&MARKET, n);
+    fn assert(
+        &mut self,
+        who: &Keypair,
+        token: &Pk,
+        bond: u64,
+        nonce: u64,
+    ) -> Result<[u8; 32], String> {
+        let id = keccak(&[&MARKET, who.pubkey().as_ref(), &nonce.to_le_bytes()]);
         let i = vix_(
             eros_venue::accounts::AssertOutcome {
                 rent_payer: who.pubkey(),
@@ -82,6 +84,7 @@ impl V {
             },
             vix::AssertOutcome {
                 market_id: MARKET,
+                nonce,
                 claim: b"the home team scored at least two runs".to_vec(),
                 asserter: who.pubkey(),
                 liveness: LIVENESS,
@@ -153,11 +156,11 @@ fn undisputed_assertion_settles_after_liveness() {
     let mut w = V::new();
     let (a, at) = w.party();
     assert_eq!(
-        w.assert(&a, &at, 999_999),
+        w.assert(&a, &at, 999_999, 0),
         Err("BadArgument".into()),
         "below the minimum bond"
     );
-    let id = w.assert(&a, &at, BOND).unwrap();
+    let id = w.assert(&a, &at, BOND, 0).unwrap();
     assert_eq!(w.balance(&at), 10_000_000 - BOND);
     w.env.set_time(T0 + LIVENESS as i64 - 1);
     assert_eq!(w.settle(id, &at), 0, "liveness running");
@@ -174,7 +177,7 @@ fn disputed_assertion_resolved_by_arbiter_moves_bonds() {
     let mut w = V::new();
     let (a, at) = w.party();
     let (d, dt) = w.party();
-    let id = w.assert(&a, &at, BOND).unwrap();
+    let id = w.assert(&a, &at, BOND, 0).unwrap();
     let i = w.dispute(id, &d, &dt);
     w.env.ok("dispute", &[i], &[&d]);
     assert_eq!(w.balance(&dt), 10_000_000 - BOND, "a matching bond");
@@ -204,7 +207,7 @@ fn disputed_assertion_resolved_by_arbiter_moves_bonds() {
     assert_eq!(w.balance(&at), 10_000_000 - BOND);
 
     // A dispute after liveness is refused.
-    let id2 = w.assert(&a, &at, BOND).unwrap();
+    let id2 = w.assert(&a, &at, BOND, 1).unwrap();
     w.env.set_time(T0 + 2 * LIVENESS as i64);
     let i = w.dispute(id2, &d, &dt);
     w.env
@@ -216,7 +219,7 @@ fn non_arbiter_cannot_resolve_dispute() {
     let mut w = V::new();
     let (a, at) = w.party();
     let (d, dt) = w.party();
-    let id = w.assert(&a, &at, BOND).unwrap();
+    let id = w.assert(&a, &at, BOND, 0).unwrap();
     let arb = w.arbiter.insecure_clone();
     let i = w.resolve(id, &arb.pubkey(), true);
     w.env

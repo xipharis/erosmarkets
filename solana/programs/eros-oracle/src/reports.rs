@@ -84,17 +84,14 @@ impl OnReport<'_> {
                 .get(1)
                 .filter(|m| m.is_signer)
                 .ok_or(OracleError::Unauthorized)?;
-            let (key, bump) = Pubkey::find_program_address(
+            let (key, _) = Pubkey::find_program_address(
                 &[SIM_RELAYER_SEED, signer.pubkey.as_ref()],
                 &crate::ID,
             );
             require_keys_eq!(key, relayer.key(), OracleError::Unauthorized);
             require_keys_eq!(*relayer.owner, crate::ID, OracleError::Unauthorized);
             let entry = SimRelayer::try_deserialize(&mut &relayer.try_borrow_data()?[..])?;
-            require!(
-                entry.allowed && entry.bump == bump,
-                OracleError::Unauthorized
-            );
+            require!(entry.allowed, OracleError::Unauthorized);
             return Ok(());
         }
         require_keys_eq!(*owner, set.cfg.forwarder, OracleError::Unauthorized);

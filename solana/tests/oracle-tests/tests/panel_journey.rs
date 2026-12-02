@@ -127,6 +127,12 @@ fn a_signed_panel_result_routes_post_t_markets() {
     }
 
     let p = result(&w, &a, 2);
+    let mut expired = p.clone();
+    expired.deadline = w.env.now() as u64 - 1;
+    assert_eq!(
+        submit(&mut w, &a, &expired, CLUSTER_TAG, false),
+        Err("SignatureExpired".into())
+    );
     assert_eq!(
         submit(&mut w, &a, &p, [7; 32], false),
         Err("BadSignature".into()),

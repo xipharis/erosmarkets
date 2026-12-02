@@ -42,6 +42,11 @@ fn send(w: &mut World, step: Step, ix: Instruction) -> Result<Receipt, String> {
                 e.meta.compute_units_consumed
             );
             if step == Step::Finalize {
+                assert_eq!(
+                    err_name(&e),
+                    "BadArgument",
+                    "the winner must own its token account"
+                );
                 assert!(e
                     .meta
                     .logs

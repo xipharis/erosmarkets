@@ -10,7 +10,6 @@ pub const SIM_RELAYER_SEED: &[u8] = b"sim_relayer";
 #[derive(InitSpace)]
 pub struct SimRelayer {
     pub allowed: bool,
-    pub bump: u8,
 }
 
 #[event]
@@ -63,7 +62,6 @@ pub fn run_set_sim_relayer(
 ) -> Result<()> {
     require!(ctx.accounts.config.sim_mode, OracleError::SimModeOff);
     ctx.accounts.sim_relayer.allowed = allowed;
-    ctx.accounts.sim_relayer.bump = ctx.bumps.sim_relayer;
     emit_cpi!(SimRelayerSet { relayer, allowed });
     Ok(())
 }

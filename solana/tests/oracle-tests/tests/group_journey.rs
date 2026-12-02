@@ -49,6 +49,14 @@ fn exclusive_groups_hold_one_yes_and_permissionless_proposals_earn_rewards() {
     w.env.ok("set_globals v2", &[i], &[&gov]);
     w.set_limits(3 * BOND);
     let gp = pda(&[GROUP_SEED, &GROUP]);
+    // A rent-exempt empty system account still needs a rent top-up for Group's data.
+    w.env
+        .svm
+        .airdrop(
+            &gp,
+            anchor_lang::prelude::Rent::default().minimum_balance(0),
+        )
+        .unwrap();
     let tt = pda(&[TREASURY_SEED, TREASURY_TOKEN_SEED]);
     let (a, tau) = w.listed_no_feed(1, GROUP);
     let (b, _) = w.listed_no_feed(2, GROUP);
@@ -76,6 +84,10 @@ fn exclusive_groups_hold_one_yes_and_permissionless_proposals_earn_rewards() {
     );
     let p = kp();
     w.env.svm.airdrop(&p.pubkey(), 10_000_000_000).unwrap();
+    w.env
+        .svm
+        .airdrop(&pda(&[OWED_SEED, p.pubkey().as_ref()]), 2_000_000)
+        .unwrap();
     let usdc = w.env.usdc;
     let pt = w.env.token_account(&usdc, &p.pubkey(), 10_000_000);
     let uri = b"ipfs://bafy-permissionless".to_vec();

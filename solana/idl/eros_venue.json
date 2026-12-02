@@ -68,8 +68,8 @@
       "name": "assert_outcome",
       "docs": [
         "`assertTruth`: post `claim` for `market_id` with `bond` (at least the minimum) pulled from",
-        "`payer` (`rent_payer` pays the account), `liveness` seconds to dispute. The id is `keccak256(market_id ‖ n)`, n counting",
-        "this venue's assertions; it is returned."
+        "`payer` (`rent_payer` pays the account), `liveness` seconds to dispute. The id binds the",
+        "market, signed payer and caller-chosen nonce, so unrelated assertions cannot reserve it."
       ],
       "discriminator": [
         44,
@@ -103,7 +103,6 @@
         },
         {
           "name": "venue",
-          "writable": true,
           "pda": {
             "seeds": [
               {
@@ -166,6 +165,10 @@
               32
             ]
           }
+        },
+        {
+          "name": "nonce",
+          "type": "u64"
         },
         {
           "name": "claim",
@@ -781,10 +784,6 @@
               "The loser's share burned from the mint supply on a disputed settlement (50%)."
             ],
             "type": "u16"
-          },
-          {
-            "name": "assertion_count",
-            "type": "u64"
           },
           {
             "name": "bump",

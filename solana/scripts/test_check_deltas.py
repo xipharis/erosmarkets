@@ -14,6 +14,28 @@ import check_deltas as guard
 
 
 class DeltaGuardWorkflow(unittest.TestCase):
+    def test_headings_require_unique_numeric_and_suffix_order(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            delta, status = root / "deltas.md", root / "status.md"
+            status.write_text("| CP15 | Cutover | CP14 | not_started | | |\n")
+            with patch.multiple(guard, DELTAS=delta, STATUS=status, CITING=[], SEARCH_ROOT=root):
+                for headings, code in [
+                    (["SD-02", "SD-03", "SD-03a", "SD-03b", "SD-04", "SD-10"], 0),
+                    (["SD-10", "SD-02"], 1),
+                    (["SD-03", "SD-03b", "SD-03a"], 1),
+                    (["SD-03", "SD-03"], 1),
+                ]:
+                    with self.subTest(headings=headings):
+                        delta.write_text("".join(
+                            f"### {sd} · Example\n- **Tests:** `workflow` (CP15).\n"
+                            "- **Approval:** no. **Status:** proposed.\n" for sd in headings
+                        ))
+                        with contextlib.redirect_stdout(io.StringIO()) as output:
+                            self.assertEqual(guard.main([]), code)
+                        if code:
+                            self.assertIn("unique and in numeric/suffix order", output.getvalue())
+
     def test_pending_test_becomes_required_when_its_checkpoint_is_done(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)

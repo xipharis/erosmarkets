@@ -82,7 +82,7 @@ fn send(w: &mut World, ixs: &[solana_instruction::Instruction]) -> Result<(), St
 }
 
 #[test]
-fn reviewed_proposal_with_threshold_sigs_fits() {
+fn reviewed_proposals_require_ordered_active_committee_signers() {
     let mut w = World::new();
     let now = w.env.now() as u64;
     let mut p = pack_for(&w, [1; 32], now);
@@ -103,20 +103,32 @@ fn reviewed_proposal_with_threshold_sigs_fits() {
 
     let c: Vec<Keypair> = w.committee.iter().map(|k| k.insecure_clone()).collect();
     let prop = proposal(&w, &l, false);
+    let mut expired = prop.clone();
+    expired.deadline = w.env.now() as u64 - 1;
+    assert_eq!(
+        send(&mut w, &submit_ixs(&l, &expired, &[&c[0], &c[1]])),
+        Err("SignatureExpired".into())
+    );
     assert_eq!(
         send(&mut w, &submit_ixs(&l, &prop, &[&c[0]])),
-        Err("BadSignature".into()),
+        Err("NotEnoughSignatures".into()),
         "1 < threshold 2"
     );
     assert_eq!(
         send(&mut w, &submit_ixs(&l, &prop, &[&c[0], &c[0]])),
-        Err("BadSignature".into()),
+        Err("SignersNotSorted".into()),
         "one member twice"
     );
     let stranger = kp();
     assert_eq!(
-        send(&mut w, &submit_ixs(&l, &prop, &[&c[0], &stranger])),
-        Err("BadSignature".into()),
+        send(&mut w, &submit_ixs(&l, &prop, &[&c[1], &c[0]])),
+        Err("SignersNotSorted".into())
+    );
+    let mut mixed = [&c[0], &stranger];
+    mixed.sort_by_key(|k| k.pubkey());
+    assert_eq!(
+        send(&mut w, &submit_ixs(&l, &prop, &mixed)),
+        Err("NotCommitteeMember".into()),
         "a non-member"
     );
     let guardian = w.env.guardian.insecure_clone();
@@ -135,7 +147,7 @@ fn reviewed_proposal_with_threshold_sigs_fits() {
     w.env.ok("revoke_committee_member", &[i], &[&guardian]);
     assert_eq!(
         send(&mut w, &submit_ixs(&l, &prop, &[&c[0], &c[2]])),
-        Err("BadSignature".into()),
+        Err("NotCommitteeMember".into()),
         "a revoked member"
     );
     let ixs = submit_ixs(&l, &prop, &[&c[0], &c[1]]);

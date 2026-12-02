@@ -7,6 +7,238 @@
   },
   "instructions": [
     {
+      "name": "abandon_listing",
+      "docs": [
+        "Release and close a listing still in CREATED, preserving its staged pack for a retry."
+      ],
+      "discriminator": [
+        137,
+        232,
+        10,
+        47,
+        9,
+        105,
+        125,
+        167
+      ],
+      "accounts": [
+        {
+          "name": "governance",
+          "signer": true,
+          "relations": [
+            "config"
+          ]
+        },
+        {
+          "name": "config",
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  111,
+                  114,
+                  97,
+                  99,
+                  108,
+                  101
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "name": "core",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  109,
+                  97,
+                  114,
+                  107,
+                  101,
+                  116,
+                  95,
+                  99,
+                  111,
+                  114,
+                  101
+                ]
+              },
+              {
+                "kind": "arg",
+                "path": "market_id"
+              }
+            ]
+          }
+        },
+        {
+          "name": "resolution",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  114,
+                  101,
+                  115,
+                  111,
+                  108,
+                  117,
+                  116,
+                  105,
+                  111,
+                  110
+                ]
+              },
+              {
+                "kind": "arg",
+                "path": "market_id"
+              }
+            ]
+          }
+        },
+        {
+          "name": "commitment",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  99,
+                  111,
+                  109,
+                  109,
+                  105,
+                  116,
+                  109,
+                  101,
+                  110,
+                  116
+                ]
+              },
+              {
+                "kind": "arg",
+                "path": "market_id"
+              }
+            ]
+          }
+        },
+        {
+          "name": "text",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  109,
+                  97,
+                  114,
+                  107,
+                  101,
+                  116,
+                  95,
+                  116,
+                  101,
+                  120,
+                  116
+                ]
+              },
+              {
+                "kind": "arg",
+                "path": "market_id"
+              }
+            ]
+          }
+        },
+        {
+          "name": "treasury",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  116,
+                  114,
+                  101,
+                  97,
+                  115,
+                  117,
+                  114,
+                  121
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "name": "registry_signer",
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  114,
+                  101,
+                  103,
+                  105,
+                  115,
+                  116,
+                  114,
+                  121,
+                  95,
+                  115,
+                  105,
+                  103,
+                  110,
+                  101,
+                  114
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "name": "engine_global"
+        },
+        {
+          "name": "engine_market",
+          "writable": true
+        },
+        {
+          "name": "engine_program"
+        },
+        {
+          "name": "rent_receiver",
+          "writable": true
+        },
+        {
+          "name": "event_authority"
+        },
+        {
+          "name": "program"
+        }
+      ],
+      "args": [
+        {
+          "name": "market_id",
+          "type": {
+            "array": [
+              "u8",
+              32
+            ]
+          }
+        }
+      ]
+    },
+    {
       "name": "activate_trust_set",
       "docs": [
         "`activateTrustSet(setId)` (governance)."
@@ -352,7 +584,6 @@
           "accounts": [
             {
               "name": "config",
-              "writable": true,
               "pda": {
                 "seeds": [
                   {
@@ -1556,7 +1787,6 @@
           "accounts": [
             {
               "name": "config",
-              "writable": true,
               "pda": {
                 "seeds": [
                   {
@@ -2063,7 +2293,6 @@
           "accounts": [
             {
               "name": "config",
-              "writable": true,
               "pda": {
                 "seeds": [
                   {
@@ -3136,7 +3365,6 @@
           "accounts": [
             {
               "name": "config",
-              "writable": true,
               "pda": {
                 "seeds": [
                   {
@@ -5356,7 +5584,6 @@
           "accounts": [
             {
               "name": "config",
-              "writable": true,
               "pda": {
                 "seeds": [
                   {
@@ -5621,7 +5848,6 @@
           "accounts": [
             {
               "name": "config",
-              "writable": true,
               "pda": {
                 "seeds": [
                   {
@@ -6759,176 +6985,181 @@
     },
     {
       "code": 6008,
-      "name": "AlreadyCommitted",
-      "msg": "the market's listing is already committed"
-    },
-    {
-      "code": 6009,
       "name": "DuplicateMarket",
       "msg": "the market id is zero or already listed"
     },
     {
-      "code": 6010,
+      "code": 6009,
       "name": "NoActiveTrustSet",
       "msg": "no trust set is active"
     },
     {
-      "code": 6011,
+      "code": 6010,
       "name": "NoFactory",
       "msg": "no engine program is bound (factory)"
     },
     {
-      "code": 6012,
+      "code": 6011,
       "name": "TextIncomplete",
       "msg": "the staged listing text is incomplete or does not match its hash"
     },
     {
-      "code": 6013,
+      "code": 6012,
       "name": "GroupMismatch",
       "msg": "a group's markets must agree on exclusivity"
     },
     {
-      "code": 6014,
+      "code": 6013,
       "name": "NoFeed",
       "msg": "the market has no Layer 1 feed"
     },
     {
-      "code": 6015,
+      "code": 6014,
       "name": "TooEarly",
       "msg": "too early for this step"
     },
     {
-      "code": 6016,
+      "code": 6015,
       "name": "WrongState",
       "msg": "the market is not in a state this step acts in"
     },
     {
-      "code": 6017,
+      "code": 6016,
       "name": "EngineCallFailed",
       "msg": "the engine call failed or returned an unexpected state"
     },
     {
-      "code": 6018,
+      "code": 6017,
       "name": "BadSignature",
       "msg": "the signature is missing, malformed or not from the required keys"
     },
     {
+      "code": 6018,
+      "name": "NotEnoughSignatures",
+      "msg": "fewer than the committee threshold signed"
+    },
+    {
       "code": 6019,
+      "name": "SignersNotSorted",
+      "msg": "committee signers must be strictly ascending"
+    },
+    {
+      "code": 6020,
       "name": "SignatureExpired",
       "msg": "the signed payload has expired"
     },
     {
-      "code": 6020,
+      "code": 6021,
       "name": "BadPayload",
       "msg": "the signed payload does not match the market"
     },
     {
-      "code": 6021,
+      "code": 6022,
       "name": "GateClosed",
       "msg": "the panel auto gate does not pass"
     },
     {
-      "code": 6022,
+      "code": 6023,
       "name": "OutcomeNotAllowed",
       "msg": "the outcome is NONE, unknown or already rejected"
     },
     {
-      "code": 6023,
+      "code": 6024,
       "name": "GroupYesTaken",
       "msg": "the exclusive group already has a YES"
     },
     {
-      "code": 6024,
+      "code": 6025,
       "name": "MaxAttempts",
       "msg": "the market has used every assertion attempt"
     },
     {
-      "code": 6025,
+      "code": 6026,
       "name": "ExpiryAfterVoidDeadline",
       "msg": "the assertion could not finish before the void deadline"
     },
     {
-      "code": 6026,
+      "code": 6027,
       "name": "TreasuryShort",
       "msg": "the assertion ledger cannot fund the bond"
     },
     {
-      "code": 6027,
+      "code": 6028,
       "name": "PerMarketCapExceeded",
       "msg": "the market's funded bonds would exceed maxPerMarket"
     },
     {
-      "code": 6028,
+      "code": 6029,
       "name": "NoLiveAssertion",
       "msg": "the market has no live, undisputed assertion in its liveness"
     },
     {
-      "code": 6029,
+      "code": 6030,
       "name": "TooManyOpenDisputes",
       "msg": "maxOpenDisputes watchdog disputes are open"
     },
     {
-      "code": 6030,
+      "code": 6031,
       "name": "BadTimes",
       "msg": "listing rule 2 (times) is violated"
     },
     {
-      "code": 6031,
+      "code": 6032,
       "name": "BadFeed",
       "msg": "listing rule 3 (feed) is violated"
     },
     {
-      "code": 6032,
+      "code": 6033,
       "name": "BadAllowList",
       "msg": "listing rule 4 (allow-list) is violated"
     },
     {
-      "code": 6033,
+      "code": 6034,
       "name": "BadAIConfig",
       "msg": "listing rule 5 (AI config) is violated"
     },
     {
-      "code": 6034,
+      "code": 6035,
       "name": "BadUMAConfig",
       "msg": "listing rule 6 (venue config) is violated"
     },
     {
-      "code": 6035,
+      "code": 6036,
       "name": "InsufficientLedger",
       "msg": "the ledger holds less than the amount"
     },
     {
-      "code": 6036,
+      "code": 6037,
       "name": "BelowCommitments",
       "msg": "the assertion ledger does not cover every listing commitment"
     },
     {
-      "code": 6037,
+      "code": 6038,
       "name": "SimModeOff",
       "msg": "simulation mode is permanently disabled"
     },
     {
-      "code": 6038,
+      "code": 6039,
       "name": "ProductionSetRequired",
       "msg": "an active production trust set with a live workflow is required"
     },
     {
-      "code": 6039,
+      "code": 6040,
       "name": "BadReport",
       "msg": "the report does not match the market or observation window"
     },
     {
-      "code": 6040,
+      "code": 6041,
       "name": "BadMetadata",
       "msg": "the forwarder metadata is malformed"
     },
     {
-      "code": 6041,
+      "code": 6042,
       "name": "WrongWorkflow",
       "msg": "the workflow identity is not trusted"
     },
     {
-      "code": 6042,
+      "code": 6043,
       "name": "AboveFaucetCap",
       "msg": "the testnet faucet amount exceeds its per-call cap"
     }
@@ -8154,7 +8385,7 @@
           {
             "name": "consumed",
             "docs": [
-              "Set by `create_market`: staged text is never reused."
+              "Set by `create_market`; only abandoning a CREATED listing resets it."
             ],
             "type": "bool"
           }
@@ -8766,10 +8997,6 @@
             }
           },
           {
-            "name": "assertion_venue",
-            "type": "pubkey"
-          },
-          {
             "name": "bond",
             "type": "u64"
           },
@@ -8971,10 +9198,6 @@
           {
             "name": "allowed",
             "type": "bool"
-          },
-          {
-            "name": "bump",
-            "type": "u8"
           }
         ]
       }
@@ -9349,10 +9572,6 @@
               "The loser's share burned from the mint supply on a disputed settlement (50%)."
             ],
             "type": "u16"
-          },
-          {
-            "name": "assertion_count",
-            "type": "u64"
           },
           {
             "name": "bump",

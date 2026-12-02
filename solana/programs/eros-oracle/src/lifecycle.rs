@@ -304,9 +304,6 @@ pub fn run_request_resolution(mut ctx: Context<HaltStep>) -> Result<()> {
     }
     // `_globals(r)`: the version pinned at the halt (set above or earlier).
     let want = ctx.accounts.resolution.globals_version;
-    if ctx.accounts.globals.version != want {
-        return err!(OracleError::BadArgument);
-    }
     let (want_key, _) =
         Pubkey::find_program_address(&[GLOBALS_SEED, &want.to_le_bytes()], &crate::ID);
     if ctx.accounts.globals.key() != want_key {

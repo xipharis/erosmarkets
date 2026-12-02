@@ -44,10 +44,12 @@ Large zero-copy accounts use **keypair addresses**: a PDA can't be created above
 ### `eros-oracle` accounts (CP07)
 `OracleConfig` PDA `["oracle"]` holds governance, guardian, lister, factory, globals version, active trust-set id, cluster/CRE selector and sim settings. `GlobalsAccount` `["globals", version]` keeps every version. `Category` `["category", id]`, `Provider` `["provider", keccak256(host)]` and `AuthRef` `["auth_ref", id]` bind listing rules. `MarketCore` `["market_core", market_id]`, chunked `MarketText` `["market_text", market_id]` and `Resolution` `["resolution", market_id]` hold each market. `TrustSet` `["trust_set", id]` pins the forwarder program/state, workflows, attestor, committee, watchdog and venue; `Watchdog` `["watchdog", key]` records heartbeats. `Group` `["group", id]` records exclusive YES locks/finality. `SimRelayer` `["sim_relayer", transmitter]` records the mock-forwarder allowlist.
 
-`Treasury` `["treasury"]` holds three ledgers sharing token account `["treasury", "token"]`. `Commitment` `["commitment", market_id]` records listing commitments and funded bonds. `DisputeRecord` `["dispute", assertion_id]` records watchdog disputes and returns rent on close; repeated close is a no-op. `Owed` `["owed", proposer]` stores reward IOUs. Signers `["registry_signer"]` and `["resolution_signer"]` authenticate engine CPI. The testnet-only `["faucet"]` PDA must be the configured mint's authority (SD-29).
+`Treasury` `["treasury"]` holds three ledgers sharing token account `["treasury", "token"]`. `Commitment` `["commitment", market_id]` records listing commitments and funded bonds. `DisputeRecord` `["dispute", assertion_id]` records watchdog disputes and returns rent on close; repeated close is a no-op. `Owed` `["owed", proposer]` stores reward IOUs. Group and owed PDAs tolerate pre-funding by topping up rent, allocating and assigning the canonical address. Treasury governance must be a timelock-controlled multisig verified at CP14 (SD-31). Signers `["registry_signer"]` and `["resolution_signer"]` authenticate engine CPI. The testnet-only `["faucet"]` PDA must be the configured mint's authority (SD-29).
+
+`Resolution.assertion_venue` is not stored: `getResolution`/indexer parity derives the zero address before the first assertion (`attempts == 0`), and `eros-venue`'s program id thereafter, including after rejection. CP07 supports this fixed venue only (SD-11); the redundant stored field had no readers.
 
 ### `eros-venue` accounts (CP07)
-`VenueConfig` `["venue"]` holds the arbiter, bond mint, minimum bond, burned share and assertion counter. `Assertion` `["assertion", assertion_id]` holds the market, asserter, bond, expiry, dispute and resolution state; `assertion_id = keccak256(market_id || counter_u64_le)`. Escrow token account `["escrow"]` is owned by the venue PDA. Disputed settlement burns the losing bond's share from the SPL mint supply (SD-28); there is no arbiter fee account.
+`VenueConfig` `["venue"]` holds the arbiter, bond mint, minimum bond and burned share; asserting reads it without a write lock. `Assertion` `["assertion", assertion_id]` holds the market, asserter, bond, expiry, dispute and resolution state; `assertion_id = keccak256(market_id || signed_bond_payer || nonce_u64_le)`. The oracle supplies its market's attempt as nonce; there is no global counter (SD-11). Escrow token account `["escrow"]` is owned by the venue PDA. Disputed settlement burns the losing bond's share from the SPL mint supply (SD-28); there is no arbiter fee account.
 
 ### `eros-native` accounts (outline; DEX-dependent parts decided in CP08)
 `OutcomeVault` PDA `["outcome_vault", market_id]` (issuance cap, outstanding sets, resolution) · YES/NO mints PDA `["yes"|"no", market_id]`, mint authority `OutcomeVault` · collateral escrow token account · `SpotAnchor` PDA `["spot_anchor", market_id]`.
@@ -79,8 +81,8 @@ Large zero-copy accounts use **keypair addresses**: a PDA can't be created above
 1. **List a market.**
    1. The lister uploads the listing text to `MarketText` in 768-byte chunks (`stage_listing_chunk`), leaving room for transaction signatures and accounts.
    2. `eros-oracle::create_market` (lister signs) checks the listing, commits the bond (`BondTreasury.commitListing`, now internal) and initialises `Resolution` (`initResolution`, internal).
-   3. It then CPIs `eros-engine::create_market` as `registry_signer`, passing the client-created `Book`, `TraderTable` and `ObservationStore` accounts. The engine checks the listing hash, exactly as `MarketFactory` does.
-   The text and large engine accounts are prepared first; the final create call is one transaction (SD-15).
+   3. It then CPIs `eros-engine::create_market` as `registry_signer`. The engine checks the listing hash, exactly as `MarketFactory` does. The lister subsequently creates and binds the large engine accounts in `init_market_accounts` (SD-23).
+   Before that initialization, governance may call `abandon_listing(market_id)`: release the listing commitment, reset the staged text, CPI the registry-only engine close and close the per-market `MarketCore`, `Resolution` and `Commitment`. Rent returns to the original lister. The shared Group stays intact; CREATED listings have no YES lock. A failed close rolls back the whole cleanup, and a successful one permits listing the same staged pack again (SD-15, SD-23).
 2. **Trader money:** `deposit` (SPL `transfer_checked` user → vault) → `allocate(market, atoms, reserve)` (vault free → market, runs the old `onAllocate` logic in the same instruction) → trade → `release(atoms)` → `withdraw`. After settlement: `claim_trader` (anyone) → `claim(market, owner)` (anyone; pays into the owner's free balance) → `withdraw`.
 3. **Halt and settlement:** keepers call `eros-oracle::halt_scheduled` or the client's `halt_and_request` (two transactions), which CPI `eros-engine::halt` / `materialize_scheduled_halt` as `resolution_signer`. Later `finalize_market` CPIs `settle(y)` / `settle_invalid`. Payout preparation is permissionless and chunked (`prepare_snapshot_chunk`, `prepare_payout_chunk`, `finish_preparation`).
 4. **L1 CRE report:**
@@ -580,7 +582,7 @@ Source: `contracts/src/factory/MarketFactory.sol` → **eros-engine**
 | `fn MarketFactory.codeStoreTailHash` codeStoreTailHash() | account read: `Global`.code_store_tail_hash | read | |
 | `fn MarketFactory.collateralVault` collateralVault() | account read: `Global`.collateral_vault | read | |
 | `fn MarketFactory.creationCodeHash` creationCodeHash() | account read: `Global`.creation_code_hash | read | |
-| `fn MarketFactory.deployMarket` deployMarket(tuple,bytes) | `eros-engine::create_market` | eros-oracle `registry_signer` PDA (CPI) | Listing-hash check kept; `CREATE` → PDA + client-created zero-copy accounts (SD-04, SD-05); the creator is recorded and only it may bind those accounts in `init_market_accounts` (SD-23). |
+| `fn MarketFactory.deployMarket` deployMarket(tuple,bytes) | `eros-engine::create_market` | eros-oracle `registry_signer` PDA (CPI) | Listing-hash check kept; `CREATE` → PDA + client-created zero-copy accounts (SD-04, SD-05); only the recorded creator may bind them in `init_market_accounts`. CREATED cleanup is registry-only, via oracle governance `abandon_listing` (SD-23). |
 | `fn MarketFactory.engineOf` engineOf(bytes32) | account read: existence of `Market` PDA `["market", id]` | read | |
 | `fn MarketFactory.governance` governance() | account read: `Global`.governance | read | |
 | `fn MarketFactory.registry` registry() | account read: `Global`.registry | read | |
@@ -799,13 +801,13 @@ Source: `oracle/src/BondTreasury.sol` → **eros-oracle**
 | `fn BondTreasury.owed` owed(address) | account read: `Owed(proposer).amount` | read | |
 | `fn BondTreasury.payProposerReward` payProposerReward(bytes32,address,uint256) | internal (part of `finalize_market`) | n/a | |
 | `fn BondTreasury.registry` registry() | account read: `Treasury`.registry | read | |
-| `fn BondTreasury.releaseListing` releaseListing(bytes32) | internal (part of `finalize_market` / `void_market`) | n/a | |
-| `fn BondTreasury.setLimits` setLimits(uint256,uint32) | `eros-oracle::set_limits` | governance (timelocked) | |
+| `fn BondTreasury.releaseListing` releaseListing(bytes32) | internal (part of `finalize_market` / `void_market` / `abandon_listing`) | n/a | Abandon releases only a CREATED listing (SD-23). |
+| `fn BondTreasury.setLimits` setLimits(uint256,uint32) | `eros-oracle::set_limits` | configured governance signer | SD-31: the same verified timelock-controlled multisig as withdrawals. |
 | `fn BondTreasury.skim` skim() | `eros-oracle::skim` | permissionless | |
 | `fn BondTreasury.totalCommitted` totalCommitted() | account read: `Treasury`.total_committed | read | |
 | `fn BondTreasury.totalOutstanding` totalOutstanding() | account read: `Treasury`.total_outstanding | read | |
 | `fn BondTreasury.usdc` usdc() | account read: `Treasury`.usdc | read | |
-| `fn BondTreasury.withdraw` withdraw(uint8,address,uint256) | `eros-oracle::withdraw` | governance (timelocked) | Configured governance signer; multisig/timelock executor is bound at deployment (CP14), as the EVM treasury trusts its configured governance contract. |
+| `fn BondTreasury.withdraw` withdraw(uint8,address,uint256) | `eros-oracle::withdraw` | configured governance signer | SD-31: timelock-controlled multisig; controller, threshold and delay verified at CP14. |
 | `event BondTreasury.AssertionFunded` AssertionFunded(bytes32,uint8,address,uint256) | `eros-oracle` event `AssertionFunded` (`emit_cpi!`) | | |
 | `event BondTreasury.BondLost` BondLost(bytes32,uint8,uint256) | `eros-oracle` event `BondLost` (`emit_cpi!`) | | |
 | `event BondTreasury.BondReturned` BondReturned(bytes32,uint8,uint256) | `eros-oracle` event `BondReturned` (`emit_cpi!`) | | |
@@ -821,7 +823,7 @@ Source: `oracle/src/BondTreasury.sol` → **eros-oracle**
 | `event BondTreasury.RewardPaid` RewardPaid(bytes32,address,uint256) | `eros-oracle` event `RewardPaid` (`emit_cpi!`) | | |
 | `event BondTreasury.Skimmed` Skimmed(uint256) | `eros-oracle` event `Skimmed` (`emit_cpi!`) | | |
 | `event BondTreasury.Withdrawn` Withdrawn(uint8,address,uint256) | `eros-oracle` event `Withdrawn` (`emit_cpi!`) | | |
-| `error BondTreasury.AlreadyCommitted` | `eros-oracle` error `AlreadyCommitted` | | |
+| `error BondTreasury.AlreadyCommitted` | Anchor initialization constraint on the unique market commitment | | SD-18; the internal function only receives fresh accounts. |
 | `error BondTreasury.BelowCommitments` | `eros-oracle` error `BelowCommitments` | | |
 | `error BondTreasury.InsufficientLedger` | `eros-oracle` error `InsufficientLedger` | | |
 | `error BondTreasury.NoLiveAssertion` | `eros-oracle` error `NoLiveAssertion` | | |
@@ -897,7 +899,7 @@ Source: `oracle/src/MarketRegistry.sol` → **eros-oracle**
 | `ctor MarketRegistry.constructor` constructor(address,address,address,address,address,address) | `eros-oracle::initialize_oracle` | deployer / governance | |
 | `fn MarketRegistry.authRefKnown` authRefKnown(bytes32) | account read: `AuthRef(auth_ref).known` | read | |
 | `fn MarketRegistry.category` category(bytes32) | account read: `Category(category_id)` | read | |
-| `fn MarketRegistry.createMarket` createMarket(tuple,tuple,bytes) | `eros-oracle::create_market` (after `stage_listing_chunk` uploads) | `OracleConfig.lister` | Listing text exceeds one tx; staged into `MarketText` (SD-15). CPIs `eros-engine::create_market`. |
+| `fn MarketRegistry.createMarket` createMarket(tuple,tuple,bytes) | `eros-oracle::create_market` (after `stage_listing_chunk` uploads) | `OracleConfig.lister` | Listing text exceeds one tx; staged into `MarketText` (SD-15). CPIs `eros-engine::create_market`. Governance `abandon_listing` atomically resets a CREATED listing, retaining the shared Group (SD-23). |
 | `fn MarketRegistry.factory` factory() | account read: `OracleConfig`.factory | read | |
 | `fn MarketRegistry.getAIConfig` getAIConfig(bytes32) | account read: `MarketCore(market_id)` | read | |
 | `fn MarketRegistry.getAllowList` getAllowList(bytes32) | account read: `MarketText(market_id)` listing pack | read | |
@@ -1299,7 +1301,7 @@ Source: `oracle/src/ResolutionOracle.sol` → **eros-oracle**
 | `fn ResolutionOracle.expireEarly` expireEarly(bytes32) | `eros-oracle::expire_early` | permissionless | |
 | `fn ResolutionOracle.finalizeMarket` finalizeMarket(bytes32) | `eros-oracle::finalize_market` | permissionless | CPIs `settle` / `settle_invalid` as `resolution_signer`. |
 | `fn ResolutionOracle.getL1Job` getL1Job(bytes32) | `Resolution` + `MarketCore` account reads | read | |
-| `fn ResolutionOracle.getResolution` getResolution(bytes32) | account read: `Resolution(market_id)` | read | |
+| `fn ResolutionOracle.getResolution` getResolution(bytes32) | account read: `Resolution(market_id)`; `assertionVenue` is zero when `attempts == 0`, otherwise `eros-venue::ID` (SD-11) | read | |
 | `fn ResolutionOracle.governance` governance() | account read: `OracleConfig`.governance | read | |
 | `fn ResolutionOracle.groupState` groupState(bytes32) | account read: `Resolution(market_id)` | read | |
 | `fn ResolutionOracle.guardian` guardian() | account read: `OracleConfig`.guardian | read | |

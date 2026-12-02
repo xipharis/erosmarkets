@@ -47,29 +47,27 @@ pub mod eros_venue {
         v.bond_mint = ctx.accounts.bond_mint.key();
         v.minimum_bond = minimum_bond;
         v.burned_bond_bps = burned_bond_bps;
-        v.assertion_count = 0;
         v.bump = ctx.bumps.venue;
         v.escrow_bump = ctx.bumps.escrow;
         Ok(())
     }
 
     /// `assertTruth`: post `claim` for `market_id` with `bond` (at least the minimum) pulled from
-    /// `payer` (`rent_payer` pays the account), `liveness` seconds to dispute. The id is `keccak256(market_id ‖ n)`, n counting
-    /// this venue's assertions; it is returned.
+    /// `payer` (`rent_payer` pays the account), `liveness` seconds to dispute. The id binds the
+    /// market, signed payer and caller-chosen nonce, so unrelated assertions cannot reserve it.
     pub fn assert_outcome(
         ctx: Context<AssertOutcome>,
         market_id: [u8; 32],
+        nonce: u64,
         claim: Vec<u8>,
         asserter: Pubkey,
         liveness: u64,
         bond: u64,
     ) -> Result<()> {
-        let v = &mut ctx.accounts.venue;
+        let v = &ctx.accounts.venue;
         if bond < v.minimum_bond || bond == 0 || liveness == 0 || asserter == Pubkey::default() {
             return err!(VenueError::BadArgument);
         }
-        let n = v.assertion_count;
-        v.assertion_count = n.checked_add(1).ok_or(VenueError::BadArgument)?;
         pull(
             &ctx.accounts.payer,
             &ctx.accounts.payer_token,
@@ -79,7 +77,7 @@ pub mod eros_venue {
         )?;
         let now = now()?;
         let a = &mut ctx.accounts.assertion;
-        a.id = assertion_id(&market_id, n);
+        a.id = assertion_id(&market_id, &ctx.accounts.payer.key(), nonce);
         a.market_id = market_id;
         a.asserter = asserter;
         a.bond = bond;
@@ -216,9 +214,9 @@ fn now() -> Result<u64> {
     u64::try_from(Clock::get()?.unix_timestamp).map_err(|_| error!(VenueError::BadArgument))
 }
 
-/// `keccak256(market_id ‖ n as u64 LE)`.
-pub fn assertion_id(market_id: &[u8; 32], n: u64) -> [u8; 32] {
-    solana_keccak_hasher::hashv(&[market_id, &n.to_le_bytes()]).to_bytes()
+/// `keccak256(market_id ‖ signed payer ‖ nonce as u64 LE)`.
+pub fn assertion_id(market_id: &[u8; 32], payer: &Pubkey, nonce: u64) -> [u8; 32] {
+    solana_keccak_hasher::hashv(&[market_id, payer.as_ref(), &nonce.to_le_bytes()]).to_bytes()
 }
 
 /// Escrow → `to`, signed by the venue PDA.
@@ -230,9 +228,6 @@ fn pay_out<'info>(
     bump: u8,
     amount: u64,
 ) -> Result<()> {
-    if amount == 0 {
-        return Ok(());
-    }
     token::transfer(
         CpiContext::new_with_signer(
             token_program.key(),
@@ -296,7 +291,7 @@ pub struct InitializeVenue<'info> {
 
 #[event_cpi]
 #[derive(Accounts)]
-#[instruction(market_id: [u8; 32])]
+#[instruction(market_id: [u8; 32], nonce: u64)]
 pub struct AssertOutcome<'info> {
     /// Pays the assertion account's rent.
     #[account(mut)]
@@ -305,7 +300,7 @@ pub struct AssertOutcome<'info> {
     pub payer: Signer<'info>,
     #[account(mut, token::mint = venue.bond_mint, token::authority = payer)]
     pub payer_token: Account<'info, TokenAccount>,
-    #[account(mut, seeds = [VENUE_SEED], bump = venue.bump)]
+    #[account(seeds = [VENUE_SEED], bump = venue.bump)]
     pub venue: Account<'info, VenueConfig>,
     #[account(mut, seeds = [ESCROW_SEED], bump = venue.escrow_bump)]
     pub escrow: Account<'info, TokenAccount>,
@@ -313,7 +308,7 @@ pub struct AssertOutcome<'info> {
         init,
         payer = rent_payer,
         space = 8 + Assertion::INIT_SPACE,
-        seeds = [ASSERTION_SEED, &assertion_id(&market_id, venue.assertion_count)],
+        seeds = [ASSERTION_SEED, &assertion_id(&market_id, &payer.key(), nonce)],
         bump,
     )]
     pub assertion: Account<'info, Assertion>,
@@ -375,7 +370,6 @@ pub struct VenueConfig {
     pub minimum_bond: u64,
     /// The loser's share burned from the mint supply on a disputed settlement (50%).
     pub burned_bond_bps: u16,
-    pub assertion_count: u64,
     pub bump: u8,
     pub escrow_bump: u8,
 }

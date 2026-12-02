@@ -725,10 +725,14 @@ impl World {
         }
     }
 
-    /// The id the venue gives its next assertion for `market`.
+    /// The team's next assertion id, fixed by this market's attempt and treasury signer.
     pub fn next_assertion(&self, market: &[u8; 32]) -> [u8; 32] {
-        let v: eros_venue::VenueConfig = self.env.anchor(&venue_key(&[eros_venue::VENUE_SEED]));
-        eros_venue::assertion_id(market, v.assertion_count)
+        let r: eros_oracle::Resolution = self.env.anchor(&pda(&[RESOLUTION_SEED, market]));
+        keccak(&[
+            market,
+            pda(&[TREASURY_SEED]).as_ref(),
+            &u64::from(r.attempts).to_le_bytes(),
+        ])
     }
 
     /// `assert_proposal` of `l`'s recorded proposal (the market's group account or none).
@@ -770,7 +774,16 @@ impl World {
                 treasury: pda(&[TREASURY_SEED]),
                 bond_token,
                 commitment: pda(&[COMMITMENT_SEED, &l.id]),
-                venue: Self::venue_accounts(self.next_assertion(&l.id)),
+                venue: Self::venue_accounts(keccak(&[
+                    &l.id,
+                    if bond_token == pda(&[TREASURY_SEED, TREASURY_TOKEN_SEED]) {
+                        pda(&[TREASURY_SEED])
+                    } else {
+                        keeper
+                    }
+                    .as_ref(),
+                    &u64::from(r.attempts).to_le_bytes(),
+                ])),
                 token_program: anchor_spl::token::ID,
                 system_program: solana_sdk_ids::system_program::id(),
                 event_authority: event_authority(),

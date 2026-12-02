@@ -140,6 +140,9 @@ jobs:
     name: Solana on-chain build + CU benchmark (Agave 4.1.2, platform-tools v1.57) + R7/R8
     runs-on: ubuntu-24.04
     timeout-minutes: 40
+    env:
+      # Keep host tests on the same build profile as cu-check.sh.
+      CARGO_PROFILE_DEV_DEBUG: "0"
     defaults:
       run:
         working-directory: solana

@@ -243,7 +243,7 @@ pub fn run_create_market(
     Ok(())
 }
 
-/// Recover an abandoned market id before any large accounts or economic state are bound.
+/// The registry recovers an abandoned id before any large accounts or economic state are bound.
 #[derive(Accounts)]
 pub struct CloseCreatedMarket<'info> {
     pub authority: Signer<'info>,
@@ -263,8 +263,7 @@ pub struct CloseCreatedMarket<'info> {
 
 pub fn run_close_created_market(ctx: Context<CloseCreatedMarket>) -> Result<()> {
     let a = &ctx.accounts;
-    let authority = a.authority.key();
-    if authority != a.global.registry && authority != a.global.governance {
+    if a.authority.key() != a.global.registry {
         return err!(EngineError::Unauthorized);
     }
     let market = a.market.load()?;

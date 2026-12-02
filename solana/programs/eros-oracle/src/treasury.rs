@@ -1,6 +1,6 @@
-//! `BondTreasury` (CP07 piece 5), the parts listing needs first: the ledgers, `deposit` and the
-//! listing commitment (`commitListing`, called by `create_market`). Funding, returns, disputes,
-//! owed rewards and `skim` arrive with the rest of piece 5.
+//! `BondTreasury`: ledgers, deposits, listing commitments, governance withdrawals/limits and
+//! surplus skimming. Assertion funding, bond returns, watchdog disputes and reward IOUs are
+//! applied with the resolution transitions in `assertions`.
 
 use crate::state::*;
 use anchor_lang::prelude::*;
@@ -161,9 +161,6 @@ pub fn run_deposit(ctx: Context<Deposit>, ledger: u8, amount: u64) -> Result<()>
 /// `commitListing(id, bondAtCap)`: the ASSERTION ledger must cover every open commitment plus
 /// this one (§6.3 step 7, §6.6). `c` is the market's fresh commitment account.
 pub fn commit_listing(t: &mut Treasury, c: &mut Commitment, bond_at_cap: u64) -> Result<()> {
-    if c.state != 0 {
-        return err!(OracleError::AlreadyCommitted);
-    }
     let need = t
         .total_committed
         .checked_add(bond_at_cap)

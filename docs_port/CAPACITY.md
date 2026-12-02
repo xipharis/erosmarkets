@@ -261,6 +261,19 @@ Rough byte budgets, assuming one signature (64 B), a 32-byte blockhash and 32 B 
 | `finalize_many` (client) | one transaction per id; largest keeper-journey packet 1,013 bytes | each item confirms independently; a failed CPI cannot undo another market (SD-14) |
 | `on_report` (CPI from the forwarder; 114-byte Borsh payload) | 259-byte raw report: 109-byte CRE header/metadata + 32-byte account hash + four-byte length + payload | real CRE CLI local broadcast passes the 265-byte report limit with default limits enabled; official mock-forwarder journeys enforce 1,232-byte signed packets (SD-10) |
 
+Reviewed-proposal URI budgets for the measured account set are below. Each extra signature adds 110 bytes (14 offset bytes, a 32-byte key and a 64-byte signature); all signatures share one digest. Sizes include the payer signature, compute budget and complete transaction encoding. The v0 column uses a per-market address lookup table containing the static instruction accounts, as in `threshold_packet_bound_with_lookup_table`.
+
+| Threshold | Maximum URI bytes, legacy | Maximum URI bytes, v0 with lookup table |
+|---|---:|---:|
+| 1 | 190 | 256 |
+| 2 | 80 | 256 |
+| 3 | does not fit | 256 |
+| 4 | does not fit | 256 |
+| 5 | does not fit | 179 |
+| 6 | does not fit | 69 |
+
+The 256-byte on-chain URI cap is unchanged (SD-30). Clients need a lookup table above two signatures, and also for longer URIs below that threshold. Changes to the account list or transaction composition require remeasuring the signed packet.
+
 ## 5. Funding devnet
 
 A devnet deploy needs, before any user activity:

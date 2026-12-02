@@ -41,6 +41,54 @@ pub fn keccak(parts: &[&[u8]]) -> [u8; 32] {
     solana_keccak_hasher::hashv(parts).to_bytes()
 }
 
+/// Initialize a checked PDA even when it already holds unsolicited lamports, as Anchor init does.
+fn init_pda<'info>(
+    payer: &AccountInfo<'info>,
+    account: &AccountInfo<'info>,
+    system: &AccountInfo<'info>,
+    space: usize,
+    seeds: &[&[u8]],
+) -> Result<()> {
+    use anchor_lang::system_program::{self, Allocate, Assign, Transfer};
+    require_keys_eq!(*account.owner, System::id(), OracleError::BadArgument);
+    require!(account.data_is_empty(), OracleError::BadArgument);
+    let shortfall = Rent::get()?
+        .minimum_balance(space)
+        .saturating_sub(account.lamports());
+    if shortfall != 0 {
+        system_program::transfer(
+            CpiContext::new(
+                system.key(),
+                Transfer {
+                    from: payer.clone(),
+                    to: account.clone(),
+                },
+            ),
+            shortfall,
+        )?;
+    }
+    system_program::allocate(
+        CpiContext::new_with_signer(
+            system.key(),
+            Allocate {
+                account_to_allocate: account.clone(),
+            },
+            &[seeds],
+        ),
+        space as u64,
+    )?;
+    system_program::assign(
+        CpiContext::new_with_signer(
+            system.key(),
+            Assign {
+                account_to_assign: account.clone(),
+            },
+            &[seeds],
+        ),
+        &crate::ID,
+    )
+}
+
 #[program]
 pub mod eros_oracle {
     use super::*;
@@ -201,6 +249,11 @@ pub mod eros_oracle {
         book_capacity: u32,
     ) -> Result<()> {
         listing::run_create_market(ctx, market_id, text_hash, book_capacity)
+    }
+
+    /// Release and close a listing still in CREATED, preserving its staged pack for a retry.
+    pub fn abandon_listing(ctx: Context<AbandonListing>, market_id: [u8; 32]) -> Result<()> {
+        listing::run_abandon_listing(ctx, market_id)
     }
 
     /// `requestEarlyCheck(id)` (the market's monitor).

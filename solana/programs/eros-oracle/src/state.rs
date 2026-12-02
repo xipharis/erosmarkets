@@ -216,7 +216,7 @@ pub struct MarketText {
     pub lister: Pubkey,
     /// Declared at the first chunk; every later chunk must stay inside it.
     pub total_len: u32,
-    /// Set by `create_market`: staged text is never reused.
+    /// Set by `create_market`; only abandoning a CREATED listing resets it.
     pub consumed: bool,
 }
 /// Bytes of `MarketText` before the staged text (discriminator included).
@@ -242,8 +242,6 @@ pub enum OracleError {
     BadTrustSet,
     #[msg("the key is not a member of the trust set's committee")]
     NotCommitteeMember,
-    #[msg("the market's listing is already committed")]
-    AlreadyCommitted,
     #[msg("the market id is zero or already listed")]
     DuplicateMarket,
     #[msg("no trust set is active")]
@@ -265,6 +263,10 @@ pub enum OracleError {
     EngineCallFailed,
     #[msg("the signature is missing, malformed or not from the required keys")]
     BadSignature,
+    #[msg("fewer than the committee threshold signed")]
+    NotEnoughSignatures,
+    #[msg("committee signers must be strictly ascending")]
+    SignersNotSorted,
     #[msg("the signed payload has expired")]
     SignatureExpired,
     /// The failing check is in the log (`BadPayload(<code>)`).

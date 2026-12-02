@@ -103,7 +103,7 @@ pub struct Finalized {
 /// The pinned venue's accounts (eros-venue).
 #[derive(Accounts)]
 pub struct VenueAccounts<'info> {
-    #[account(mut, seeds = [eros_venue::VENUE_SEED], bump = config.bump, seeds::program = eros_venue::ID)]
+    #[account(seeds = [eros_venue::VENUE_SEED], bump = config.bump, seeds::program = eros_venue::ID)]
     pub config: Box<Account<'info, eros_venue::VenueConfig>>,
     /// CHECK: the venue's escrow; the venue checks it.
     #[account(mut)]
@@ -278,6 +278,7 @@ fn assert(a: &mut AssertStep, team: bool) -> Result<(Option<AssertionFunded>, As
         eros_venue::cpi::assert_outcome(
             CpiContext::new(a.venue.program.key(), venue),
             id,
+            u64::from(attempt),
             claim,
             asserter,
             liveness,
@@ -287,7 +288,11 @@ fn assert(a: &mut AssertStep, team: bool) -> Result<(Option<AssertionFunded>, As
         return Ok((None, asserted));
     }
     // `fundAssertion`.
-    let (tt, _) = Pubkey::find_program_address(&[TREASURY_SEED, TREASURY_TOKEN_SEED], &crate::ID);
+    let tt = Pubkey::create_program_address(
+        &[TREASURY_SEED, TREASURY_TOKEN_SEED, &[a.treasury.token_bump]],
+        &crate::ID,
+    )
+    .map_err(|_| OracleError::BadArgument)?;
     if a.bond_token.key() != tt {
         return err!(OracleError::BadArgument);
     }
@@ -325,6 +330,7 @@ fn assert(a: &mut AssertStep, team: bool) -> Result<(Option<AssertionFunded>, As
             &[&[TREASURY_SEED, &[a.treasury.bump]]],
         ),
         id,
+        u64::from(attempt),
         claim,
         treasury,
         liveness,
@@ -358,7 +364,6 @@ fn after_assert(
     let r = &mut a.resolution;
     r.attempts = attempt.checked_add(1).ok_or(OracleError::BadArgument)?;
     r.assertion_id = id;
-    r.assertion_venue = eros_venue::ID;
     r.bond = b;
     Ok(Asserted {
         market_id: r.market_id,
@@ -752,7 +757,7 @@ impl<'info> Outcome<'info> {
 
     /// `onBondReturned` (how 0: credited to ASSERTION), `onBondLost` (1) or `markStuck` (2).
     fn book_bond(&mut self, attempt: u8, how: u8, ev: &mut Vec<Ev>) {
-        let i = usize::from(attempt.min(2));
+        let i = usize::from(attempt);
         let amount = core::mem::take(&mut self.commitment.outstanding[i]);
         if amount == 0 {
             return;
@@ -905,19 +910,12 @@ fn add_owed<'info>(
         return err!(OracleError::BadArgument);
     }
     if info.owner != &crate::ID {
-        let space = 8 + Owed::INIT_SPACE;
-        anchor_lang::system_program::create_account(
-            CpiContext::new_with_signer(
-                system.key(),
-                anchor_lang::system_program::CreateAccount {
-                    from: payer.to_account_info(),
-                    to: info.clone(),
-                },
-                &[&[OWED_SEED, who.as_ref(), &[bump]]],
-            ),
-            Rent::get()?.minimum_balance(space),
-            space as u64,
-            &crate::ID,
+        crate::init_pda(
+            &payer.to_account_info(),
+            info,
+            &system.to_account_info(),
+            8 + Owed::INIT_SPACE,
+            &[OWED_SEED, who.as_ref(), &[bump]],
         )?;
         let o = Owed {
             proposer: *who,

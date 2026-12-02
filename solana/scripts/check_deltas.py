@@ -57,8 +57,12 @@ def existing_test_names() -> set[str]:
 
 def main(argv: list[str]) -> int:
     strict = "--strict" in argv
-    deltas = parse_deltas(DELTAS.read_text())
+    text = DELTAS.read_text()
+    deltas = parse_deltas(text)
     errors: list[str] = []
+    headings = [m.group(1) for line in text.splitlines() if (m := HEADING.match(line))]
+    if headings != sorted(set(headings)):
+        errors.append("SD headings must be unique and in numeric/suffix order")
     for sd, d in deltas.items():
         if not d["tests"]:
             errors.append(f"{sd}: no tests named as `test_name` (CPnn)")

@@ -124,7 +124,7 @@ MUTATING: dict[tuple[str, str], tuple[str, str, str]] = {
     ("BackstopPool", "fund"): ("`eros-engine::backstop_fund`", "`Global.backstop_allocator`", ""),
     ("BackstopPool", "draw"): ("internal (engine-only)", "n/a", "SD-09."),
     # ---- factory / rollover batcher
-    ("MarketFactory", "deployMarket"): ("`eros-engine::create_market`", "eros-oracle `registry_signer` PDA (CPI)", "Listing-hash check kept; `CREATE` → PDA + client-created zero-copy accounts (SD-04, SD-05); the creator is recorded and only it may bind those accounts in `init_market_accounts` (SD-23)."),
+    ("MarketFactory", "deployMarket"): ("`eros-engine::create_market`", "eros-oracle `registry_signer` PDA (CPI)", "Listing-hash check kept; `CREATE` → PDA + client-created zero-copy accounts (SD-04, SD-05); only the recorded creator may bind them in `init_market_accounts`. CREATED cleanup is registry-only, via oracle governance `abandon_listing` (SD-23)."),
     ("RolloverBatcher", "rollover"): ("`eros-engine::roll_pages`", "permissionless keeper", "Same expectation guards (epoch, work, cursor), `max_pages` bounded by CU."),
     # ---- native
     ("NativeOutcomeVault", "bindMarket"): ("`eros-native::bind_market`", "permissionless", "Reads the engine `Market` account (read-only)."),
@@ -145,7 +145,7 @@ MUTATING: dict[tuple[str, str], tuple[str, str, str]] = {
     ("SpotResolutionAnchor", "settle"): ("`eros-native::settle`", "eros-oracle `resolution_signer` PDA (CPI)", ""),
     ("SpotResolutionAnchor", "settleInvalid"): ("`eros-native::settle_invalid`", "eros-oracle `resolution_signer` PDA (CPI)", ""),
     # ---- oracle: registry
-    ("MarketRegistry", "createMarket"): ("`eros-oracle::create_market` (after `stage_listing_chunk` uploads)", "`OracleConfig.lister`", "Listing text exceeds one tx; staged into `MarketText` (SD-15). CPIs `eros-engine::create_market`."),
+    ("MarketRegistry", "createMarket"): ("`eros-oracle::create_market` (after `stage_listing_chunk` uploads)", "`OracleConfig.lister`", "Listing text exceeds one tx; staged into `MarketText` (SD-15). CPIs `eros-engine::create_market`. Governance `abandon_listing` atomically resets a CREATED listing, retaining the shared Group (SD-23)."),
     ("MarketRegistry", "setAuthRef"): ("`eros-oracle::set_auth_ref`", "governance", ""),
     ("MarketRegistry", "setCategory"): ("`eros-oracle::set_category`", "governance", ""),
     ("MarketRegistry", "setFactory"): ("`eros-oracle::set_factory`", "governance", "Factory = an allowed engine program id."),
@@ -181,8 +181,8 @@ MUTATING: dict[tuple[str, str], tuple[str, str, str]] = {
     ("ResolutionOracle", "revokeWatchdog"): ("`eros-oracle::revoke_watchdog`", "guardian", ""),
     # ---- oracle: treasury
     ("BondTreasury", "deposit"): ("`eros-oracle::deposit`", "anyone", ""),
-    ("BondTreasury", "withdraw"): ("`eros-oracle::withdraw`", "governance (timelocked)", "Configured governance signer; multisig/timelock executor is bound at deployment (CP14), as the EVM treasury trusts its configured governance contract."),
-    ("BondTreasury", "setLimits"): ("`eros-oracle::set_limits`", "governance (timelocked)", ""),
+    ("BondTreasury", "withdraw"): ("`eros-oracle::withdraw`", "configured governance signer", "SD-31: timelock-controlled multisig; controller, threshold and delay verified at CP14."),
+    ("BondTreasury", "setLimits"): ("`eros-oracle::set_limits`", "configured governance signer", "SD-31: the same verified timelock-controlled multisig as withdrawals."),
     ("BondTreasury", "skim"): ("`eros-oracle::skim`", "permissionless", ""),
     ("BondTreasury", "claimOwed"): ("`eros-oracle::claim_owed`", "proposer", ""),
     ("BondTreasury", "closeDispute"): ("`eros-oracle::close_dispute`", "permissionless", ""),
@@ -193,7 +193,7 @@ MUTATING: dict[tuple[str, str], tuple[str, str, str]] = {
     ("BondTreasury", "onBondLost"): ("internal (part of `finalize_market` / `void_market`)", "n/a", ""),
     ("BondTreasury", "markStuck"): ("internal (oracle-only)", "n/a", ""),
     ("BondTreasury", "payProposerReward"): ("internal (part of `finalize_market`)", "n/a", ""),
-    ("BondTreasury", "releaseListing"): ("internal (part of `finalize_market` / `void_market`)", "n/a", ""),
+    ("BondTreasury", "releaseListing"): ("internal (part of `finalize_market` / `void_market` / `abandon_listing`)", "n/a", "Abandon releases only a CREATED listing (SD-23)."),
     # ---- oracle: keeper router
     ("KeeperRouter", "assertMany"): ("`eros-keeper-client::assert_many`", "permissionless keeper", "One signed, confirmed transaction per id; results preserve input order (SD-14)."),
     ("KeeperRouter", "finalizeMany"): ("`eros-keeper-client::finalize_many`", "permissionless keeper", "Independent transactions isolate failed CPIs; per-id status and reverted flag (SD-14)."),
@@ -320,6 +320,7 @@ COMPUTED_VIEWS.update({
 
 # Account-keyed reads with arguments (everything else with arguments must be listed here).
 KEYED_READS: dict[tuple[str, str], str] = {
+    ("ResolutionOracle", "getResolution"): "`Resolution(market_id)`; `assertionVenue` is zero when `attempts == 0`, otherwise `eros-venue::ID` (SD-11)",
     ("BackstopPool", "spentAtoms"): "constant zero (the engine never calls backstop draw; no stored counter)",
     ("BookRiskEngine", "account"): "`TraderTable` row via `TraderIndex(market, owner)`",
     ("BookRiskEngine", "frozen"): "`TraderTable` row (frozen value)",
@@ -470,6 +471,8 @@ def classify(contract: str, project: str, kind: str, name: str, item: dict) -> t
         return f"`{program}` event `{name}` (`emit_cpi!`)", "", ""
 
     # errors
+    if (contract, name) == ("BondTreasury", "AlreadyCommitted"):
+        return "Anchor initialization constraint on the unique market commitment", "", "SD-18; the internal function only receives fresh accounts."
     if contract == "ErosSandboxOracle":
         if name in {"NoHandoverRequest", "NewOwnerIsZeroAddress"}:
             return "external arbiter multisig policy", "", "SD-11."

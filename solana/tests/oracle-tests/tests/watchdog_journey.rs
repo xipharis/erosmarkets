@@ -73,6 +73,25 @@ fn a_watchdog_dispute_left_unanswered_ends_in_void_with_a_stuck_bond() {
     w.env
         .fails("dispute (stranger)", &[i], &[&stranger], "Unauthorized");
     let wd = w.watchdog.insecure_clone();
+    let gov = w.env.governance.insecure_clone();
+    let limit = ix(
+        eros_oracle::accounts::SetLimits {
+            governance: gov.pubkey(),
+            config: config_pda(),
+            treasury: pda(&[TREASURY_SEED]),
+            event_authority: event_authority(),
+            program: id(),
+        },
+        ixn::SetLimits {
+            max_per_market: 3 * BOND,
+            max_open_disputes: 0,
+        },
+    );
+    w.env.ok("disable new disputes", &[limit], &[&gov]);
+    let i = dispute(&wd.pubkey());
+    w.env
+        .fails("dispute at open limit", &[i], &[&wd], "TooManyOpenDisputes");
+    w.set_limits(3 * BOND);
     let i = dispute(&wd.pubkey());
     w.env.ok("dispute_via_venue", &[i], &[&wd]);
     let m = w.env.ok(
@@ -110,6 +129,13 @@ fn a_watchdog_dispute_left_unanswered_ends_in_void_with_a_stuck_bond() {
     assert_eq!((t.open_disputes, t.open_dispute_bonds), (0, 0));
     let m = w.env.ok("close_dispute (again)", &[close], &[]);
     assert_eq!(m.return_data.data, [0]);
+    let i = dispute(&wd.pubkey());
+    w.env.fails(
+        "dispute after assertion expired",
+        &[i],
+        &[&wd],
+        "NoLiveAssertion",
+    );
 
     // The arbiter answers false later: the treasury's winnings arrive as plain USDC; skim them.
     let arb = w.arbiter.insecure_clone();

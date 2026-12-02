@@ -5,7 +5,8 @@
 //! registry's PDA, the market core, the open commitment and the resolution record in state None,
 //! and consumes the text. A pack that is not the staged bytes, a stranger, a second listing of the
 //! same id and a group whose markets disagree on exclusivity are refused; a refused listing
-//! leaves nothing behind.
+//! leaves nothing behind. Governance can abandon a CREATED listing and reuse its staged pack;
+//! the shared group survives and a live listing cannot be abandoned.
 #![allow(clippy::cast_possible_truncation, clippy::arithmetic_side_effects)]
 mod support;
 
@@ -155,4 +156,112 @@ fn a_market_is_listed_from_its_staged_pack_with_its_bond_committed() {
         .fails("create (group mismatch)", &[i], &[&lister], "GroupMismatch");
     let t: Treasury = w.env.anchor(&pda(&[TREASURY_SEED]));
     assert_eq!(t.total_committed, 2 * BOND, "markets 1 and 3");
+
+    // Abandon the grouped CREATED market through the oracle, then list the same pack again.
+    let gov = w.env.governance.insecure_clone();
+    let abandon = |market_id: [u8; 32], governance, rent_receiver| {
+        ix(
+            eros_oracle::accounts::AbandonListing {
+                governance,
+                config: config_pda(),
+                core: pda(&[MARKET_CORE_SEED, &market_id]),
+                resolution: pda(&[RESOLUTION_SEED, &market_id]),
+                commitment: pda(&[COMMITMENT_SEED, &market_id]),
+                text: pda(&[MARKET_TEXT_SEED, &market_id]),
+                treasury: pda(&[TREASURY_SEED]),
+                registry_signer: pda(&[eros_oracle::REGISTRY_SIGNER_SEED]),
+                engine_global: engine_pda(&[eros_engine::state::GLOBAL_SEED]),
+                engine_market: engine_pda(&[eros_engine::state::MARKET_SEED, &market_id]),
+                engine_program: eros_engine::ID,
+                rent_receiver,
+                event_authority: event_authority(),
+                program: support::id(),
+            },
+            eros_oracle::instruction::AbandonListing { market_id },
+        )
+    };
+    w.env.fails(
+        "abandon (lister is not governance)",
+        &[abandon(id3, lister.pubkey(), lister.pubkey())],
+        &[&lister],
+        "Unauthorized",
+    );
+    w.env.fails(
+        "abandon (wrong rent receiver)",
+        &[abandon(id3, gov.pubkey(), gov.pubkey())],
+        &[&gov],
+        "Unauthorized",
+    );
+    let mut substituted = abandon(id3, gov.pubkey(), lister.pubkey());
+    substituted
+        .accounts
+        .iter_mut()
+        .find(|a| a.pubkey == engine_pda(&[eros_engine::state::MARKET_SEED, &id3]))
+        .unwrap()
+        .pubkey = engine_market;
+    w.env.fails(
+        "abandon (another market's engine)",
+        &[substituted],
+        &[&gov],
+        "BadArgument",
+    );
+    let closed = [
+        pda(&[MARKET_CORE_SEED, &id3]),
+        pda(&[RESOLUTION_SEED, &id3]),
+        pda(&[COMMITMENT_SEED, &id3]),
+        engine_pda(&[eros_engine::state::MARKET_SEED, &id3]),
+    ];
+    let held: u64 = closed
+        .iter()
+        .map(|k| w.env.svm.get_account(k).unwrap().lamports)
+        .sum();
+    let rent_before = w.env.svm.get_account(&lister.pubkey()).unwrap().lamports;
+    let group_before = w.env.data(&pda(&[GROUP_SEED, &grp]));
+    w.env.ok(
+        "abandon_listing",
+        &[abandon(id3, gov.pubkey(), lister.pubkey())],
+        &[&gov],
+    );
+    for k in closed {
+        assert_eq!(w.env.svm.get_account(&k).map_or(0, |a| a.lamports), 0);
+    }
+    assert_eq!(
+        w.env.svm.get_account(&lister.pubkey()).unwrap().lamports,
+        rent_before + held,
+        "all four accounts refund their original rent payer"
+    );
+    assert_eq!(w.env.data(&pda(&[GROUP_SEED, &grp])), group_before);
+    let t: Treasury = w.env.anchor(&pda(&[TREASURY_SEED]));
+    assert_eq!((t.ledgers[0], t.total_committed), (3 * BOND, BOND));
+    let text: MarketText = w.env.anchor(&pda(&[MARKET_TEXT_SEED, &id3]));
+    assert!(!text.consumed);
+    w.env.next_slot();
+    let i = w.create(&lister.pubkey(), id3, grp, h3);
+    w.env.ok("create_market (after abandon)", &[i], &[&lister]);
+    let t: Treasury = w.env.anchor(&pda(&[TREASURY_SEED]));
+    assert_eq!((t.ledgers[0], t.total_committed), (3 * BOND, 2 * BOND));
+    let r: Resolution = w.env.anchor(&pda(&[RESOLUTION_SEED, &id3]));
+    assert_eq!((r.state, r.attempts), (0, 0));
+    let text: MarketText = w.env.anchor(&pda(&[MARKET_TEXT_SEED, &id3]));
+    assert!(text.consumed);
+
+    // Once initialized, the engine refuses the CPI; no release or reset survives that failure.
+    let (live, _) = w.listed_no_feed(5, grp);
+    let accounts = [
+        pda(&[MARKET_CORE_SEED, &live.id]),
+        pda(&[RESOLUTION_SEED, &live.id]),
+        pda(&[COMMITMENT_SEED, &live.id]),
+        pda(&[MARKET_TEXT_SEED, &live.id]),
+        pda(&[TREASURY_SEED]),
+        pda(&[GROUP_SEED, &grp]),
+        live.market,
+    ];
+    let before = accounts.map(|k| w.env.svm.get_account(&k).unwrap());
+    w.env.fails(
+        "abandon (live)",
+        &[abandon(live.id, gov.pubkey(), lister.pubkey())],
+        &[&gov],
+        "MarketExists",
+    );
+    assert_eq!(accounts.map(|k| w.env.svm.get_account(&k).unwrap()), before);
 }

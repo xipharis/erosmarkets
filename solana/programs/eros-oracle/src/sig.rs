@@ -102,23 +102,29 @@ pub fn signers(ix_sysvar: &AccountInfo, msg: &[u8; 32]) -> Result<Vec<Pubkey>> {
     Ok(keys)
 }
 
-/// `SigLib.verifyCommittee`: at least `threshold` distinct, non-revoked members of `s` signed.
+/// `SigLib.verifyCommittee`: threshold signatures in strictly ascending signer order, each
+/// from a non-revoked member. Preserve the EVM's error precedence.
 pub fn check_committee(s: &TrustSet, signed: &[Pubkey]) -> Result<()> {
-    let mut seen: u16 = 0;
+    if signed.len() < usize::from(s.cfg.threshold) {
+        return err!(OracleError::NotEnoughSignatures);
+    }
+    let mut previous = Pubkey::default();
     for key in signed {
+        if key <= &previous {
+            return err!(OracleError::SignersNotSorted);
+        }
+        previous = *key;
         let Some(i) = s.cfg.committee.iter().position(|m| m == key) else {
-            return err!(OracleError::BadSignature);
+            msg!("NotCommitteeMember({})", key);
+            return err!(OracleError::NotCommitteeMember);
         };
         let bit = 1u16
             .checked_shl(u32::try_from(i).map_err(|_| OracleError::BadArgument)?)
             .ok_or(OracleError::BadArgument)?;
-        if s.member_revoked & bit != 0 || seen & bit != 0 {
-            return err!(OracleError::BadSignature);
+        if s.member_revoked & bit != 0 {
+            msg!("NotCommitteeMember({})", key);
+            return err!(OracleError::NotCommitteeMember);
         }
-        seen |= bit;
-    }
-    if seen.count_ones() < u32::from(s.cfg.threshold) {
-        return err!(OracleError::BadSignature);
     }
     Ok(())
 }

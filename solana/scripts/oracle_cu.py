@@ -14,16 +14,16 @@ for command in (
     ["cargo", "test", "-p", "eros-oracle-tests", "--", "--nocapture"],
     ["cargo", "test", "-p", "eros-oracle-tests", "--features", "testnet", "--test", "faucet_journey", "--", "--nocapture"],
 ):
-    run = subprocess.run(command, cwd=ROOT, env=env, text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
-    if run.returncode:
-        print(run.stdout)
-        sys.exit(run.returncode)
-    for line in run.stdout.splitlines():
-        if line.startswith("EROS_ORACLE_CU "):
-            _, name, measured = line.split()
-            units[name] = max(units.get(name, 0), int(measured))
-        elif line.startswith("EROS_ORACLE_TX_CU "):
-            max_transaction = max(max_transaction, int(line.split()[1]))
+    with subprocess.Popen(command, cwd=ROOT, env=env, text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT) as run:
+        for line in run.stdout:
+            print(line, end="", flush=True)
+            if line.startswith("EROS_ORACLE_CU "):
+                _, name, measured = line.split()
+                units[name] = max(units.get(name, 0), int(measured))
+            elif line.startswith("EROS_ORACLE_TX_CU "):
+                max_transaction = max(max_transaction, int(line.split()[1]))
+        if run.wait():
+            sys.exit(run.returncode)
 expected = {"eros_oracle::faucet"}
 for program in ("eros_oracle", "eros_venue"):
     idl = json.loads((ROOT / "idl" / f"{program}.json").read_text())
@@ -44,6 +44,9 @@ else:
         sys.exit("oracle CU snapshot instruction coverage is stale")
     if max_transaction > pinned["max_transaction"] * 105 // 100:
         sys.exit("oracle transaction CU exceeds its snapshot + 5%")
+    for name, value in units.items():
+        if value > pinned["units"][name] * 105 // 100:
+            sys.exit(f"{name} CU exceeds its snapshot + 5%")
 for name, value in sorted(units.items()):
     print(f"| {name} | {value} |")
 print(f"oracle-cu: {len(units)} instructions covered; largest transaction {max_transaction} CU; >=10% headroom")
