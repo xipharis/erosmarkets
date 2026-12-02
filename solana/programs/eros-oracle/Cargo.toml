@@ -22,7 +22,9 @@ custom-heap = []
 custom-panic = []
 
 [dependencies]
-anchor-lang.workspace = true
+anchor-lang = { workspace = true, features = ["event-cpi", "init-if-needed"] }
+eros-oracle-core = { path = "../../crates/eros-oracle-core" }
+solana-keccak-hasher = "=3.1.0"
 
 [lints]
 workspace = true

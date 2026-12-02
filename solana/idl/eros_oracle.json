@@ -1,0 +1,1459 @@
+{
+  "address": "8F6cBj6Zi3okNKK1bo2hn6AAsVyxegwdbdjj4RTojy6v",
+  "metadata": {
+    "name": "eros_oracle",
+    "version": "0.1.0",
+    "spec": "0.1.0"
+  },
+  "instructions": [
+    {
+      "name": "begin_listing_text",
+      "docs": [
+        "SD-15: open a market's staged listing text of `total_len` bytes."
+      ],
+      "discriminator": [
+        74,
+        18,
+        37,
+        204,
+        117,
+        225,
+        212,
+        241
+      ],
+      "accounts": [
+        {
+          "name": "lister",
+          "writable": true,
+          "signer": true,
+          "relations": [
+            "config"
+          ]
+        },
+        {
+          "name": "config",
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  111,
+                  114,
+                  97,
+                  99,
+                  108,
+                  101
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "name": "text",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  109,
+                  97,
+                  114,
+                  107,
+                  101,
+                  116,
+                  95,
+                  116,
+                  101,
+                  120,
+                  116
+                ]
+              },
+              {
+                "kind": "arg",
+                "path": "market_id"
+              }
+            ]
+          }
+        },
+        {
+          "name": "system_program",
+          "address": "11111111111111111111111111111111"
+        }
+      ],
+      "args": [
+        {
+          "name": "market_id",
+          "type": {
+            "array": [
+              "u8",
+              32
+            ]
+          }
+        },
+        {
+          "name": "total_len",
+          "type": "u32"
+        }
+      ]
+    },
+    {
+      "name": "initialize_oracle",
+      "docs": [
+        "`MarketRegistry` / `ResolutionOracle` constructors (the upgrade authority only)."
+      ],
+      "discriminator": [
+        144,
+        223,
+        131,
+        120,
+        196,
+        253,
+        181,
+        99
+      ],
+      "accounts": [
+        {
+          "name": "payer",
+          "writable": true,
+          "signer": true
+        },
+        {
+          "name": "upgrade_authority",
+          "docs": [
+            "The program's upgrade authority: only the deployer binds the roles."
+          ],
+          "signer": true
+        },
+        {
+          "name": "program",
+          "address": "8F6cBj6Zi3okNKK1bo2hn6AAsVyxegwdbdjj4RTojy6v"
+        },
+        {
+          "name": "program_data"
+        },
+        {
+          "name": "config",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  111,
+                  114,
+                  97,
+                  99,
+                  108,
+                  101
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "name": "usdc",
+          "docs": [
+            "The bond mint (EVM `usdc`)."
+          ]
+        },
+        {
+          "name": "system_program",
+          "address": "11111111111111111111111111111111"
+        }
+      ],
+      "args": [
+        {
+          "name": "args",
+          "type": {
+            "defined": {
+              "name": "OracleArgs"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "set_auth_ref",
+      "docs": [
+        "`setAuthRef(authRef, known)`."
+      ],
+      "discriminator": [
+        232,
+        233,
+        110,
+        237,
+        124,
+        85,
+        207,
+        55
+      ],
+      "accounts": [
+        {
+          "name": "governance",
+          "writable": true,
+          "signer": true,
+          "relations": [
+            "config"
+          ]
+        },
+        {
+          "name": "config",
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  111,
+                  114,
+                  97,
+                  99,
+                  108,
+                  101
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "name": "auth",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  97,
+                  117,
+                  116,
+                  104,
+                  95,
+                  114,
+                  101,
+                  102
+                ]
+              },
+              {
+                "kind": "arg",
+                "path": "auth_ref"
+              }
+            ]
+          }
+        },
+        {
+          "name": "system_program",
+          "address": "11111111111111111111111111111111"
+        },
+        {
+          "name": "event_authority"
+        },
+        {
+          "name": "program"
+        }
+      ],
+      "args": [
+        {
+          "name": "auth_ref",
+          "type": {
+            "array": [
+              "u8",
+              32
+            ]
+          }
+        },
+        {
+          "name": "known",
+          "type": "bool"
+        }
+      ]
+    },
+    {
+      "name": "set_category",
+      "docs": [
+        "`setCategory(categoryId, gateHash, u95Bps, sampleN, validated)`."
+      ],
+      "discriminator": [
+        127,
+        124,
+        45,
+        215,
+        10,
+        165,
+        237,
+        243
+      ],
+      "accounts": [
+        {
+          "name": "governance",
+          "writable": true,
+          "signer": true,
+          "relations": [
+            "config"
+          ]
+        },
+        {
+          "name": "config",
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  111,
+                  114,
+                  97,
+                  99,
+                  108,
+                  101
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "name": "category",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  99,
+                  97,
+                  116,
+                  101,
+                  103,
+                  111,
+                  114,
+                  121
+                ]
+              },
+              {
+                "kind": "arg",
+                "path": "category_id"
+              }
+            ]
+          }
+        },
+        {
+          "name": "system_program",
+          "address": "11111111111111111111111111111111"
+        },
+        {
+          "name": "event_authority"
+        },
+        {
+          "name": "program"
+        }
+      ],
+      "args": [
+        {
+          "name": "category_id",
+          "type": {
+            "array": [
+              "u8",
+              32
+            ]
+          }
+        },
+        {
+          "name": "gate_hash",
+          "type": {
+            "array": [
+              "u8",
+              32
+            ]
+          }
+        },
+        {
+          "name": "u95_bps",
+          "type": "u16"
+        },
+        {
+          "name": "sample_n",
+          "type": "u32"
+        },
+        {
+          "name": "validated",
+          "type": "bool"
+        }
+      ]
+    },
+    {
+      "name": "set_factory",
+      "docs": [
+        "`setFactory(factory)`: the engine program future listings deploy through."
+      ],
+      "discriminator": [
+        46,
+        80,
+        105,
+        138,
+        222,
+        108,
+        79,
+        228
+      ],
+      "accounts": [
+        {
+          "name": "governance",
+          "signer": true,
+          "relations": [
+            "config"
+          ]
+        },
+        {
+          "name": "config",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  111,
+                  114,
+                  97,
+                  99,
+                  108,
+                  101
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "name": "event_authority"
+        },
+        {
+          "name": "program"
+        }
+      ],
+      "args": [
+        {
+          "name": "factory",
+          "type": "pubkey"
+        }
+      ]
+    },
+    {
+      "name": "set_globals",
+      "docs": [
+        "`setGlobals(g)`: append version `globalsVersion + 1` after the §14.4 bounds."
+      ],
+      "discriminator": [
+        192,
+        239,
+        224,
+        66,
+        225,
+        80,
+        212,
+        43
+      ],
+      "accounts": [
+        {
+          "name": "governance",
+          "writable": true,
+          "signer": true,
+          "relations": [
+            "config"
+          ]
+        },
+        {
+          "name": "config",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  111,
+                  114,
+                  97,
+                  99,
+                  108,
+                  101
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "name": "globals",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  103,
+                  108,
+                  111,
+                  98,
+                  97,
+                  108,
+                  115
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "config.globals_version.saturating_add(1)",
+                "account": "OracleConfig"
+              }
+            ]
+          }
+        },
+        {
+          "name": "system_program",
+          "address": "11111111111111111111111111111111"
+        },
+        {
+          "name": "event_authority"
+        },
+        {
+          "name": "program"
+        }
+      ],
+      "args": [
+        {
+          "name": "g",
+          "type": {
+            "defined": {
+              "name": "GlobalsArgs"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "set_lister",
+      "docs": [
+        "`setLister(lister)`."
+      ],
+      "discriminator": [
+        170,
+        25,
+        175,
+        165,
+        190,
+        207,
+        218,
+        115
+      ],
+      "accounts": [
+        {
+          "name": "governance",
+          "signer": true,
+          "relations": [
+            "config"
+          ]
+        },
+        {
+          "name": "config",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  111,
+                  114,
+                  97,
+                  99,
+                  108,
+                  101
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "name": "event_authority"
+        },
+        {
+          "name": "program"
+        }
+      ],
+      "args": [
+        {
+          "name": "lister",
+          "type": "pubkey"
+        }
+      ]
+    },
+    {
+      "name": "set_provider",
+      "docs": [
+        "`setProvider(host, allowed)`; `host_hash = keccak256(host)` names the PDA."
+      ],
+      "discriminator": [
+        42,
+        159,
+        3,
+        191,
+        52,
+        175,
+        112,
+        88
+      ],
+      "accounts": [
+        {
+          "name": "governance",
+          "writable": true,
+          "signer": true,
+          "relations": [
+            "config"
+          ]
+        },
+        {
+          "name": "config",
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  111,
+                  114,
+                  97,
+                  99,
+                  108,
+                  101
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "name": "provider",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  112,
+                  114,
+                  111,
+                  118,
+                  105,
+                  100,
+                  101,
+                  114
+                ]
+              },
+              {
+                "kind": "arg",
+                "path": "host_hash"
+              }
+            ]
+          }
+        },
+        {
+          "name": "system_program",
+          "address": "11111111111111111111111111111111"
+        },
+        {
+          "name": "event_authority"
+        },
+        {
+          "name": "program"
+        }
+      ],
+      "args": [
+        {
+          "name": "host_hash",
+          "type": {
+            "array": [
+              "u8",
+              32
+            ]
+          }
+        },
+        {
+          "name": "host",
+          "type": "bytes"
+        },
+        {
+          "name": "allowed",
+          "type": "bool"
+        }
+      ]
+    },
+    {
+      "name": "stage_listing_chunk",
+      "docs": [
+        "SD-15: the lister writes `bytes` at `offset` of a market's staged listing text."
+      ],
+      "discriminator": [
+        31,
+        66,
+        75,
+        33,
+        132,
+        0,
+        73,
+        138
+      ],
+      "accounts": [
+        {
+          "name": "lister",
+          "writable": true,
+          "signer": true,
+          "relations": [
+            "config",
+            "text"
+          ]
+        },
+        {
+          "name": "config",
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  111,
+                  114,
+                  97,
+                  99,
+                  108,
+                  101
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "name": "text",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  109,
+                  97,
+                  114,
+                  107,
+                  101,
+                  116,
+                  95,
+                  116,
+                  101,
+                  120,
+                  116
+                ]
+              },
+              {
+                "kind": "arg",
+                "path": "market_id"
+              }
+            ]
+          }
+        },
+        {
+          "name": "system_program",
+          "address": "11111111111111111111111111111111"
+        }
+      ],
+      "args": [
+        {
+          "name": "market_id",
+          "type": {
+            "array": [
+              "u8",
+              32
+            ]
+          }
+        },
+        {
+          "name": "offset",
+          "type": "u32"
+        },
+        {
+          "name": "bytes",
+          "type": "bytes"
+        }
+      ]
+    }
+  ],
+  "accounts": [
+    {
+      "name": "AuthRef",
+      "discriminator": [
+        106,
+        59,
+        167,
+        57,
+        104,
+        133,
+        92,
+        102
+      ]
+    },
+    {
+      "name": "Category",
+      "discriminator": [
+        242,
+        35,
+        245,
+        232,
+        221,
+        227,
+        98,
+        52
+      ]
+    },
+    {
+      "name": "GlobalsAccount",
+      "discriminator": [
+        113,
+        187,
+        94,
+        15,
+        228,
+        17,
+        185,
+        213
+      ]
+    },
+    {
+      "name": "MarketText",
+      "discriminator": [
+        176,
+        105,
+        96,
+        153,
+        178,
+        127,
+        205,
+        225
+      ]
+    },
+    {
+      "name": "OracleConfig",
+      "discriminator": [
+        133,
+        196,
+        152,
+        50,
+        27,
+        21,
+        145,
+        254
+      ]
+    },
+    {
+      "name": "Provider",
+      "discriminator": [
+        164,
+        180,
+        71,
+        17,
+        75,
+        216,
+        80,
+        195
+      ]
+    }
+  ],
+  "events": [
+    {
+      "name": "AuthRefSet",
+      "discriminator": [
+        54,
+        188,
+        53,
+        39,
+        52,
+        242,
+        29,
+        16
+      ]
+    },
+    {
+      "name": "CategorySet",
+      "discriminator": [
+        55,
+        196,
+        104,
+        229,
+        105,
+        130,
+        134,
+        57
+      ]
+    },
+    {
+      "name": "FactorySet",
+      "discriminator": [
+        216,
+        219,
+        215,
+        83,
+        28,
+        188,
+        169,
+        236
+      ]
+    },
+    {
+      "name": "GlobalsSet",
+      "discriminator": [
+        8,
+        90,
+        77,
+        124,
+        23,
+        121,
+        152,
+        73
+      ]
+    },
+    {
+      "name": "ListerSet",
+      "discriminator": [
+        31,
+        244,
+        66,
+        164,
+        67,
+        234,
+        185,
+        202
+      ]
+    },
+    {
+      "name": "ProviderSet",
+      "discriminator": [
+        10,
+        148,
+        30,
+        104,
+        250,
+        235,
+        161,
+        159
+      ]
+    }
+  ],
+  "errors": [
+    {
+      "code": 6000,
+      "name": "Unauthorized",
+      "msg": "the signer is not the required authority"
+    },
+    {
+      "code": 6001,
+      "name": "ZeroAddress",
+      "msg": "a required address is zero"
+    },
+    {
+      "code": 6002,
+      "name": "BadGlobals",
+      "msg": "a globals bound is violated"
+    },
+    {
+      "code": 6003,
+      "name": "BadArgument",
+      "msg": "an instruction argument is out of range"
+    },
+    {
+      "code": 6004,
+      "name": "HashMismatch",
+      "msg": "the supplied hash does not match its preimage"
+    },
+    {
+      "code": 6005,
+      "name": "TextConsumed",
+      "msg": "the staged listing text is already used"
+    }
+  ],
+  "types": [
+    {
+      "name": "AuthRef",
+      "docs": [
+        "`authRefKnown[authRef]`, PDA `[\"auth_ref\", authRef]`."
+      ],
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "auth_ref",
+            "type": {
+              "array": [
+                "u8",
+                32
+              ]
+            }
+          },
+          {
+            "name": "known",
+            "type": "bool"
+          }
+        ]
+      }
+    },
+    {
+      "name": "AuthRefSet",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "auth_ref",
+            "type": {
+              "array": [
+                "u8",
+                32
+              ]
+            }
+          },
+          {
+            "name": "known",
+            "type": "bool"
+          }
+        ]
+      }
+    },
+    {
+      "name": "Category",
+      "docs": [
+        "`Category`, PDA `[\"category\", categoryId]`."
+      ],
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "category_id",
+            "type": {
+              "array": [
+                "u8",
+                32
+              ]
+            }
+          },
+          {
+            "name": "gate_hash",
+            "type": {
+              "array": [
+                "u8",
+                32
+              ]
+            }
+          },
+          {
+            "name": "u95_bps",
+            "type": "u16"
+          },
+          {
+            "name": "sample_n",
+            "type": "u32"
+          },
+          {
+            "name": "validated",
+            "type": "bool"
+          },
+          {
+            "name": "validated_at",
+            "docs": [
+              "`validated ? now : 0`."
+            ],
+            "type": "u64"
+          }
+        ]
+      }
+    },
+    {
+      "name": "CategorySet",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "category_id",
+            "type": {
+              "array": [
+                "u8",
+                32
+              ]
+            }
+          },
+          {
+            "name": "gate_hash",
+            "type": {
+              "array": [
+                "u8",
+                32
+              ]
+            }
+          },
+          {
+            "name": "u95_bps",
+            "type": "u16"
+          },
+          {
+            "name": "sample_n",
+            "type": "u32"
+          },
+          {
+            "name": "validated",
+            "type": "bool"
+          }
+        ]
+      }
+    },
+    {
+      "name": "FactorySet",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "factory",
+            "type": "pubkey"
+          }
+        ]
+      }
+    },
+    {
+      "name": "GlobalsAccount",
+      "docs": [
+        "One globals version, PDA `[\"globals\", version (u32 LE)]`; every version stays readable."
+      ],
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "version",
+            "type": "u32"
+          },
+          {
+            "name": "globals",
+            "type": {
+              "defined": {
+                "name": "GlobalsArgs"
+              }
+            }
+          }
+        ]
+      }
+    },
+    {
+      "name": "GlobalsArgs",
+      "docs": [
+        "`Globals`, field for field (Borsh)."
+      ],
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "min_horizon_secs",
+            "type": "u32"
+          },
+          {
+            "name": "max_listing_horizon",
+            "type": "u32"
+          },
+          {
+            "name": "max_void_secs",
+            "type": "u32"
+          },
+          {
+            "name": "l2_min_secs",
+            "type": "u32"
+          },
+          {
+            "name": "l2_max_secs",
+            "type": "u32"
+          },
+          {
+            "name": "buffer_min_secs",
+            "type": "u32"
+          },
+          {
+            "name": "buffer_max_secs",
+            "type": "u32"
+          },
+          {
+            "name": "l1_timeout_min_secs",
+            "type": "u32"
+          },
+          {
+            "name": "l1_timeout_max_secs",
+            "type": "u32"
+          },
+          {
+            "name": "t_min_secs",
+            "type": "u32"
+          },
+          {
+            "name": "bond_bps_floor",
+            "type": "u16"
+          },
+          {
+            "name": "high_conf_floor_bps",
+            "type": "u16"
+          },
+          {
+            "name": "max_claim_bytes",
+            "type": "u32"
+          },
+          {
+            "name": "dvm_round_secs",
+            "type": "u32"
+          },
+          {
+            "name": "dvm_max_rolls",
+            "type": "u8"
+          },
+          {
+            "name": "review_target_secs",
+            "type": "u32"
+          },
+          {
+            "name": "void_slack_secs",
+            "type": "u32"
+          },
+          {
+            "name": "retry_window_secs",
+            "type": "u32"
+          },
+          {
+            "name": "early_ttl_secs",
+            "type": "u32"
+          },
+          {
+            "name": "min_request_interval_secs",
+            "type": "u32"
+          },
+          {
+            "name": "heartbeat_max_age_secs",
+            "type": "u32"
+          },
+          {
+            "name": "delta_pmax_bps",
+            "type": "u16"
+          },
+          {
+            "name": "n_min",
+            "type": "u32"
+          },
+          {
+            "name": "review_limit_atoms",
+            "type": "u128"
+          },
+          {
+            "name": "proposer_reward_atoms",
+            "type": "u128"
+          }
+        ]
+      }
+    },
+    {
+      "name": "GlobalsSet",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "version",
+            "type": "u32"
+          },
+          {
+            "name": "globals_hash",
+            "docs": [
+              "`keccak256(abi.encode(g))`."
+            ],
+            "type": {
+              "array": [
+                "u8",
+                32
+              ]
+            }
+          }
+        ]
+      }
+    },
+    {
+      "name": "ListerSet",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "lister",
+            "type": "pubkey"
+          }
+        ]
+      }
+    },
+    {
+      "name": "MarketText",
+      "docs": [
+        "SD-15: a market's listing text staged in chunks before `create_market`, PDA",
+        "`[\"market_text\", marketId]`: the header, then `total_len` bytes."
+      ],
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "market_id",
+            "type": {
+              "array": [
+                "u8",
+                32
+              ]
+            }
+          },
+          {
+            "name": "lister",
+            "type": "pubkey"
+          },
+          {
+            "name": "total_len",
+            "docs": [
+              "Declared at the first chunk; every later chunk must stay inside it."
+            ],
+            "type": "u32"
+          },
+          {
+            "name": "consumed",
+            "docs": [
+              "Set by `create_market`: staged text is never reused."
+            ],
+            "type": "bool"
+          }
+        ]
+      }
+    },
+    {
+      "name": "OracleArgs",
+      "docs": [
+        "Constructor arguments that are not accounts."
+      ],
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "governance",
+            "type": "pubkey"
+          },
+          {
+            "name": "guardian",
+            "type": "pubkey"
+          },
+          {
+            "name": "lister",
+            "type": "pubkey"
+          },
+          {
+            "name": "factory",
+            "docs": [
+              "The engine program (may be default: no listing until `set_factory`)."
+            ],
+            "type": "pubkey"
+          },
+          {
+            "name": "cre_chain_selector",
+            "docs": [
+              "The cluster's CRE chain selector (from the deployment manifest)."
+            ],
+            "type": "u64"
+          }
+        ]
+      }
+    },
+    {
+      "name": "OracleConfig",
+      "docs": [
+        "`ResolutionOracle` / `MarketRegistry` immutables and governance-set roles, PDA `[\"oracle\"]`."
+      ],
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "governance",
+            "type": "pubkey"
+          },
+          {
+            "name": "guardian",
+            "type": "pubkey"
+          },
+          {
+            "name": "usdc",
+            "docs": [
+              "The collateral (bond) mint: EVM `usdc`."
+            ],
+            "type": "pubkey"
+          },
+          {
+            "name": "lister",
+            "docs": [
+              "`MarketRegistry.lister`."
+            ],
+            "type": "pubkey"
+          },
+          {
+            "name": "factory",
+            "docs": [
+              "`MarketRegistry.factory`: the eros-engine program (default = none: `create_market` refuses)."
+            ],
+            "type": "pubkey"
+          },
+          {
+            "name": "cre_chain_selector",
+            "docs": [
+              "The CRE chain selector of this cluster (SD-10, SD-26)."
+            ],
+            "type": "u64"
+          },
+          {
+            "name": "globals_version",
+            "docs": [
+              "`MarketRegistry.globalsVersion` (0 = none yet)."
+            ],
+            "type": "u32"
+          },
+          {
+            "name": "bump",
+            "type": "u8"
+          }
+        ]
+      }
+    },
+    {
+      "name": "Provider",
+      "docs": [
+        "`_providerAllowed[keccak256(host)]`, PDA `[\"provider\", keccak256(host)]`."
+      ],
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "host_hash",
+            "type": {
+              "array": [
+                "u8",
+                32
+              ]
+            }
+          },
+          {
+            "name": "allowed",
+            "type": "bool"
+          }
+        ]
+      }
+    },
+    {
+      "name": "ProviderSet",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "host",
+            "type": "bytes"
+          },
+          {
+            "name": "allowed",
+            "type": "bool"
+          }
+        ]
+      }
+    }
+  ]
+}

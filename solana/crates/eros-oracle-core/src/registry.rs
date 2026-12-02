@@ -314,3 +314,47 @@ pub fn source_hash(spec_hash: &Key, allow_list: &[Bytes], keccak: Keccak) -> Key
     let list = keccak(&[&encode_string_array(allow_list)]);
     keccak(&[spec_hash, &list])
 }
+
+/// `keccak256(abi.encode(g))` (the `GlobalsSet` event's hash): 25 static words in field order.
+pub fn globals_hash(g: &Globals, keccak: Keccak) -> Key {
+    let w = |v: u64| word_u64(v);
+    let mut words: Vec<[u8; 32]> = [
+        g.min_horizon_secs,
+        g.max_listing_horizon,
+        g.max_void_secs,
+        g.l2_min_secs,
+        g.l2_max_secs,
+        g.buffer_min_secs,
+        g.buffer_max_secs,
+        g.l1_timeout_min_secs,
+        g.l1_timeout_max_secs,
+        g.t_min_secs,
+    ]
+    .iter()
+    .map(|v| w(u64::from(*v)))
+    .collect();
+    words.push(w(u64::from(g.bond_bps_floor)));
+    words.push(w(u64::from(g.high_conf_floor_bps)));
+    words.push(w(u64::from(g.max_claim_bytes)));
+    words.push(w(u64::from(g.dvm_round_secs)));
+    words.push(w(u64::from(g.dvm_max_rolls)));
+    for v in [
+        g.review_target_secs,
+        g.void_slack_secs,
+        g.retry_window_secs,
+        g.early_ttl_secs,
+        g.min_request_interval_secs,
+        g.heartbeat_max_age_secs,
+    ] {
+        words.push(w(u64::from(v)));
+    }
+    words.push(w(u64::from(g.delta_pmax_bps)));
+    words.push(w(u64::from(g.n_min)));
+    for v in [g.review_limit_atoms, g.proposer_reward_atoms] {
+        let mut x = [0u8; 32];
+        x[16..].copy_from_slice(&v.to_be_bytes());
+        words.push(x);
+    }
+    let flat: Vec<u8> = words.concat();
+    keccak(&[&flat])
+}

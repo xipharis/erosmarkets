@@ -1577,6 +1577,8 @@ name = "eros-oracle"
 version = "0.1.0"
 dependencies = [
  "anchor-lang",
+ "eros-oracle-core",
+ "solana-keccak-hasher",
 ]
 
 [[package]]
@@ -1585,6 +1587,46 @@ version = "0.1.0"
 dependencies = [
  "serde_json",
  "sha3",
+]
+
+[[package]]
+name = "eros-oracle-tests"
+version = "0.1.0"
+dependencies = [
+ "agave-feature-set",
+ "agave-precompiles",
+ "agave-reserved-account-keys",
+ "anchor-lang",
+ "anchor-spl",
+ "bytemuck",
+ "eros-oracle",
+ "eros-oracle-core",
+ "litesvm",
+ "serde_json",
+ "sha2 0.10.9",
+ "sha3",
+ "solana-account",
+ "solana-address 2.6.1",
+ "solana-builtins",
+ "solana-compute-budget",
+ "solana-compute-budget-instruction",
+ "solana-ed25519-program",
+ "solana-fee",
+ "solana-instruction",
+ "solana-keypair",
+ "solana-message",
+ "solana-program-pack",
+ "solana-program-runtime",
+ "solana-sdk-ids",
+ "solana-signer",
+ "solana-svm-callback",
+ "solana-svm-log-collector",
+ "solana-svm-timings",
+ "solana-svm-transaction",
+ "solana-syscalls",
+ "solana-system-program",
+ "solana-transaction",
+ "solana-transaction-context",
 ]
 
 [[package]]

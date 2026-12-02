@@ -115,7 +115,7 @@ jobs:
       - run: cargo fmt --all --check
       - run: cargo clippy --workspace --all-targets -- -D warnings
       # The CU benchmark needs the SBF build of the bench program; it runs in solana-sbf.
-      - run: cargo test --workspace --exclude eros-math-bench --exclude eros-engine-tests
+      - run: cargo test --workspace --exclude eros-math-bench --exclude eros-engine-tests --exclude eros-oracle-tests
       - name: Engine program bindings are what the generator produces (CP05)
         run: python3 scripts/gen_engine_bindings.py --check && python3 -m unittest scripts/test_gen_engine_bindings.py
       - name: R6 vectors are what the Python reference exports
@@ -183,3 +183,5 @@ jobs:
         run: bash scripts/cu-check.sh
       - name: R8 EVM <-> Solana parity (CP06; every scenario identical on the unchanged BookRiskEngine and the program)
         run: bash scripts/parity.sh
+      - name: R9 oracle program workflow tests (CP07; LiteSVM over the SBF build)
+        run: cargo test -p eros-oracle-tests

@@ -15,7 +15,7 @@ Status values: `not_started` · `in_progress` · `blocked` (say on what) · `unv
 | CP04 | Risk & clearing crate | CP03 | done | `eros-risk`: 89 tests incl. a line-for-line replay of three Solidity `BookRiskEngine` sessions and gates G0–G7 | |
 | CP05 | Engine program | CP04 | done | see turn log (2026-11-30 exit run) | `eros-engine`: 77 instructions (incl. 31 views); 35 LiteSVM workflow tests incl. the IDL-generated account-substitution table, the CU snapshot with leveraged worst cases, and every CP05-named delta test. Bounds lowered by measurement: SD-03a/b/c/d (approved). R4: 7 frontend tests fail on live-RPC state in this environment (frontend unchanged). |
 | CP06 | Engine tests & parity | CP05 | done | see turn log | 9 scenarios identical on EVM and Solana (`parity.sh`), `cu-check.sh`, program-level invariant fuzzing (3 seeds), CI R7/R8. CU optimisation deferred by the owner |
-| CP07 | Oracle programs | CP02 | in_progress | | Piece 1a (registry rules core) done; open: registry accounts and instructions, resolution, signatures, CRE receiver, treasury, venue, router, faucet |
+| CP07 | Oracle programs | CP02 | in_progress | | Pieces 1a (registry rules core) and 1b (registry accounts, governance setters, listing-text staging) done; open: `create_market`, resolution, signatures, CRE receiver, treasury, venue, router, faucet |
 | CP08 | Native market on a Solana DEX | CP05, CP07 | not_started | | |
 | CP09 | IDLs, SDKs, manifest | CP05, CP07 | not_started | | |
 | CP10 | Off-chain services | CP09 | not_started | | |
@@ -495,6 +495,14 @@ Status values: `not_started` · `in_progress` · `blocked` (say on what) · `unv
 - **Spec deltas:** SD-25 (listing hashes keep keccak256 of the ABI encoding), SD-26 (claim tokens on Solana, worst case +2 bytes); both proposed, no approval needed.
 - **Standing suite:** R1–R4, R12 not rerun (EVM tree, reference and frontend untouched); R5 covered by the crate's tests (new crate only).
 - **Next:** piece 1b, the registry accounts and instructions (`set_globals`, `set_provider`, `set_auth_ref`, `set_category`, `set_lister`, `set_factory`, `stage_listing_chunk`), `create_market` wired once the trust set (piece 2), treasury (piece 5) and venue (piece 6) exist.
+
+### 2026-11-30 Claude — CP07 piece 1b (registry accounts and governance)
+- **Did:** `eros-oracle` program: `OracleConfig` (`["oracle"]`: governance, guardian, usdc, lister, factory, CRE chain selector, globals version), append-only `GlobalsAccount` (`["globals", version]`), `Provider` (`["provider", keccak256(host)]`, the program checks the host binding), `AuthRef`, `Category`, `MarketText` (SD-15). Instructions: `initialize_oracle` (upgrade authority only), `set_globals` (`BadGlobals` with the EVM code in the log; mainnet column never applies), `set_provider`, `set_auth_ref`, `set_category` (`validatedAt = now` / 0), `set_lister`, `set_factory`, `begin_listing_text` + `stage_listing_chunk` (lister only; the PDA grows by at most 10 KiB a call up to 64 KiB; text bound to the lister that opened it). Events through `emit_cpi!` (`GlobalsSet` carries `keccak256(abi.encode(g))`). `create_market` waits for the trust set (piece 2), treasury (5) and venue (6).
+- **Test (written first, `solana/tests/oracle-tests`):** `governance_globals_providers_categories_and_staged_listing_text`: initialise once and only by the upgrade authority; globals v1 (the testnet deployment's), a rule-6 break refused as `BadGlobals(6)` with nothing written, v2 appended with v1 intact; provider hash binding; category validation clock; 15,000 bytes staged in 900-byte chunks past 10 KiB, byte for byte; bounds and foreign signers refused; a new lister takes over at once.
+- **Found:** Anchor's `init_if_needed` refuses an existing account whose size changed, so opening the text and staging into it are two instructions.
+- **Commands → exit:** `anchor build -p eros_oracle` → 0 (IDL committed to `solana/idl/eros_oracle.json`); `cargo test -p eros-oracle-tests` → 0; `cargo test -p eros-oracle-core` → 0; clippy `-D warnings` and fmt → 0. CI: R9 runs the oracle tests in the on-chain job; the host job excludes them (they need the SBF build).
+- **Standing suite:** R1–R4, R12 not rerun (EVM tree, reference and frontend untouched).
+- **Next:** piece 2, the resolution state machine (trust sets first, which `create_market` needs).
 
 Add newest entries at the bottom. Copy this template:
 
