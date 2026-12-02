@@ -132,13 +132,7 @@ impl<'a, H: Host> Engine<'a, H> {
     }
 
     /// `RiskStorage` constructor. `end` is the scheduled resolution time T.
-    pub fn init_storage(
-        &mut self,
-        treasury: &Addr,
-        end: u64,
-        recovery: bool,
-        funding: bool,
-    ) -> R<()> {
+    pub fn init_storage(&mut self, treasury: &Addr, end: u64, funding: bool) -> R<()> {
         let now = self.clock();
         if *treasury == ZERO_ADDR
             || end < now.ck_add(MIN_HORIZON)?
@@ -149,7 +143,6 @@ impl<'a, H: Host> Engine<'a, H> {
         let a = &mut self.m.acct;
         a.treasury = *treasury;
         a.scheduled_t = end;
-        a.recovery_enabled = u8::from(recovery);
         a.funding_feature_enabled = u8::from(funding);
         a.market_order_epoch = 1;
         Ok(())

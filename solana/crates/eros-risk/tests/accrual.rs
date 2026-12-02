@@ -28,7 +28,7 @@ fn zero_tariff() -> Tariff {
 /// A long 1000 lots at 0.500 against B; funding enabled; reserve `reserve_q`.
 fn market(reserve_q: u128) -> Sim {
     let mut s = Sim::new(4, T0);
-    s.run(|e| e.init_storage(&addr(0x777), T0 + 10 * 86_400, false, true))
+    s.run(|e| e.init_storage(&addr(0x777), T0 + 10 * 86_400, true))
         .unwrap();
     for k in 0..2u64 {
         s.run(|e| {

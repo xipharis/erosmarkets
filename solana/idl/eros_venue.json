@@ -67,9 +67,10 @@
     {
       "name": "assert_outcome",
       "docs": [
-        "`assertTruth`: post `claim` for `market_id` with `bond` (at least the minimum) pulled from",
-        "`payer` (`rent_payer` pays the account), `liveness` seconds to dispute. The id binds the",
-        "market, signed payer and caller-chosen nonce, so unrelated assertions cannot reserve it."
+        "`assertTruth`: `payer` asserts `claim` for `market_id` with `bond` (at least the minimum)",
+        "pulled from `payer_token` (`rent_payer` pays the account), `liveness` seconds to dispute.",
+        "The id binds the market, signed payer and caller-chosen nonce, so unrelated assertions",
+        "cannot reserve it."
       ],
       "discriminator": [
         44,
@@ -175,10 +176,6 @@
           "type": "bytes"
         },
         {
-          "name": "asserter",
-          "type": "pubkey"
-        },
-        {
           "name": "liveness",
           "type": "u64"
         },
@@ -191,8 +188,8 @@
     {
       "name": "dispute",
       "docs": [
-        "`disputeAssertion`: anyone, before liveness ends, with a bond equal to the asserter's",
-        "pulled from `payer`; winnings go to `disputer`."
+        "`disputeAssertion`: `payer` disputes, before liveness ends, with a bond equal to the",
+        "asserter's pulled from `payer_token`."
       ],
       "discriminator": [
         216,
@@ -264,12 +261,7 @@
           "name": "program"
         }
       ],
-      "args": [
-        {
-          "name": "disputer",
-          "type": "pubkey"
-        }
-      ]
+      "args": []
     },
     {
       "name": "initialize_venue",
@@ -435,7 +427,7 @@
         {
           "name": "winner_token",
           "docs": [
-            "The winner's token account (owner checked in the handler); unused while not settleable."
+            "The winner's funding token account (checked in the handler); unused while not settleable."
           ],
           "writable": true
         },
@@ -598,6 +590,17 @@
             "docs": [
               "Default until disputed."
             ],
+            "type": "pubkey"
+          },
+          {
+            "name": "asserter_token",
+            "docs": [
+              "The token accounts that funded each bond; the only accounts a settlement pays."
+            ],
+            "type": "pubkey"
+          },
+          {
+            "name": "disputer_token",
             "type": "pubkey"
           },
           {

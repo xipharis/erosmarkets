@@ -20,6 +20,20 @@ Chain-forced deviations are numbered in [`SPEC_DELTAS.md`](SPEC_DELTAS.md) (`SD-
 | `eros-keeper-client` (host library) | `KeeperRouter` | Independent signed transactions preserve per-id failure isolation on Solana (SD-14). |
 | Test harness | `testnet/ResolutionEngineStub`, `testnet/StubMarketFactory` | CP07 exercises the real engine on LiteSVM; no unused stub program is deployed. The CRE transport harness builds Chainlink's pinned official mock forwarder. |
 
+### Solana-only instructions
+
+These have no EVM function of their own; `check_mapping.py` requires every IDL instruction to be named somewhere in this file.
+
+| Instruction | Signer | Why |
+|---|---|---|
+| `eros-engine::close_created_market` | registry signer (CPI from `abandon_listing`) | Closes an uninitialized market and refunds its creator, so the listing can be retried (SD-23). |
+| `eros-engine::grow_book` | anyone (pays the rent) | Appends empty order slots up to the SD-05 maximum. |
+| `eros-engine::touch` | anyone | Synchronizes one trader's account (EVM does this inside every action). |
+| `eros-engine::view_status` | read | Returns (`phase`, `claimsStatus`) in one call. |
+| `eros-engine::view_claim_atoms` | read | `CollateralVault.claimAtoms(engine, owner)` for one market (SD-23). |
+| `eros-oracle::begin_listing_text` / `close_listing_text` | lister / lister or governance | Open and close the staged listing text (SD-15). |
+| `eros-native::register_dex_markets` | governance | Binds the market's OpenBook YES/NO markets once (SD-12/35). |
+
 ## 2. Accounts and PDA seeds (`eros-engine`)
 
 | Account | Kind | Address | Holds (EVM source) |

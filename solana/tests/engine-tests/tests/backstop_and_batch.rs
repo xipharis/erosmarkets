@@ -174,20 +174,22 @@ fn roll_pages_batches_a_rollover_under_stale_snapshot_guards() {
 #[test]
 fn roll_pages_leaves_the_same_market_state_as_single_steps() {
     // Twin deployments (same keys, same clock): one rolled by single instructions, one batched.
-    // 64 participants: the batch runs `MAX_ROLL_PAGES` full pages of 32 (SD-03d).
+    // 64 participants: two full pages of 32, one `MAX_ROLL_PAGES` call each (SD-03d).
     let run = |batched: bool| {
         let mut env = Env::new();
         let (k, _) = at_epoch_end(&mut env, 64);
         if batched {
-            let (epoch, _, cursor, _) = progress(&env, &k);
-            let i = Env::ix_roll_pages(&k, epoch, 0, cursor, MAX_ROLL_PAGES);
-            let m = env.ok("roll_pages", &[i], &[]);
-            assert_eq!(returned(&m), [2, 1], "two full pages, completed");
-            println!(
-                "roll_pages, 2 x 32 accounts: {} CU",
-                m.compute_units_consumed
+            let mut returns = Vec::new();
+            for _ in 0..2 {
+                let (epoch, work, cursor, _) = progress(&env, &k);
+                let i = Env::ix_roll_pages(&k, epoch, work, cursor, MAX_ROLL_PAGES);
+                returns.push(returned(&env.ok("roll_pages", &[i], &[])));
+            }
+            assert_eq!(
+                returns,
+                [[1, 0], [1, 1]],
+                "a full page each, then completed"
             );
-            assert!(m.compute_units_consumed < u64::from(CU_LIMIT));
         } else {
             env.roll(&k);
         }

@@ -280,7 +280,6 @@ fn assert(a: &mut AssertStep, team: bool) -> Result<(Option<AssertionFunded>, As
             id,
             u64::from(attempt),
             claim,
-            asserter,
             liveness,
             b,
         )?;
@@ -332,7 +331,6 @@ fn assert(a: &mut AssertStep, team: bool) -> Result<(Option<AssertionFunded>, As
         id,
         u64::from(attempt),
         claim,
-        treasury,
         liveness,
         b,
     )?;
@@ -510,7 +508,7 @@ pub struct Outcome<'info> {
     /// CHECK: the venue's bond mint, writable for the losing bond burn; the venue checks it.
     #[account(mut)]
     pub bond_mint: UncheckedAccount<'info>,
-    /// CHECK: the winner's token account for a settlement now; the venue checks its owner.
+    /// CHECK: the winner's funding token account for a settlement now; the venue checks it.
     #[account(mut)]
     pub winner_token: UncheckedAccount<'info>,
     /// CHECK: the SPL token program (address-checked).
@@ -1125,23 +1123,20 @@ pub fn run_dispute_via_venue(ctx: Context<WatchdogDispute>) -> Result<()> {
     rec.payer = ctx.accounts.watchdog.key();
     rec.bump = ctx.bumps.record;
     let a = &ctx.accounts;
-    eros_venue::cpi::dispute(
-        CpiContext::new_with_signer(
-            a.venue.program.key(),
-            eros_venue::cpi::accounts::Dispute {
-                payer: a.treasury.to_account_info(),
-                payer_token: a.treasury_token.to_account_info(),
-                venue: a.venue.config.to_account_info(),
-                escrow: a.venue.escrow.to_account_info(),
-                assertion: a.venue.assertion.to_account_info(),
-                token_program: a.token_program.to_account_info(),
-                event_authority: a.venue.event_authority.to_account_info(),
-                program: a.venue.program.to_account_info(),
-            },
-            &[&[TREASURY_SEED, &[a.treasury.bump]]],
-        ),
-        a.treasury.key(),
-    )?;
+    eros_venue::cpi::dispute(CpiContext::new_with_signer(
+        a.venue.program.key(),
+        eros_venue::cpi::accounts::Dispute {
+            payer: a.treasury.to_account_info(),
+            payer_token: a.treasury_token.to_account_info(),
+            venue: a.venue.config.to_account_info(),
+            escrow: a.venue.escrow.to_account_info(),
+            assertion: a.venue.assertion.to_account_info(),
+            token_program: a.token_program.to_account_info(),
+            event_authority: a.venue.event_authority.to_account_info(),
+            program: a.venue.program.to_account_info(),
+        },
+        &[&[TREASURY_SEED, &[a.treasury.bump]]],
+    ))?;
     emit_cpi!(DisputeFunded {
         market_id: id,
         assertion_id: aid,

@@ -135,11 +135,12 @@ fn adversarial_touch_is_bounded_by_max_fills_and_never_rests_crossed() {
     check_invariants(&b);
 }
 
-/// SD-05: a slot is recycled with a new generation each time; at generation 255 it is retired and
-/// never reissued, and no stale id ever cancels a newer order.
+/// SD-05/SD-05a: a slot is recycled with a new generation each time; at generation 255 it is
+/// retired and never reissued, no stale id ever cancels a newer order, and a book whose slots are
+/// all retired refuses every rest with `BookFull`.
 #[test]
 fn retired_generation_slot_is_never_reissued() {
-    let (mut b, mut r) = fresh(8, 1);
+    let (mut b, mut r) = fresh(3, 1); // slots 1 and 2
     let mut old_ids = Vec::new();
     for _ in 0..=u32::from(MAX_GEN) {
         let id = b
@@ -168,6 +169,22 @@ fn retired_generation_slot_is_never_reissued() {
         .unwrap();
     assert_eq!(next & SLOT_MASK, 2, "retired slot 1 is not reissued");
     assert_eq!(b.hdr.free_head, 0, "retired slot is not on the free list");
+    // SD-05a: once every slot is retired, each further rest is refused for the book's life.
+    b.book().cancel(1, next, &mut r).unwrap();
+    for _ in 1..=u32::from(MAX_GEN) {
+        let id = b
+            .book()
+            .place_order(1, &limit(true, 400, 1, 1), 1, &mut r)
+            .unwrap();
+        b.book().cancel(1, id, &mut r).unwrap();
+    }
+    assert_eq!(
+        b.book()
+            .place_order(1, &limit(true, 400, 1, 1), 1, &mut r)
+            .err(),
+        Some(BookError::BookFull),
+        "an empty book with every generation spent"
+    );
     check_invariants(&b);
 }
 

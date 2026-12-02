@@ -118,7 +118,7 @@ impl<H: Host> Engine<'_, H> {
     ) -> R<()> {
         self.thaw_pricing();
         check_engine_config(treasury, l)?;
-        self.init_storage(treasury, l.scheduled_t, false, false)?;
+        self.init_storage(treasury, l.scheduled_t, false)?;
         self.m.price.profile = settings.profile as u8;
         let c = &mut self.m.cfg;
         c.premium_load_wad.set(Q);

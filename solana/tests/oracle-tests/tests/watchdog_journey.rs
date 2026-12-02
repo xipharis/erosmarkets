@@ -156,15 +156,16 @@ fn a_watchdog_dispute_left_unanswered_ends_in_void_with_a_stuck_bond() {
         }),
     };
     w.env.ok("arbiter_resolve", &[i], &[&arb]);
-    let settle = solana_instruction::Instruction {
+    let usdc = w.env.usdc;
+    let settle = |winner_token: Pk| solana_instruction::Instruction {
         program_id: eros_venue::ID,
         accounts: anchor_lang::ToAccountMetas::to_account_metas(
             &eros_venue::accounts::Settle {
                 venue: venue_key(&[eros_venue::VENUE_SEED]),
                 escrow: venue_key(&[eros_venue::ESCROW_SEED]),
-                bond_mint: w.env.usdc,
+                bond_mint: usdc,
                 assertion: venue_key(&[eros_venue::ASSERTION_SEED, &aid]),
-                winner_token: tt,
+                winner_token,
                 token_program: anchor_spl::token::ID,
                 event_authority: venue_key(&[b"__event_authority"]),
                 program: eros_venue::ID,
@@ -173,7 +174,11 @@ fn a_watchdog_dispute_left_unanswered_ends_in_void_with_a_stuck_bond() {
         ),
         data: anchor_lang::InstructionData::data(&eros_venue::instruction::TrySettle {}),
     };
-    w.env.ok("try_settle", &[settle], &[]);
+    // Another token account the treasury owns would strand the winnings (SD-11a).
+    let stray = w.env.token_account(&usdc, &pda(&[TREASURY_SEED]), 0);
+    w.env
+        .fails("try_settle (stray)", &[settle(stray)], &[], "BadArgument");
+    w.env.ok("try_settle", &[settle(tt)], &[]);
     let skim = ix(
         eros_oracle::accounts::Skim {
             treasury: pda(&[TREASURY_SEED]),

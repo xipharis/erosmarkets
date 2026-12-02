@@ -4,8 +4,8 @@
 - Every `### SD-xx` in docs_port/SPEC_DELTAS.md has Tests, Approval and Status lines, and names at
   least one test with its owning checkpoint, as `test_name` (CPnn).
 - Every SD-xx cited in docs_port/MAPPING.md, CAPACITY.md or the checkpoint files exists.
-- Reports which named tests exist under solana/ yet (Rust `fn name(`, Python `def name(`, TS
-  `test("name"` / `it("name"`).
+- Reports which named tests exist under solana/ yet (a Rust `#[test] fn name(`, a Python
+  `def test_name(`, a TS `test("name"` / `it("name"`); a helper a test calls does not count.
 - Missing tests fail once their owning checkpoint is done; future checkpoints remain pending.
 
     python3 solana/scripts/check_deltas.py            # enforce completed checkpoints
@@ -48,7 +48,8 @@ def parse_deltas(text: str) -> dict[str, dict]:
 
 def existing_test_names() -> set[str]:
     names: set[str] = set()
-    pattern = re.compile(r"(?:\bfn\s+|\bdef\s+|\b(?:test|it)\(\s*[\"'])([a-z][a-z0-9_]+)")
+    pattern = re.compile(
+        r"(?:#\[test\]\s*(?:#\[[^\]]*\]\s*)*fn\s+|\bdef\s+(?=test_)|\b(?:test|it)\(\s*[\"'])([a-z][a-z0-9_]+)")
     for path in SEARCH_ROOT.rglob("*"):
         if path.suffix in SOURCE_SUFFIXES and "target" not in path.parts and "node_modules" not in path.parts:
             names.update(pattern.findall(path.read_text(errors="ignore")))
@@ -77,7 +78,8 @@ def main(argv: list[str]) -> int:
 
     have = existing_test_names()
     missing = [(sd, t, cp) for sd, d in deltas.items() for t, cp in d["tests"] if t not in have]
-    done = set(re.findall(r"^\| (CP\d{2}) \|[^\n]*?\| done \|", STATUS.read_text(), re.MULTILINE))
+    table = STATUS.read_text().split("## Checkpoints", 1)[1].split("\n## ", 1)[0]
+    done = set(re.findall(r"^\| (CP\d{2}) \|[^\n]*?\| done \|", table, re.MULTILINE))
     errors.extend(f"{sd}: missing {t} (owner {cp} is done)" for sd, t, cp in missing if cp in done)
     total = sum(len(d["tests"]) for d in deltas.values())
     print(f"check_deltas: {len(deltas)} deltas, {total} named tests, {total - len(missing)} exist, {len(missing)} pending")

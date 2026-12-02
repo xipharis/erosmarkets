@@ -127,6 +127,8 @@ pub struct InitializeGlobal<'info> {
         token::token_program = token_program,
     )]
     pub vault_token: Account<'info, TokenAccount>,
+    /// The collateral mint: six decimals, as the EVM `CollateralVault` (`BadUnits`).
+    #[account(constraint = mint.decimals == 6 @ EngineError::BadUnits)]
     pub mint: Account<'info, Mint>,
     /// The treasury's vault account: fee reclassification credits it (A-I01).
     #[account(

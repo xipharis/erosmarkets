@@ -94,7 +94,7 @@ fn af01_pre_activation_allocations_can_exit_after_t() {
 fn af03_protocol_fee_stays_separately_classified() {
     // Reserve 100,000 USDC; alice 120 USDC, bob 100 USDC; a trade carrying 2 atoms of fees.
     let mut s = Sim::new(4, 86_400);
-    s.run(|e| e.init_storage(&addr(TREASURY), 86_400 + 10 * 86_400, false, false))
+    s.run(|e| e.init_storage(&addr(TREASURY), 86_400 + 10 * 86_400, false))
         .unwrap();
     s.custody();
     let (alice, bob) = (addr(0xA11CE), addr(0xB0B));

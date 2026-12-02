@@ -87,7 +87,8 @@ pub struct AcctState {
     pub halted: u8,
     pub full_backing_reconciled: u8,
     pub claims_enabled: u8,
-    pub recovery_enabled: u8,
+    /// Padding that keeps the zero-copy layout (EVM `recoveryEnabled`, never read).
+    pub reserved: u8,
     pub funding_feature_enabled: u8,
     pub fees_reclassified: u8,
 }
@@ -210,7 +211,8 @@ pub struct SettleState {
     pub price_ready: u8,
     pub payout_scan_complete: u8,
     pub recovery_required: u8,
-    pub use_recovery: u8,
+    /// Padding that keeps the zero-copy layout (EVM `useRecovery`, never set).
+    pub reserved: u8,
     pub payouts_allocated: u8,
     pub any_cash_claim: u8,
     /// ConversionGate `ClaimMode`: 0 UNSELECTED, 1 CASH, 2 CONVERSION.

@@ -40,6 +40,11 @@ fn globals_bind_only_through_the_upgrade_authority() {
         let a = env.upgrade.insecure_clone();
         env.fails("initialize_global", &[i], &[&a], "InvalidDependency");
     }
+    // A collateral mint without six decimals (`BadUnits` in the EVM vault).
+    let nine = env.new_mint(9);
+    let i = env.ix_initialize_global(&up, &nine, args.clone());
+    let a = env.upgrade.insecure_clone();
+    env.fails("initialize_global (9 decimals)", &[i], &[&a], "BadUnits");
     // Nothing was created by the failures.
     assert!(env.svm.get_account(&global_pda()).is_none());
 

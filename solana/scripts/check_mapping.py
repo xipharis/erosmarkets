@@ -16,6 +16,17 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import gen_mapping as g  # noqa: E402
 
 ITEM_ID = re.compile(r"^\| `(fn|event|error|ctor) ([A-Za-z0-9_]+)\.([A-Za-z0-9_]+)`")
+EVENT_TARGET = re.compile(r"`(eros-[a-z]+)` event `([A-Za-z0-9_]+)`")
+
+
+def idl_events(program: str) -> set[str]:
+    """Event names a program emits: its IDL events plus, for the engine, `EngineEvent` variants."""
+    idl = g.json.loads((g.ROOT / "solana" / "idl" / f"{program.replace('-', '_')}.json").read_text())
+    names = {e["name"] for e in idl.get("events", [])}
+    for t in idl["types"]:
+        if t["name"] == "EngineEvent":
+            names |= {v["name"] for v in t["type"]["variants"]}
+    return names
 
 
 def main() -> int:
@@ -44,7 +55,24 @@ def main() -> int:
     for kind, name, item_name in sorted(documented - expected):
         problems.append(f"in MAPPING.md but not in any ABI (removed?): {kind} {name}.{item_name}")
 
-    # 3. The committed file is current (rules or overview changed without regenerating).
+    # 3. Every mapped program event exists in that program's IDL.
+    emitted: dict[str, set[str]] = {}
+    for line in g.TARGET.read_text().splitlines() if g.TARGET.exists() else []:
+        for program, event in EVENT_TARGET.findall(line):
+            if program not in emitted:
+                emitted[program] = idl_events(program)
+            if event not in emitted[program]:
+                problems.append(f"event not in the {program} IDL: {event}")
+
+    # 4. Every program instruction is named somewhere in the file.
+    text = g.TARGET.read_text() if g.TARGET.exists() else ""
+    for program in ("eros-engine", "eros-oracle", "eros-venue", "eros-native"):
+        idl = g.json.loads((g.ROOT / "solana" / "idl" / f"{program.replace('-', '_')}.json").read_text())
+        for ix in idl["instructions"]:
+            if not re.search(rf"\b{ix['name']}\b", text):
+                problems.append(f"{program} instruction not in MAPPING.md: {ix['name']}")
+
+    # 5. The committed file is current (rules or overview changed without regenerating).
     if not any(p.startswith("unmapped") for p in problems) and g.TARGET.exists():
         if g.render() != g.TARGET.read_text():
             problems.append("MAPPING.md is stale: run `python3 solana/scripts/gen_mapping.py` and commit")

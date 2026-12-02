@@ -7,8 +7,9 @@
 mod support;
 
 use eros_engine::generated::EngineEvent as E;
-use eros_engine::instructions::trade::{MAX_BATCH_FILLS, MAX_BATCH_PLACES};
+use eros_engine::instructions::trade::MAX_BATCH_FILLS;
 use eros_engine::state::{DEFAULT_MAX_FILLS, MAX_HALVINGS, MAX_LIQ_EXAMINATIONS, MAX_ROLL_PAGES};
+use eros_risk::state::MAX_RESERVE_HOLDERS;
 use solana_keypair::Keypair;
 use solana_signer::Signer;
 use std::collections::{BTreeMap, BTreeSet};
@@ -103,21 +104,6 @@ fn worst_fills(env: &mut Env) {
     let i = env.ix_place(&ws[0].pubkey(), &k, place(1, true, 540, 10 * n as u64));
     let m = env.ok("place_order (worst: 8 fills)", &[i], &[&ws[0]]);
     assert_eq!(examined(&m).0, n, "the taker fills maxFills makers");
-}
-
-/// A leveraged market (reserve 100M USDC, so IM binds before the deficit cap) with taker `a`
-/// (1,000 USDC, id 2) and `makers` (1B USDC each, ids 3..).
-fn lev_market(env: &mut Env, makers: usize) -> (Lev, Keypair, Vec<Keypair>) {
-    let (a, a_t) = env.fast_wallet(1_000);
-    let ms: Vec<(Keypair, Pk)> = (0..makers)
-        .map(|_| env.fast_wallet(1_000_000_000))
-        .collect();
-    let mut tr: Vec<(&Keypair, Pk, u64)> = vec![(&a, a_t, 1_000)];
-    for (w, t) in &ms {
-        tr.push((w, *t, 1_000_000_000));
-    }
-    let lev = leveraged_market(env, 100_000_000, &tr);
-    (lev, a, ms.into_iter().map(|(w, _)| w).collect())
 }
 
 /// Leveraged: `maxFills` makers of 4,000,000 / `maxFills` lots each, all filled, by a request
@@ -242,8 +228,25 @@ fn lev_liquidation(env: &mut Env) {
                 < eros_math::I256::ZERO
         );
     }
+    // SD-03d over leveraged positions (36 participants, so 2 pages): every rollover up to the
+    // floor runs through `roll_pages` calls at its page bound.
     let floor = env.engine(&lev.k.market).acct.scheduled_t as i64 - 43_200;
-    env.advance(&lev.k, floor);
+    loop {
+        let e = env.engine(&lev.k.market);
+        if e.acct.epoch.end as i64 > floor {
+            break;
+        }
+        env.set_time(e.acct.epoch.end as i64);
+        let i = Env::ix_roll_pages(
+            &lev.k,
+            e.acct.epoch.id,
+            e.acct.work,
+            e.acct.cursor,
+            MAX_ROLL_PAGES,
+        );
+        env.ok("roll_pages (leveraged market, max pages)", &[i], &[]);
+    }
+    env.set_time(floor);
     let i = env.ix_keep(
         &lev.k,
         eros_engine::instruction::FloorSweep { max_accounts: 3 },
@@ -401,42 +404,9 @@ fn lev_pair_liquidation(env: &mut Env) {
     feed_sealed(env, &lev.k, now + 10, now + 10, 7 * Q / 10);
 }
 
-/// SD-03e: a leveraged batch at its place and fill bounds: every place crosses
-/// `MAX_BATCH_FILLS / MAX_BATCH_PLACES` makers of its own, and the first spends the instruction's
-/// whole halving budget; the others fit as sent.
+/// SD-03e: a leveraged batch at its place and fill bounds ([`lev_batch`]).
 fn lev_batch_max(env: &mut Env) {
-    let n = MAX_BATCH_PLACES;
-    let per = MAX_BATCH_FILLS as usize / n;
-    let (lev, a, ms) = lev_market(env, n * per);
-    let mut cancels = Vec::new();
-    for tick in 400..400 + (usize::from(DEFAULT_MAX_FILLS) - n) as u16 {
-        let i = env.ix_place(&a.pubkey(), &lev.k, place(2, true, tick, 1));
-        let m = env.ok("place_order (rest)", &[i], &[&a]);
-        cancels.push(u32::from_le_bytes(returned(&m)[..4].try_into().unwrap()));
-    }
-    for (i, w) in ms.iter().enumerate() {
-        let ix = env.ix_place(
-            &w.pubkey(),
-            &lev.k,
-            place(2, false, 501 + i as u16, 200_000),
-        );
-        env.ok("place_order (rest)", &[ix], &[w]);
-    }
-    let now = env.now();
-    feed_sealed(env, &lev.k, now + 10, now + 80, Q / 2);
-    let places: Vec<_> = (0..n)
-        .map(|i| {
-            let size = if i == 0 {
-                4_100_000u64 << MAX_HALVINGS
-            } else {
-                200_000 * per as u64
-            };
-            // Place i reaches the makers at 501 + per * i .. 501 + per * (i + 1) - 1.
-            let mut p = place(1, true, 501 + (per * (i + 1) - 1) as u16, size);
-            p.max_fills = per as u8;
-            p
-        })
-        .collect();
+    let (lev, a, cancels, places) = lev_batch(env);
     let i = env.ix_trade(
         &a.pubkey(),
         &lev.k,
@@ -447,8 +417,12 @@ fn lev_batch_max(env: &mut Env) {
         &[i],
         &[&a],
     );
-    assert_eq!(examined(&m).0, n * per, "every maker filled");
-    assert_eq!(filled(&m), 200_000 * (n * per) as u64);
+    assert_eq!(
+        examined(&m).0,
+        MAX_BATCH_FILLS as usize,
+        "every maker filled"
+    );
+    assert_eq!(filled(&m), 200_000 * u64::from(MAX_BATCH_FILLS));
 }
 
 /// SD-03d: one `roll_pages` call at its page bound, every participant holding a position (pairs
@@ -473,7 +447,8 @@ fn roll_pages_max(env: &mut Env) {
 
 /// Sweeps at the page bound (32 accounts, the EVM `MAX_PAGE`): a 1x market resolving in a day,
 /// 34 traders each holding a position, one page of each sweep: a rollover page, the floor sweep at
-/// T − 12 h, the halt snapshot chunk and, after YES, the payout chunk.
+/// T − 12 h, the halt snapshot chunk and, after YES, the payout chunk. The reserve has the maximum
+/// 256 holders, so `finish_preparation` runs all 8 reserve pages of 32 in one instruction.
 fn sweeps_32(env: &mut Env) {
     use eros_engine::instruction as ixn;
     const PAGE: u64 = 32;
@@ -491,6 +466,14 @@ fn sweeps_32(env: &mut Env) {
         env.ix_allocate_reserve(&lp.pubkey(), &k, 100_000 * USDC),
     ];
     env.ok("deposit+allocate_reserve", &ixs, &[&lp]);
+    for _ in 1..MAX_RESERVE_HOLDERS {
+        let (h, ht) = env.fast_wallet(1);
+        let ixs = [
+            env.ix_deposit(&h.pubkey(), &ht, USDC),
+            env.ix_allocate_reserve(&h.pubkey(), &k, USDC),
+        ];
+        env.ok("deposit+allocate_reserve", &ixs, &[&h]);
+    }
     let gov = env.governance.insecure_clone();
     let i = env.ix_activate_market(&gov.pubkey(), &k);
     env.ok("activate_market", &[i], &[&gov]);
@@ -565,6 +548,14 @@ fn sweeps_32(env: &mut Env) {
         u64::from_le_bytes(returned(&m)[..8].try_into().unwrap()),
         PAGE
     );
+    loop {
+        let i = env.ix_prepare_payout(&k, PAGE);
+        if returned(&env.ok("prepare_payout_chunk", &[i], &[]))[16] == 1 {
+            break;
+        }
+    }
+    let i = env.ix_keep(&k, ixn::FinishPreparation {});
+    env.ok("finish_preparation (256 reserve holders)", &[i], &[]);
 }
 
 /// Latent/emergency paths: creation refuses funding in v1, and admission preserves backing.
@@ -719,6 +710,9 @@ fn every_instruction_fits_and_matches_the_snapshot() {
         }
     }
     every_mapped_event_is_emitted_by_some_workflow(&events);
+    if std::env::var_os("EROS_MEMO_SBF").is_some() {
+        return; // every journey ran; the memo build's CU includes assertion overhead
+    }
     measured.retain(|k, _| !k.starts_with("spl:"));
     for (k, v) in &measured {
         println!("| {k} | {v} |");

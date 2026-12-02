@@ -149,14 +149,6 @@ pub fn payout_atoms(raw_q: U256) -> Res<U256> {
     raw_q.ck_div(Q)
 }
 
-/// `SettlementMath.recoveryAtoms`: pro-rata share when liabilities exceed what's available.
-pub fn recovery_atoms(raw_q: U256, total_q: U256, available_q: U256) -> Res<U256> {
-    if total_q == U256::ZERO {
-        return Ok(U256::ZERO);
-    }
-    mul_div(raw_q, min_u(total_q, available_q), total_q)?.ck_div(Q)
-}
-
 /// `SettlementMath.shareAtoms`.
 pub fn share_atoms(residual_atoms: U256, shares: U256, frozen_total: U256) -> Res<U256> {
     if frozen_total == U256::ZERO {

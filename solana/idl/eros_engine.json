@@ -2355,7 +2355,10 @@
           }
         },
         {
-          "name": "mint"
+          "name": "mint",
+          "docs": [
+            "The collateral mint: six decimals, as the EVM `CollateralVault` (`BadUnits`)."
+          ]
         },
         {
           "name": "treasury_vault",

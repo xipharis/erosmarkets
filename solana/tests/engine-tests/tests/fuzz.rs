@@ -14,7 +14,7 @@ mod support;
 use eros_engine::instruction as ixn;
 use solana_keypair::Keypair;
 use solana_signer::Signer;
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use support::leverage::*;
 use support::*;
 
@@ -45,10 +45,12 @@ struct World {
     /// Every owner with a vault account.
     owners: Vec<Pk>,
     total: u64,
+    /// Live order ids and their owners (pruned against the book after every transaction).
     ids: Vec<(usize, u32)>,
 }
 
-fn check(env: &Env, w: &World, at: &str) {
+/// Checks every invariant; returns the queued (live) book slots.
+fn check(env: &Env, w: &World, at: &str) -> BTreeSet<u32> {
     let k = &w.lev.k;
     // Atoms.
     let vault = env.token_balance(&vault_token_pda());
@@ -112,9 +114,13 @@ fn check(env: &Env, w: &World, at: &str) {
         seen += 1;
         assert!(seen <= p.orders.len(), "{at}: free list cycles");
     }
+    queued
 }
 
-fn run(seed: u64, steps: usize) -> (usize, usize) {
+/// Per action kind: (succeeded, refused).
+type Counts = BTreeMap<&'static str, (usize, usize)>;
+
+fn run(seed: u64, steps: usize, counts: &mut Counts) {
     let mut env = Env::new();
     let mut rng = Rng(seed);
     let traders: Vec<(Keypair, Pk)> = (0..6).map(|_| env.fast_wallet(20_000)).collect();
@@ -141,7 +147,6 @@ fn run(seed: u64, steps: usize) -> (usize, usize) {
     let keeper = kp();
     env.svm.airdrop(&keeper.pubkey(), 100_000_000_000).unwrap();
     let mut price: u16 = 500;
-    let (mut ok, mut failed) = (0, 0);
     for n in 0..steps {
         // Cross a live epoch and later enter the backing floor, so the random keeper paths
         // execute after real lifecycle transitions as well as testing refusals before them.
@@ -263,20 +268,26 @@ fn run(seed: u64, steps: usize) -> (usize, usize) {
                 continue;
             };
         let signers: Vec<&Keypair> = signer.iter().collect();
+        let c = counts.entry(name).or_default();
         match env.send(name, &ixs, &signers) {
             Ok(m) => {
-                ok += 1;
+                c.0 += 1;
                 for e in engine_events(&m) {
                     if let eros_engine::generated::EngineEvent::OrderPlaced { id, .. } = e {
                         w.ids.push((who, id));
                     }
                 }
             }
-            Err(_) => failed += 1,
+            Err(_) => c.1 += 1,
         }
-        check(&env, &w, &format!("seed {seed:#x} step {n} ({name})"));
+        let live = check(&env, &w, &format!("seed {seed:#x} step {n} ({name})"));
+        let mut d = env.data(&w.lev.k.book.pubkey());
+        let p = eros_engine::views::book_parts(&mut d).unwrap();
+        w.ids.retain(|(_, id)| {
+            let slot = id & eros_book::SLOT_MASK;
+            live.contains(&slot) && u32::from(p.orders[slot as usize].gen) == id >> 24
+        });
     }
-    (ok, failed)
 }
 
 #[test]
@@ -285,12 +296,13 @@ fn random_multi_actor_sequences_keep_every_invariant() {
         .ok()
         .and_then(|s| s.parse().ok())
         .unwrap_or(150);
+    let mut counts = Counts::new();
     for seed in SEEDS {
-        let (ok, failed) = run(seed, steps);
-        println!("seed {seed:#x}: {steps} steps, {ok} transactions succeeded, {failed} refused");
-        assert!(
-            ok > steps / 4,
-            "the sequence mostly trades ({ok} of {steps})"
-        );
+        run(seed, steps, &mut counts);
     }
+    for (name, (ok, failed)) in &counts {
+        println!("{name}: {ok} succeeded, {failed} refused");
+        assert!(*ok > 0, "{name} never succeeded across the seeds");
+    }
+    assert_eq!(counts.len(), 9, "every action kind ran: {counts:?}");
 }

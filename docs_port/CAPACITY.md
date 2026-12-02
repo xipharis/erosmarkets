@@ -34,7 +34,8 @@ The rows below are the CP01 estimates, kept for reference.
 - Create each market with a 1,024-order slab and a 64-row trader table.
 - Grow the table by one row on each trader's first `allocate`, paid by that trader (~0.0046 SOL).
 - Grow the slab in steps of up to 10 KiB (≈ 116 orders) with a permissionless `grow_book`, paid by the caller.
-- Stop at a **maximum of 16,384 live orders per market**. The owner approves or changes this number.
+- Stop at a **maximum of 16,384 live orders per market**, approved by the owner on 2026-11-29.
+- Lifetime: with a `u8` generation a 16,384-slot book rests about 4.19M orders over its life, then refuses every rest (SD-05a). Widening the generation is required before mainnet.
 
 ## 1a. Measured risk-engine layouts (CP04, `eros-risk::state`)
 

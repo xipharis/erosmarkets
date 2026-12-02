@@ -52,7 +52,8 @@ impl PlaceArgs {
 pub const MAX_BATCH_PLACES: usize = 3;
 /// SD-03e: the fills all places of one `batch` may examine together (the sum of their
 /// `max_fills`; a single `place_order` keeps `maxFills` = 8). 3 places, 6 fills and the whole
-/// halving budget measure 1,194,367 CU (owner, 2026-11-30, option A).
+/// halving budget are the `batch (leveraged: …)` entry of `snapshots/engine-cu.json` (owner,
+/// 2026-11-30, option A).
 pub const MAX_BATCH_FILLS: u32 = 6;
 
 /// A registered trader acting on a market's book.

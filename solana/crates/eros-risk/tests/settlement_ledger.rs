@@ -30,7 +30,7 @@ const B: u64 = 0x1002;
 /// (100 claims) at 0.400 from B and pays a 1000-atom fee.
 fn traded() -> Sim {
     let mut s = Sim::new(4, T0);
-    s.run(|e| e.init_storage(&addr(TREASURY), T, false, false))
+    s.run(|e| e.init_storage(&addr(TREASURY), T, false))
         .unwrap();
     // `onReserveAllocate` before activation: reserve cash and seed shares.
     s.deposit_and_allocate(&addr(LP), 1_000_000_000);

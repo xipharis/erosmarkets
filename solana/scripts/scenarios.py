@@ -392,6 +392,13 @@ def liquidation_cascade_thin_book() -> S:
     t = _leveraged_long(s, t, 1, 3)
     s.place(2, 1, True, 500, 4_000_000)
     t = _drops(s, t, 1, 2, 14)
+    # Each step returns (mode, pair lots, book lots): four steps still above maintenance (mode
+    # 0); three reduce steps each closing the thin book's 500-lot bid (mode 2; the same-side
+    # partner is skipped, pairing is covered by raised_work_bounds); one reduce step that closes
+    # nothing; then mode 3, fresh equity <= 0, on every later step.
+    liqs = [i for i, st in enumerate(s.steps) if st["op"] == "liquidate"]
+    for i, want in zip(liqs, ["0,0,0"] * 4 + ["2,0,500"] * 3 + ["2,0,0"] + ["3,0,0"] * 6, strict=True):
+        s.ret(i, want)
     # Takeover moves the whole account (cash and position) into the reserve.
     s.acct(1, 0, 0)
     return s

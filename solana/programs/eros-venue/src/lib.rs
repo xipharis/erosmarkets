@@ -1,8 +1,11 @@
 //! eros-venue: the Eros-native optimistic assertion venue that replaces UMA OOv3 + DVM (SD-11,
 //! CP07 piece 6), with OOv3's bond semantics and the Eros arbiter multisig in place of the DVM:
-//! - `assert_outcome`: anyone posts a bonded claim (as OOv3 `assertTruth`); the payer funds the
-//!   bond, the asserter gets it back if the claim stands.
-//! - `dispute`: anyone, with a matching bond, before liveness ends.
+//! - `assert_outcome`: anyone posts a bonded claim (as OOv3 `assertTruth`); the payer is the
+//!   asserter and gets the bond back, into the token account that funded it, if the claim stands.
+//! - `dispute`: anyone, with a matching bond, before liveness ends; the payer is the disputer.
+//!
+//! Winnings go only to the winner's funding token account (SD-11a): a PDA winner such as the
+//! oracle treasury cannot be paid into a stray token account it owns but cannot spend from.
 //! - `arbiter_resolve`: the arbiter decides a disputed assertion (as `ErosSandboxOracle`).
 //! - `try_settle`: anyone; never fails on an assertion it cannot settle yet. Undisputed after
 //!   liveness: true, the bond back to the asserter. Disputed and resolved: the winner gets both
@@ -52,20 +55,20 @@ pub mod eros_venue {
         Ok(())
     }
 
-    /// `assertTruth`: post `claim` for `market_id` with `bond` (at least the minimum) pulled from
-    /// `payer` (`rent_payer` pays the account), `liveness` seconds to dispute. The id binds the
-    /// market, signed payer and caller-chosen nonce, so unrelated assertions cannot reserve it.
+    /// `assertTruth`: `payer` asserts `claim` for `market_id` with `bond` (at least the minimum)
+    /// pulled from `payer_token` (`rent_payer` pays the account), `liveness` seconds to dispute.
+    /// The id binds the market, signed payer and caller-chosen nonce, so unrelated assertions
+    /// cannot reserve it.
     pub fn assert_outcome(
         ctx: Context<AssertOutcome>,
         market_id: [u8; 32],
         nonce: u64,
         claim: Vec<u8>,
-        asserter: Pubkey,
         liveness: u64,
         bond: u64,
     ) -> Result<()> {
         let v = &ctx.accounts.venue;
-        if bond < v.minimum_bond || bond == 0 || liveness == 0 || asserter == Pubkey::default() {
+        if bond < v.minimum_bond || bond == 0 || liveness == 0 {
             return err!(VenueError::BadArgument);
         }
         pull(
@@ -76,10 +79,12 @@ pub mod eros_venue {
             bond,
         )?;
         let now = now()?;
+        let asserter = ctx.accounts.payer.key();
         let a = &mut ctx.accounts.assertion;
-        a.id = assertion_id(&market_id, &ctx.accounts.payer.key(), nonce);
+        a.id = assertion_id(&market_id, &asserter, nonce);
         a.market_id = market_id;
         a.asserter = asserter;
+        a.asserter_token = ctx.accounts.payer_token.key();
         a.bond = bond;
         a.expires_at = now.checked_add(liveness).ok_or(VenueError::BadArgument)?;
         a.bump = ctx.bumps.assertion;
@@ -96,16 +101,14 @@ pub mod eros_venue {
         Ok(())
     }
 
-    /// `disputeAssertion`: anyone, before liveness ends, with a bond equal to the asserter's
-    /// pulled from `payer`; winnings go to `disputer`.
-    pub fn dispute(ctx: Context<Dispute>, disputer: Pubkey) -> Result<()> {
+    /// `disputeAssertion`: `payer` disputes, before liveness ends, with a bond equal to the
+    /// asserter's pulled from `payer_token`.
+    pub fn dispute(ctx: Context<Dispute>) -> Result<()> {
         let a = &ctx.accounts.assertion;
         if a.disputer != Pubkey::default() || a.settled || now()? >= a.expires_at {
             return err!(VenueError::NotDisputable);
         }
-        if disputer == Pubkey::default() {
-            return err!(VenueError::ZeroAddress);
-        }
+        let disputer = ctx.accounts.payer.key();
         let bond = a.bond;
         pull(
             &ctx.accounts.payer,
@@ -116,6 +119,7 @@ pub mod eros_venue {
         )?;
         let a = &mut ctx.accounts.assertion;
         a.disputer = disputer;
+        a.disputer_token = ctx.accounts.payer_token.key();
         emit_cpi!(AssertionDisputed {
             assertion_id: a.id,
             disputer
@@ -153,8 +157,12 @@ pub mod eros_venue {
             return Ok(());
         }
         let truthful = !disputed || a.truthful;
-        let winner = if truthful { a.asserter } else { a.disputer };
-        if ctx.accounts.winner_token.owner != winner {
+        let winner = if truthful {
+            a.asserter_token
+        } else {
+            a.disputer_token
+        };
+        if ctx.accounts.winner_token.key() != winner {
             return err!(VenueError::BadArgument);
         }
         let (pay, burn) = if disputed {
@@ -352,7 +360,7 @@ pub struct Settle<'info> {
     pub bond_mint: Account<'info, Mint>,
     #[account(mut, seeds = [ASSERTION_SEED, &assertion.id], bump = assertion.bump)]
     pub assertion: Account<'info, Assertion>,
-    /// The winner's token account (owner checked in the handler); unused while not settleable.
+    /// The winner's funding token account (checked in the handler); unused while not settleable.
     #[account(mut, token::mint = venue.bond_mint)]
     pub winner_token: Account<'info, TokenAccount>,
     pub token_program: Program<'info, Token>,
@@ -383,6 +391,9 @@ pub struct Assertion {
     pub asserter: Pubkey,
     /// Default until disputed.
     pub disputer: Pubkey,
+    /// The token accounts that funded each bond; the only accounts a settlement pays.
+    pub asserter_token: Pubkey,
+    pub disputer_token: Pubkey,
     pub bond: u64,
     /// Liveness end.
     pub expires_at: u64,

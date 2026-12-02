@@ -26,24 +26,24 @@ pub const MAX_BOOK_CAPACITY: u32 = 16_384;
 /// A book must hold at least this many slots when created.
 pub const MIN_BOOK_CAPACITY: u32 = 64;
 /// SD-03b: the book's bound on makers one taker examines, the EVM value (`_initBook(8)`). After
-/// the CP06 CU optimisation a leveraged fill costs ≈ 104k CU: 8 fills with 8 halvings measure
-/// 1,229,336 CU (owner, 2026-11-30: raised from 4 to 8).
+/// the CP06 CU optimisation a leveraged fill costs ≈ 104k CU; 8 fills with 8 halvings are the
+/// `place_order (leveraged: …)` entry of `snapshots/engine-cu.json` (owner, 2026-11-30: 4 → 8).
 pub const DEFAULT_MAX_FILLS: u8 = 8;
 /// SD-03a/SD-03e: on-chain bound on the taker-cap halvings per instruction, shared by every place
 /// of a batch (EVM `MAX_HALVINGS = 64` per order). A halving costs ≈ 37k CU after the CP06
-/// optimisation; `DEFAULT_MAX_FILLS` leveraged fills plus this many halvings measure 1,229,336
-/// CU (owner, 2026-11-30: raised from 1 to 8). A request that finds no passing size within the
-/// remaining budget is rejected.
+/// optimisation; `DEFAULT_MAX_FILLS` leveraged fills plus this many halvings are measured in
+/// `snapshots/engine-cu.json` (owner, 2026-11-30: raised from 1 to 8). A request that finds no
+/// passing size within the remaining budget is rejected.
 pub const MAX_HALVINGS: u64 = 8;
 /// SD-03c: on-chain bound on the makers one liquidation examines (EVM `MAX_EXAMINED = 64`, and
 /// 8 through the production book). After the CP06 optimisation each examination that closes
-/// costs ≈ 260k CU: 3 measure 1,176,912 CU, 4 exceed the limit (owner, 2026-11-30: 1 → 3).
+/// costs ≈ 260k CU: 3 fit (`snapshots/engine-cu.json`), 4 exceed the limit (owner, 2026-11-30:
+/// 1 → 3).
 pub const MAX_LIQ_EXAMINATIONS: u16 = 3;
 
 /// SD-03d: rollover pages one `roll_pages` call runs (EVM `RolloverBatcher` allows 32). A page of
-/// 32 participants with positions costs ≈ 274k CU after the CP06 optimisation: 4 pages measure
-/// 1,112,742 CU (owner, 2026-11-30: 2 → 4).
-pub const MAX_ROLL_PAGES: u8 = 4;
+/// 32 leveraged participants costs up to 885,932 CU, so two do not fit (owner, 2026-12-01: 4 → 1).
+pub const MAX_ROLL_PAGES: u8 = 1;
 
 pub const BACKSTOP_SEED: &[u8] = b"backstop";
 

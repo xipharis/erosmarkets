@@ -86,7 +86,6 @@ impl V {
                 market_id: MARKET,
                 nonce,
                 claim: b"the home team scored at least two runs".to_vec(),
-                asserter: who.pubkey(),
                 liveness: LIVENESS,
                 bond,
             },
@@ -112,9 +111,7 @@ impl V {
                 event_authority: ev(),
                 program: eros_venue::ID,
             },
-            vix::Dispute {
-                disputer: who.pubkey(),
-            },
+            vix::Dispute {},
         )
     }
 

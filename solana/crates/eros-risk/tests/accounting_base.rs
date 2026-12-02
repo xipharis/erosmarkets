@@ -20,7 +20,7 @@ const USDC: u128 = 1_000_000 * Q; // Q per USDC
 
 fn market(traders: &[u128], reserve_usdc: u128) -> Sim {
     let mut s = Sim::new(8, T0);
-    s.run(|e| e.init_storage(&addr(0x777), T0 + 10 * 86_400, false, false))
+    s.run(|e| e.init_storage(&addr(0x777), T0 + 10 * 86_400, false))
         .unwrap();
     for (k, cash) in traders.iter().enumerate() {
         s.run(|e| {
@@ -161,7 +161,7 @@ fn postings_reject_self_trades_unregistered_rows_and_open_interest_past_two_pow_
 #[test]
 fn registry_is_idempotent_bounded_and_closed_outside_ready() {
     let mut s = Sim::new(1025, T0);
-    s.run(|e| e.init_storage(&addr(0x777), T0 + 86_400, false, false))
+    s.run(|e| e.init_storage(&addr(0x777), T0 + 86_400, false))
         .unwrap();
     for k in 0..1024u64 {
         assert_eq!(
@@ -271,18 +271,18 @@ fn keeper_fees_pay_whole_atoms_then_leave_exactly_at_reclassification() {
 fn deployment_horizon_bounds_and_monotonic_economic_time() {
     let mut s = Sim::new(1, T0);
     assert_eq!(
-        s.run(|e| e.init_storage(&addr(1), T0 + 86_399, false, false)),
+        s.run(|e| e.init_storage(&addr(1), T0 + 86_399, false)),
         Err(RiskError::BadUnits)
     );
     assert_eq!(
-        s.run(|e| e.init_storage(&addr(1), T0 + 2_588_401, false, false)),
+        s.run(|e| e.init_storage(&addr(1), T0 + 2_588_401, false)),
         Err(RiskError::BadUnits)
     );
     assert_eq!(
-        s.run(|e| e.init_storage(&[0; 32], T0 + 86_400, false, false)),
+        s.run(|e| e.init_storage(&[0; 32], T0 + 86_400, false)),
         Err(RiskError::BadUnits)
     );
-    s.run(|e| e.init_storage(&addr(1), T0 + 2_588_400, false, false))
+    s.run(|e| e.init_storage(&addr(1), T0 + 2_588_400, false))
         .unwrap();
     assert_eq!(s.m.acct.market_order_epoch, 1);
     // SD-02: a clock that goes backwards does not move economic time backwards.

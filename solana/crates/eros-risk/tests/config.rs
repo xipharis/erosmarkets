@@ -31,7 +31,7 @@ fn market() -> Sim {
     s.m.price.profile = PricingProfile::Production as u8;
     let l = listing(T0);
     s.run(|e| {
-        e.init_storage(&addr(0x777), l.scheduled_t, false, false)?;
+        e.init_storage(&addr(0x777), l.scheduled_t, false)?;
         e.init_market(&l, &profile(1, false))
     })
     .unwrap();

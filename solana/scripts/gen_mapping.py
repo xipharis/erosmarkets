@@ -288,6 +288,16 @@ COMPUTED_VIEWS: dict[tuple[str, str], str] = {
     }.items()
 }
 COMPUTED_VIEWS.update({
+    ("BondTreasury", "governance"): "`OracleConfig.governance` account read",
+    ("BondTreasury", "usdc"): "`OracleConfig.usdc` account read",
+    ("BondTreasury", "oracle"): "eros_oracle::ID (the treasury is part of the oracle program)",
+    ("BondTreasury", "registry"): "eros_oracle::ID (the registry is part of the oracle program)",
+    ("UmaAdapter", "bondCurrency"): "`VenueConfig.bond_mint` account read",
+    ("UmaAdapter", "usdc"): "`VenueConfig.bond_mint` account read",
+    ("UmaAdapter", "identifier"): "not applicable: no UMA price identifier (SD-11)",
+    ("UmaAdapter", "oov3"): "not applicable: eros-venue replaces OOv3 (SD-11)",
+    ("UmaAdapter", "oracle"): "eros_oracle::ID (bound through `TrustSet.cfg.venue`)",
+    ("UmaAdapter", "treasury"): "the oracle treasury PDA `[\"treasury\"]`",
     ("KeeperRouter", "oracle"): "SDK constant eros_oracle::ID (generated program binding)",
     ("ResolutionOracle", "simModeAllowed"): "OracleConfig.cre_chain_selector == DEVNET_SELECTOR (SD-10)",
     ("MarketRegistry", "getGlobals"): "GlobalsAccount(OracleConfig.globals_version)",
@@ -370,10 +380,26 @@ KEYED_READS: dict[tuple[str, str], str] = {
     ("BondTreasury", "fundedTotal"): "`Commitment(market_id).funded_total`",
     ("BondTreasury", "disputes"): "`DisputeRecord(assertion_id)`",
     ("BondTreasury", "owed"): "`Owed(proposer).amount`",
+    ("BondTreasury", "committedListing"): "`Commitment(market_id).amount`",
     ("MarketRegistry", "providerAllowed"): "existence of `Provider(keccak256(host))` PDA",
     ("ResolutionOracle", "trustSet"): "`TrustSet(id)` PDA",
     ("ResolutionOracle", "isMemberRevoked"): "`TrustSet(id)` revocation bitmap",
     ("StubMarketFactory", "engineOf"): "test stub",
+}
+
+
+# Events renamed or merged on Solana (SD-18); every other event keeps its name.
+EVENTS: dict[tuple[str, str], tuple[str, str]] = {
+    ("BookRiskEngine", "OrderAmendedDown"): ("not emitted: EVM `_riskAmendDown` has no caller", ""),
+    ("BookRiskEngine", "OrdersInvalidated"): ("`eros-engine` event `AllOrdersCancelled`", "Merged with the book's cancel-all event (SD-18)."),
+    ("BondTreasury", "BondReturned"): ("`eros-oracle` event `BondBooked`", "`how` = 0 (SD-18)."),
+    ("BondTreasury", "BondLost"): ("`eros-oracle` event `BondBooked`", "`how` = 1 (SD-18)."),
+    ("BondTreasury", "BondStuck"): ("`eros-oracle` event `BondBooked`", "`how` = 2 (SD-18)."),
+    ("BondTreasury", "RewardOwed"): ("`eros-oracle` event `RewardPaid`", "`owed` = true (SD-18)."),
+    ("BondTreasury", "AssertionFunded"): ("`eros-oracle` event `AssertionFunded`", "No `venue` field: one pinned venue (SD-18)."),
+    ("UmaAdapter", "VenueAsserted"): ("`eros-venue` event `AssertionMade`", "SD-11."),
+    ("UmaAdapter", "VenueDisputed"): ("`eros-venue` event `AssertionDisputed`", "SD-11."),
+    ("UmaAdapter", "VenueResolved"): ("`eros-venue` event `AssertionSettled`", "SD-11."),
 }
 
 
@@ -470,6 +496,9 @@ def classify(contract: str, project: str, kind: str, name: str, item: dict) -> t
         return f"account read: {read_default}.{snake(name)}", "read", ""
 
     if kind == "event":
+        if (key_contract, name) in EVENTS:
+            target, notes = EVENTS[(key_contract, name)]
+            return (f"{target} (`emit_cpi!`)" if target.startswith("`") else target), "", notes
         if contract == "ErosSandboxOracle":
             if name.startswith("Ownership"):
                 return "external arbiter multisig events (CP14)", "", "SD-11."

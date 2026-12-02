@@ -202,7 +202,7 @@ fn traded_market() -> Run {
     l.deployment_cap_x = U256s::of(u(5));
     l.funding_enabled = 1;
     s.run(|e| {
-        e.init_storage(&addr(TREASURY), T, false, true)?;
+        e.init_storage(&addr(TREASURY), T, true)?;
         e.m.cfg.premium_load_wad.set(u(Q));
         e.m.cfg.max_halvings = 64;
         e.m.cfg.market_key = MARKET;

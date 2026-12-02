@@ -452,7 +452,7 @@ pub fn boot_t(
     l.deployment_cap_x = U256s::of(u(cap));
     l.scheduled_t = scheduled_t;
     s.run(|e| {
-        e.init_storage(&addr(TREASURY), l.scheduled_t, false, false)?;
+        e.init_storage(&addr(TREASURY), l.scheduled_t, false)?;
         e.m.cfg.premium_load_wad.set(u(Q));
         e.m.cfg.max_halvings = 64;
         e.m.cfg.market_key = MARKET;

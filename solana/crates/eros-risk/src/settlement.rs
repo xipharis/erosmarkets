@@ -424,7 +424,7 @@ impl<H: Host> Engine<'_, H> {
     fn acct_finish_preparation(&mut self) -> R<FinishResult> {
         self.thaw_pricing();
         let st = &self.m.settle;
-        if on(st.recovery_required) && !on(st.use_recovery) {
+        if on(st.recovery_required) {
             return Ok(FinishResult {
                 recovery_required: true,
                 ..FinishResult::default()

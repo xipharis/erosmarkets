@@ -4,8 +4,7 @@ name: solana-port
 
 on:
   push:
-    # port/solana-cp05-cp07 holds CP05-CP07 until the owner reconciles it with port/solana.
-    branches: [port/solana, port/solana-cp05-cp07]
+    branches: [port/solana]
   pull_request:
     branches: [port/solana]
 
@@ -222,4 +221,4 @@ jobs:
           if grep -E "overflows the maximum allowed frame space|overwrites values in the frame" memo-assertions-build.log; then
             echo "SBF stack frame overflow"; exit 1
           fi
-          EROS_MEMO_SBF="$PWD/target/deploy-memo/eros_engine.so" cargo test -p eros-engine-tests -- --skip every_instruction_fits_and_matches_the_snapshot
+          EROS_MEMO_SBF="$PWD/target/deploy-memo/eros_engine.so" cargo test -p eros-engine-tests

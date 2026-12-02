@@ -60,10 +60,7 @@ fn adjudicate(w: &mut World, l: &Live, payer: &solana_keypair::Keypair, token: P
             program: eros_venue::ID,
         }
         .to_account_metas(None),
-        data: eros_venue::instruction::Dispute {
-            disputer: payer.pubkey(),
-        }
-        .data(),
+        data: eros_venue::instruction::Dispute {}.data(),
     };
     w.env.ok("dispute", &[dispute], &[payer]);
     let arbiter = w.arbiter.insecure_clone();
@@ -125,7 +122,7 @@ fn a_true_assertion_finalizes_the_market_and_returns_the_bond() {
         .any(|l| l.contains("TreasuryShort(2000000, 1999999)")));
     w.env.svm.set_account(key, saved).unwrap();
     let pending = w.assert_ix(&l, none);
-    // An unrelated payer can name the treasury as asserter, but cannot reserve its id.
+    // An unrelated payer cannot reserve the treasury's assertion id.
     let stranger = kp();
     w.env
         .svm
@@ -159,7 +156,6 @@ fn a_true_assertion_finalizes_the_market_and_returns_the_bond() {
             market_id: l.id,
             nonce: 0,
             claim: b"unrelated claim".to_vec(),
-            asserter: pda(&[TREASURY_SEED]),
             liveness: 300,
             bond: TEAM_BOND,
         }),

@@ -31,7 +31,7 @@ fn market(profile: PricingProfile) -> Sim {
     let mut s = Sim::new(4, T0);
     s.m.price.profile = profile as u8;
     s.run(|e| {
-        e.init_storage(&addr(0x777), T, false, false)?;
+        e.init_storage(&addr(0x777), T, false)?;
         e.init_ingress(MID, SRC, u(500), u(5 * CENT));
         e.configure_source(&addr(SIGNER), RULES)?;
         e.init_risk_pricing(T0, u(5 * CENT), [9; 32])

@@ -41,7 +41,7 @@ fn deploy(cap: u128, seed_usdc: u128, usdc: &[u128]) -> G {
     l.deployment_cap_x = U256s::of(u(cap));
     l.funding_enabled = 1; // `ListingFixture.make`: fundingEnabled = true
     s.run(|e| {
-        e.init_storage(&addr(TREASURY), T, false, l.funding_enabled == 1)?;
+        e.init_storage(&addr(TREASURY), T, l.funding_enabled == 1)?;
         e.m.cfg.premium_load_wad.set(u(Q));
         e.m.cfg.max_halvings = 64;
         e.m.cfg.market_key = MARKET;
@@ -842,7 +842,6 @@ fn common(g: &mut G, price: u128) {
         g.s.run(|e| Ok(e.conversion_eligibility())).unwrap(),
         eros_risk::settlement::R_DISABLED
     );
-    assert_eq!(g.s.m.acct.recovery_enabled, 0);
     assert_eq!(g.s.m.acct.claims_enabled, 1);
     assert_eq!(g.s.m.settle.settlement_price_wad.get(), u(price));
     let (deficit, _) = independent_deficit(g, price);
@@ -1094,7 +1093,7 @@ fn e2e_steps_1_to_5() -> G {
         l.deployment_cap_x = U256s::of(u(5));
         l.funding_enabled = 1;
         s.run(|e| {
-            e.init_storage(&addr(TREASURY), T, false, true)?;
+            e.init_storage(&addr(TREASURY), T, true)?;
             e.m.cfg.premium_load_wad.set(u(Q));
             e.m.cfg.max_halvings = 64;
             e.m.cfg.market_key = MARKET;
@@ -1409,7 +1408,7 @@ fn g7_release_defaults_one_x_no_funding() {
     l.deployment_cap_x = U256s::of(u(1));
     l.funding_enabled = 0;
     s.run(|e| {
-        e.init_storage(&addr(TREASURY), T, false, false)?;
+        e.init_storage(&addr(TREASURY), T, false)?;
         e.m.cfg.premium_load_wad.set(u(Q));
         e.m.cfg.max_halvings = 64;
         e.init_market(&l, &profile(1, true))
@@ -1439,7 +1438,6 @@ fn g7_release_defaults_one_x_no_funding() {
     assert_eq!(g.s.m.acct.funding_feature_enabled, 0);
     assert_eq!(g.s.m.acct.epoch.rate.get(), i(0), "no funding rate");
     assert_eq!(g.s.m.acct.funding_budget_q.get(), u(0));
-    assert_eq!(g.s.m.acct.recovery_enabled, 0);
     assert_eq!(
         g.s.run(|e| Ok(e.conversion_eligibility())).unwrap(),
         eros_risk::settlement::R_DISABLED

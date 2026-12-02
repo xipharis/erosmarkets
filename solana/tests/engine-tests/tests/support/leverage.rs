@@ -382,3 +382,58 @@ pub fn until_liquidatable(
         }
     }
 }
+
+/// A leveraged market (reserve 100M USDC, so IM binds before the deficit cap) with taker `a`
+/// (1,000 USDC, id 2) and `makers` (1B USDC each, ids 3..).
+pub fn lev_market(env: &mut Env, makers: usize) -> (Lev, Keypair, Vec<Keypair>) {
+    let (a, a_t) = env.fast_wallet(1_000);
+    let ms: Vec<(Keypair, Pk)> = (0..makers)
+        .map(|_| env.fast_wallet(1_000_000_000))
+        .collect();
+    let mut tr: Vec<(&Keypair, Pk, u64)> = vec![(&a, a_t, 1_000)];
+    for (w, t) in &ms {
+        tr.push((w, *t, 1_000_000_000));
+    }
+    let lev = leveraged_market(env, 100_000_000, &tr);
+    (lev, a, ms.into_iter().map(|(w, _)| w).collect())
+}
+
+/// SD-03e: a leveraged batch at its place and fill bounds: every place crosses
+/// `MAX_BATCH_FILLS / MAX_BATCH_PLACES` makers of its own, and the first spends the instruction's
+/// whole halving budget; the others fit as sent. Returns the taker and the batch to send.
+pub fn lev_batch(env: &mut Env) -> (Lev, Keypair, Vec<u32>, Vec<eros_engine::PlaceArgs>) {
+    use eros_engine::instructions::trade::{MAX_BATCH_FILLS, MAX_BATCH_PLACES};
+    let n = MAX_BATCH_PLACES;
+    let per = MAX_BATCH_FILLS as usize / n;
+    let (lev, a, ms) = lev_market(env, n * per);
+    let mut cancels = Vec::new();
+    for tick in 400..400 + (usize::from(DEFAULT_MAX_FILLS) - n) as u16 {
+        let i = env.ix_place(&a.pubkey(), &lev.k, place(2, true, tick, 1));
+        let m = env.ok("place_order (rest)", &[i], &[&a]);
+        cancels.push(u32::from_le_bytes(returned(&m)[..4].try_into().unwrap()));
+    }
+    for (i, w) in ms.iter().enumerate() {
+        let ix = env.ix_place(
+            &w.pubkey(),
+            &lev.k,
+            place(2, false, 501 + i as u16, 200_000),
+        );
+        env.ok("place_order (rest)", &[ix], &[w]);
+    }
+    let now = env.now();
+    feed_sealed(env, &lev.k, now + 10, now + 80, Q / 2);
+    let places = (0..n)
+        .map(|i| {
+            let size = if i == 0 {
+                4_100_000u64 << MAX_HALVINGS
+            } else {
+                200_000 * per as u64
+            };
+            // Place i reaches the makers at 501 + per * i .. 501 + per * (i + 1) - 1.
+            let mut p = place(1, true, 501 + (per * (i + 1) - 1) as u16, size);
+            p.max_fills = per as u8;
+            p
+        })
+        .collect();
+    (lev, a, cancels, places)
+}

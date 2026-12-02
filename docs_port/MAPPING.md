@@ -20,6 +20,20 @@ Chain-forced deviations are numbered in [`SPEC_DELTAS.md`](SPEC_DELTAS.md) (`SD-
 | `eros-keeper-client` (host library) | `KeeperRouter` | Independent signed transactions preserve per-id failure isolation on Solana (SD-14). |
 | Test harness | `testnet/ResolutionEngineStub`, `testnet/StubMarketFactory` | CP07 exercises the real engine on LiteSVM; no unused stub program is deployed. The CRE transport harness builds Chainlink's pinned official mock forwarder. |
 
+### Solana-only instructions
+
+These have no EVM function of their own; `check_mapping.py` requires every IDL instruction to be named somewhere in this file.
+
+| Instruction | Signer | Why |
+|---|---|---|
+| `eros-engine::close_created_market` | registry signer (CPI from `abandon_listing`) | Closes an uninitialized market and refunds its creator, so the listing can be retried (SD-23). |
+| `eros-engine::grow_book` | anyone (pays the rent) | Appends empty order slots up to the SD-05 maximum. |
+| `eros-engine::touch` | anyone | Synchronizes one trader's account (EVM does this inside every action). |
+| `eros-engine::view_status` | read | Returns (`phase`, `claimsStatus`) in one call. |
+| `eros-engine::view_claim_atoms` | read | `CollateralVault.claimAtoms(engine, owner)` for one market (SD-23). |
+| `eros-oracle::begin_listing_text` / `close_listing_text` | lister / lister or governance | Open and close the staged listing text (SD-15). |
+| `eros-native::register_dex_markets` | governance | Binds the market's OpenBook YES/NO markets once (SD-12/35). |
+
 ## 2. Accounts and PDA seeds (`eros-engine`)
 
 | Account | Kind | Address | Holds (EVM source) |
@@ -356,11 +370,11 @@ Source: `contracts/src/engine/BookRiskEngine.sol` → **eros-engine**
 | `event BookRiskEngine.MovementRestriction` MovementRestriction(uint64,uint256,uint256) | `eros-engine` event `MovementRestriction` (`emit_cpi!`) | | |
 | `event BookRiskEngine.ObservationAccepted` ObservationAccepted(bytes32,uint64,uint64,uint64,uint64,uint256,bool,bytes32) | `eros-engine` event `ObservationAccepted` (`emit_cpi!`) | | |
 | `event BookRiskEngine.OracleFinalityAccepted` OracleFinalityAccepted(bytes32,bytes32,uint8) | `eros-engine` event `OracleFinalityAccepted` (`emit_cpi!`) | | |
-| `event BookRiskEngine.OrderAmendedDown` OrderAmendedDown(uint32,uint32,uint24,uint64,uint64) | `eros-engine` event `OrderAmendedDown` (`emit_cpi!`) | | |
+| `event BookRiskEngine.OrderAmendedDown` OrderAmendedDown(uint32,uint32,uint24,uint64,uint64) | not emitted: EVM `_riskAmendDown` has no caller | | |
 | `event BookRiskEngine.OrderCancelled` OrderCancelled(uint32,uint64,uint8) | `eros-engine` event `OrderCancelled` (`emit_cpi!`) | | |
 | `event BookRiskEngine.OrderPlaced` OrderPlaced(uint32,uint32,uint16,uint64,uint8,uint32) | `eros-engine` event `OrderPlaced` (`emit_cpi!`) | | |
 | `event BookRiskEngine.OrderRejected` OrderRejected(uint32,uint8) | `eros-engine` event `OrderRejected` (`emit_cpi!`) | | |
-| `event BookRiskEngine.OrdersInvalidated` OrdersInvalidated(uint32,uint64,uint64,uint64,uint8) | `eros-engine` event `OrdersInvalidated` (`emit_cpi!`) | | |
+| `event BookRiskEngine.OrdersInvalidated` OrdersInvalidated(uint32,uint64,uint64,uint64,uint8) | `eros-engine` event `AllOrdersCancelled` (`emit_cpi!`) | | Merged with the book's cancel-all event (SD-18). |
 | `event BookRiskEngine.PairReduction` PairReduction(uint32,uint32,uint64,uint16,uint256,uint256) | `eros-engine` event `PairReduction` (`emit_cpi!`) | | |
 | `event BookRiskEngine.PairSkipped` PairSkipped(uint32,uint32,uint8) | `eros-engine` event `PairSkipped` (`emit_cpi!`) | | |
 | `event BookRiskEngine.PairedPosting` PairedPosting(address,address,uint64,uint16,uint256) | `eros-engine` event `PairedPosting` (`emit_cpi!`) | | |
@@ -786,13 +800,13 @@ Source: `oracle/src/BondTreasury.sol` → **eros-oracle**
 | `fn BondTreasury.claimOwed` claimOwed() | `eros-oracle::claim_owed` | proposer | |
 | `fn BondTreasury.closeDispute` closeDispute(bytes32) | `eros-oracle::close_dispute` | permissionless | |
 | `fn BondTreasury.commitListing` commitListing(bytes32,uint256) | internal (part of `eros-oracle::create_market`) | n/a | Same program. |
-| `fn BondTreasury.committedListing` committedListing(bytes32) | account read: `Treasury` ledgers / `Owed(proposer)` | read | |
+| `fn BondTreasury.committedListing` committedListing(bytes32) | account read: `Commitment(market_id).amount` | read | |
 | `fn BondTreasury.deposit` deposit(uint8,uint256) | `eros-oracle::deposit` | anyone | |
 | `fn BondTreasury.disputeViaVenue` disputeViaVenue(bytes32) | `eros-oracle::dispute_via_venue` | the market's watchdog | CPIs `eros-venue::dispute` as the treasury PDA. |
 | `fn BondTreasury.disputes` disputes(bytes32) | account read: `DisputeRecord(assertion_id)` | read | |
 | `fn BondTreasury.fundAssertion` fundAssertion(bytes32,uint8,address,uint256) | internal (part of `assert_proposal`) | n/a | |
 | `fn BondTreasury.fundedTotal` fundedTotal(bytes32) | account read: `Commitment(market_id).funded_total` | read | |
-| `fn BondTreasury.governance` governance() | account read: `Treasury`.governance | read | |
+| `fn BondTreasury.governance` governance() | `OracleConfig.governance` account read | read | |
 | `fn BondTreasury.markStuck` markStuck(bytes32,uint8) | internal (oracle-only) | n/a | |
 | `fn BondTreasury.maxOpenDisputes` maxOpenDisputes() | account read: `Treasury`.max_open_disputes | read | |
 | `fn BondTreasury.maxPerMarket` maxPerMarket() | account read: `Treasury`.max_per_market | read | |
@@ -800,22 +814,22 @@ Source: `oracle/src/BondTreasury.sol` → **eros-oracle**
 | `fn BondTreasury.onBondReturned` onBondReturned(bytes32,uint8) | internal (part of `finalize_market` / `void_market`) | n/a | |
 | `fn BondTreasury.openDisputeBonds` openDisputeBonds() | account read: `Treasury`.open_dispute_bonds | read | |
 | `fn BondTreasury.openDisputes` openDisputes() | account read: `Treasury`.open_disputes | read | |
-| `fn BondTreasury.oracle` oracle() | account read: `Treasury`.oracle | read | |
+| `fn BondTreasury.oracle` oracle() | eros_oracle::ID (the treasury is part of the oracle program) | read | |
 | `fn BondTreasury.outstanding` outstanding(bytes32,uint8) | account read: `Commitment(market_id).outstanding[attempt]` | read | |
 | `fn BondTreasury.owed` owed(address) | account read: `Owed(proposer).amount` | read | |
 | `fn BondTreasury.payProposerReward` payProposerReward(bytes32,address,uint256) | internal (part of `finalize_market`) | n/a | |
-| `fn BondTreasury.registry` registry() | account read: `Treasury`.registry | read | |
+| `fn BondTreasury.registry` registry() | eros_oracle::ID (the registry is part of the oracle program) | read | |
 | `fn BondTreasury.releaseListing` releaseListing(bytes32) | internal (part of `finalize_market` / `void_market` / `abandon_listing`) | n/a | Abandon releases only a CREATED listing (SD-23). |
 | `fn BondTreasury.setLimits` setLimits(uint256,uint32) | `eros-oracle::set_limits` | configured governance signer | SD-31: the same verified timelock-controlled multisig as withdrawals. |
 | `fn BondTreasury.skim` skim() | `eros-oracle::skim` | permissionless | |
 | `fn BondTreasury.totalCommitted` totalCommitted() | account read: `Treasury`.total_committed | read | |
 | `fn BondTreasury.totalOutstanding` totalOutstanding() | account read: `Treasury`.total_outstanding | read | |
-| `fn BondTreasury.usdc` usdc() | account read: `Treasury`.usdc | read | |
+| `fn BondTreasury.usdc` usdc() | `OracleConfig.usdc` account read | read | |
 | `fn BondTreasury.withdraw` withdraw(uint8,address,uint256) | `eros-oracle::withdraw` | configured governance signer | SD-31: timelock-controlled multisig; controller, threshold and delay verified at CP14. |
-| `event BondTreasury.AssertionFunded` AssertionFunded(bytes32,uint8,address,uint256) | `eros-oracle` event `AssertionFunded` (`emit_cpi!`) | | |
-| `event BondTreasury.BondLost` BondLost(bytes32,uint8,uint256) | `eros-oracle` event `BondLost` (`emit_cpi!`) | | |
-| `event BondTreasury.BondReturned` BondReturned(bytes32,uint8,uint256) | `eros-oracle` event `BondReturned` (`emit_cpi!`) | | |
-| `event BondTreasury.BondStuck` BondStuck(bytes32,uint8,uint256) | `eros-oracle` event `BondStuck` (`emit_cpi!`) | | |
+| `event BondTreasury.AssertionFunded` AssertionFunded(bytes32,uint8,address,uint256) | `eros-oracle` event `AssertionFunded` (`emit_cpi!`) | | No `venue` field: one pinned venue (SD-18). |
+| `event BondTreasury.BondLost` BondLost(bytes32,uint8,uint256) | `eros-oracle` event `BondBooked` (`emit_cpi!`) | | `how` = 1 (SD-18). |
+| `event BondTreasury.BondReturned` BondReturned(bytes32,uint8,uint256) | `eros-oracle` event `BondBooked` (`emit_cpi!`) | | `how` = 0 (SD-18). |
+| `event BondTreasury.BondStuck` BondStuck(bytes32,uint8,uint256) | `eros-oracle` event `BondBooked` (`emit_cpi!`) | | `how` = 2 (SD-18). |
 | `event BondTreasury.Deposited` Deposited(uint8,address,uint256) | `eros-oracle` event `Deposited` (`emit_cpi!`) | | |
 | `event BondTreasury.DisputeClosed` DisputeClosed(bytes32) | `eros-oracle` event `DisputeClosed` (`emit_cpi!`) | | |
 | `event BondTreasury.DisputeFunded` DisputeFunded(bytes32,bytes32,uint256) | `eros-oracle` event `DisputeFunded` (`emit_cpi!`) | | |
@@ -823,7 +837,7 @@ Source: `oracle/src/BondTreasury.sol` → **eros-oracle**
 | `event BondTreasury.ListingCommitted` ListingCommitted(bytes32,uint256) | `eros-oracle` event `ListingCommitted` (`emit_cpi!`) | | |
 | `event BondTreasury.ListingReleased` ListingReleased(bytes32,uint256) | `eros-oracle` event `ListingReleased` (`emit_cpi!`) | | |
 | `event BondTreasury.OwedClaimed` OwedClaimed(address,uint256) | `eros-oracle` event `OwedClaimed` (`emit_cpi!`) | | |
-| `event BondTreasury.RewardOwed` RewardOwed(bytes32,address,uint256) | `eros-oracle` event `RewardOwed` (`emit_cpi!`) | | |
+| `event BondTreasury.RewardOwed` RewardOwed(bytes32,address,uint256) | `eros-oracle` event `RewardPaid` (`emit_cpi!`) | | `owed` = true (SD-18). |
 | `event BondTreasury.RewardPaid` RewardPaid(bytes32,address,uint256) | `eros-oracle` event `RewardPaid` (`emit_cpi!`) | | |
 | `event BondTreasury.Skimmed` Skimmed(uint256) | `eros-oracle` event `Skimmed` (`emit_cpi!`) | | |
 | `event BondTreasury.Withdrawn` Withdrawn(uint8,address,uint256) | `eros-oracle` event `Withdrawn` (`emit_cpi!`) | | |
@@ -1170,11 +1184,11 @@ Source: `oracle/src/integration/RegistryBookRiskEngine.sol` → **eros-engine**
 | `event RegistryBookRiskEngine.MovementRestriction` MovementRestriction(uint64,uint256,uint256) | `eros-engine` event `MovementRestriction` (`emit_cpi!`) | | |
 | `event RegistryBookRiskEngine.ObservationAccepted` ObservationAccepted(bytes32,uint64,uint64,uint64,uint64,uint256,bool,bytes32) | `eros-engine` event `ObservationAccepted` (`emit_cpi!`) | | |
 | `event RegistryBookRiskEngine.OracleFinalityAccepted` OracleFinalityAccepted(bytes32,bytes32,uint8) | `eros-engine` event `OracleFinalityAccepted` (`emit_cpi!`) | | |
-| `event RegistryBookRiskEngine.OrderAmendedDown` OrderAmendedDown(uint32,uint32,uint24,uint64,uint64) | `eros-engine` event `OrderAmendedDown` (`emit_cpi!`) | | |
+| `event RegistryBookRiskEngine.OrderAmendedDown` OrderAmendedDown(uint32,uint32,uint24,uint64,uint64) | not emitted: EVM `_riskAmendDown` has no caller | | |
 | `event RegistryBookRiskEngine.OrderCancelled` OrderCancelled(uint32,uint64,uint8) | `eros-engine` event `OrderCancelled` (`emit_cpi!`) | | |
 | `event RegistryBookRiskEngine.OrderPlaced` OrderPlaced(uint32,uint32,uint16,uint64,uint8,uint32) | `eros-engine` event `OrderPlaced` (`emit_cpi!`) | | |
 | `event RegistryBookRiskEngine.OrderRejected` OrderRejected(uint32,uint8) | `eros-engine` event `OrderRejected` (`emit_cpi!`) | | |
-| `event RegistryBookRiskEngine.OrdersInvalidated` OrdersInvalidated(uint32,uint64,uint64,uint64,uint8) | `eros-engine` event `OrdersInvalidated` (`emit_cpi!`) | | |
+| `event RegistryBookRiskEngine.OrdersInvalidated` OrdersInvalidated(uint32,uint64,uint64,uint64,uint8) | `eros-engine` event `AllOrdersCancelled` (`emit_cpi!`) | | Merged with the book's cancel-all event (SD-18). |
 | `event RegistryBookRiskEngine.PairReduction` PairReduction(uint32,uint32,uint64,uint16,uint256,uint256) | `eros-engine` event `PairReduction` (`emit_cpi!`) | | |
 | `event RegistryBookRiskEngine.PairSkipped` PairSkipped(uint32,uint32,uint8) | `eros-engine` event `PairSkipped` (`emit_cpi!`) | | |
 | `event RegistryBookRiskEngine.PairedPosting` PairedPosting(address,address,uint64,uint16,uint256) | `eros-engine` event `PairedPosting` (`emit_cpi!`) | | |
@@ -1518,22 +1532,22 @@ Source: `oracle/src/venues/UmaAdapter.sol` → **eros-venue**
 | `fn UmaAdapter.assertOutcome` assertOutcome(tuple) | `eros-venue::assert_outcome` | eros-oracle PDA (CPI) | Replaces UMA OOv3 `assertTruth` (SD-11). |
 | `fn UmaAdapter.assertionDisputedCallback` assertionDisputedCallback(bytes32) | dropped (pull model) | n/a | SD-11. |
 | `fn UmaAdapter.assertionResolvedCallback` assertionResolvedCallback(bytes32,bool) | dropped (pull model) | n/a | `sync_assertion` reads the `Assertion` account (SD-11). |
-| `fn UmaAdapter.bondCurrency` bondCurrency() | account read: `VenueConfig`.bond_currency | read | |
+| `fn UmaAdapter.bondCurrency` bondCurrency() | `VenueConfig.bond_mint` account read | read | |
 | `fn UmaAdapter.disputeFor` disputeFor(bytes32,address,address) | `eros-venue::dispute` | eros-oracle treasury PDA (CPI) | SD-11. |
 | `fn UmaAdapter.disputeSeen` disputeSeen(bytes32) | account read: `Assertion` | read | |
-| `fn UmaAdapter.identifier` identifier() | account read: `VenueConfig`.identifier | read | |
+| `fn UmaAdapter.identifier` identifier() | not applicable: no UMA price identifier (SD-11) | read | |
 | `fn UmaAdapter.marketOf` marketOf(bytes32) | account read: `Assertion` | read | |
 | `fn UmaAdapter.minimumBond` minimumBond() | account read: `VenueConfig`.minimum_bond | read | |
-| `fn UmaAdapter.oov3` oov3() | account read: `VenueConfig`.oov3 | read | |
-| `fn UmaAdapter.oracle` oracle() | account read: `VenueConfig`.oracle | read | |
+| `fn UmaAdapter.oov3` oov3() | not applicable: eros-venue replaces OOv3 (SD-11) | read | |
+| `fn UmaAdapter.oracle` oracle() | eros_oracle::ID (bound through `TrustSet.cfg.venue`) | read | |
 | `fn UmaAdapter.resolveSeen` resolveSeen(bytes32) | account read: `Assertion` | read | |
 | `fn UmaAdapter.statusOf` statusOf(bytes32) | `Assertion` account read | read | |
-| `fn UmaAdapter.treasury` treasury() | account read: `VenueConfig`.treasury | read | |
+| `fn UmaAdapter.treasury` treasury() | the oracle treasury PDA `["treasury"]` | read | |
 | `fn UmaAdapter.trySettle` trySettle(bytes32) | `eros-venue::try_settle` | permissionless (also oracle CPI) | SD-11. |
-| `fn UmaAdapter.usdc` usdc() | account read: `VenueConfig`.usdc | read | |
-| `event UmaAdapter.VenueAsserted` VenueAsserted(bytes32,bytes32,address,uint256,uint64) | `eros-venue` event `VenueAsserted` (`emit_cpi!`) | | |
-| `event UmaAdapter.VenueDisputed` VenueDisputed(bytes32,bytes32) | `eros-venue` event `VenueDisputed` (`emit_cpi!`) | | |
-| `event UmaAdapter.VenueResolved` VenueResolved(bytes32,bytes32,bool) | `eros-venue` event `VenueResolved` (`emit_cpi!`) | | |
+| `fn UmaAdapter.usdc` usdc() | `VenueConfig.bond_mint` account read | read | |
+| `event UmaAdapter.VenueAsserted` VenueAsserted(bytes32,bytes32,address,uint256,uint64) | `eros-venue` event `AssertionMade` (`emit_cpi!`) | | SD-11. |
+| `event UmaAdapter.VenueDisputed` VenueDisputed(bytes32,bytes32) | `eros-venue` event `AssertionDisputed` (`emit_cpi!`) | | SD-11. |
+| `event UmaAdapter.VenueResolved` VenueResolved(bytes32,bytes32,bool) | `eros-venue` event `AssertionSettled` (`emit_cpi!`) | | SD-11. |
 | `error UmaAdapter.OnlyOracle` | `eros-venue` error `OnlyOracle` | | |
 | `error UmaAdapter.OnlyTreasury` | `eros-venue` error `OnlyTreasury` | | |
 | `error UmaAdapter.UnknownAssertion` | `eros-venue` error `UnknownAssertion` | | |

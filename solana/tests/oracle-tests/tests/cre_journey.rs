@@ -412,9 +412,7 @@ fn disputed_cre_no_is_rejected_then_two_committee_members_finalize_yes() {
             },
             None,
         ),
-        data: anchor_lang::InstructionData::data(&eros_venue::instruction::Dispute {
-            disputer: d.pubkey(),
-        }),
+        data: anchor_lang::InstructionData::data(&eros_venue::instruction::Dispute {}),
     };
     w.env.ok("dispute", &[i], &[&d]);
 
