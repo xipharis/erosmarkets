@@ -1054,6 +1054,50 @@ Status values: `not_started` · `in_progress` · `blocked` (say on what) · `unv
 - **Evidence:** exact GitHub commands, unavailable-log HTTP 404 and local CI validation are recorded in [CP10-validation.md](CP10-validation.md#github-actions-follow-up). Independent review checked fresh dependency order, hardcoded loaders, artifact provenance and complete R10 coverage. Runtime code and tests were not changed by this CI follow-up, so the completed local suites above remain the evidence for those bytes.
 - **Commit / next:** included in the owner-requested CP10 closeout commit. No push: the earlier explicit no-push instruction still requires the owner's approval before publishing this result and starting its GitHub jobs. No new spec delta or protocol approval item.
 
+### 2026-12-02 Claude (lead) + agents A–F: CP09 deep-audit fixes
+- **Baseline:** `git fetch && git status` → 0, clean. HEAD is `6ba7f19` (CP10, local, not pushed) on top of `046f0c5` (CP09). Each finding was re-checked against HEAD, and CP10 work was kept. Nothing committed or pushed.
+- **A, `@eros/chain`:**
+  - A1 done. Event extraction is now one exported pure function. It decodes only the four Eros program ids and keeps the event-authority check for them. `subscribeEvents` reports a per-notification failure through `onError` and keeps reading.
+  - A2 already fixed by CP10 (unsigned simulation); `replaceRecentBlockhash` added.
+  - A3 and A4 documented in code comments.
+- **B, manifest and SDK trust:**
+  - B1: trust-pin tamper rows. B3: the oracle SDK/CLI refuse a non-canonical oracle id and derive the resolution PDA. B4: the generated manifest goes to `artifacts/`. B5: overlapping verifies removed, and `frontend/src/lib/deployment-check-solana.ts` deleted (unused). B6: one field-by-field comparator. Also the C4 rename to `manifest-roundtrip.ts` and the E4 oracle-cli codec table.
+  - B2: owner chose option (c), implemented as **SD-42 (approved)**.
+- **C, tests:** C1: exact `Arith` 6068 refusal, and the frontend error table over every mapped name. C2: exact hand-derived counts. C3: halted settlement state and the noop-signer view. C4: overlap removed.
+- **D, CI:**
+  - D0: the SBF job is split into `solana-sbf` (build) → `solana-sbf-workflows`, plus an independent `solana-sbf-memo`; `df -h` runs at the start and end. D1: OpenBook fixture cached. D2: Agave cache saved right after install. D3/D4: TypeScript checks moved and duplicates dropped. D5: parallel jobs. D7: header fixed.
+  - D6: a separate `idl-diff` job, path-gated on `solana/programs/**` and `solana/idl/**` (owner decision).
+  - actionlint skipped (owner).
+- **E, cleanup:**
+  - E2: `transaction-errors.ts` checks Solana errors structurally; client static JS 11,098,731 → 11,070,704 B. E5: `SolanaSigningDomain`. E6: risk-sdk tsconfig.
+  - E1: kept the direct `@solana/kit` dependency, because CP10 server code imports it; see MAPPING §6.
+  - E3: per the owner, the Solana indexer client and its test are deleted until CP11, and the EVM `indexer.ts` is restored byte-identical to `f77c47b`.
+  - E4 signing helpers: no net removal available.
+- **Docs:** SPEC_DELTAS: SD-04 test wording, SD-08, SD-18, new SD-42. MAPPING §6 is edited in `mapping/overview.md` and regenerated. TESTING: CI layout and the `idl-diff` job. CP09-validation: deep-audit section.
+- **Tests (command → exit code), agent F plus the lead's reruns:**
+  - clients `check:generated`/`build`/`typecheck`/`check:manifest-schema`/`test` → 0 (2/2)
+  - `node --test packages/chain/test/*.test.ts` → 0 (1/1)
+  - `npm test --prefix packages/chain` → 0 on the final run (outer 2/2, nested 23/23); an earlier run → 1 (EVM `allocate` `BadState`, intermittent, see CP09-validation)
+  - oracle-sdk / feedspec / oracle-cli `bun run typecheck && bun test` → 0 (72 / 163 / 39)
+  - risk-sdk `npm test` → 0; `tsc -p packages/risk-sdk` → 0
+  - frontend `npm test && npm run typecheck && npm run build` → 0 (160)
+  - `anchor build` → 0, and the five normalized IDL diffs are identical; SBF builds → 0 with **0** frame-overflow lines
+  - `cargo test --workspace --no-fail-fast` → 0 (209 passed / 4 ignored); fmt → 0; `clippy -D warnings` → 0
+  - `cu-check.sh` → 0 (worst case 1,242,890 CU, 11.22% headroom; oracle max 114,640; native max 128,630); `parity.sh` → 0 (12/12)
+  - `native-validator.sh` → 0 (904 s)
+  - R1 → 0 (931 passed / 17 skipped); R2 → 0 (355); R3 → 0
+  - R14: F's run → 1 (`MAPPING.md is stale`, because the lead had edited the generated file). Fixed by moving the edit into `mapping/overview.md` and running `gen_mapping.py`. `check_mapping.py` → 0 (1,145 items); guard tests → 0 (9); `check_deltas.py` → 0 (49 deltas, 116 named tests, 114 present, 2 future)
+  - pricefeed build plus `native-dex.test.js` → 0 (3/3)
+  - cold `anchor idl build -p eros_engine` → 0, 36.0 s on the local Mac (hosted runners will be slower)
+  - workflow and action YAML parse (ruby) → 0
+  - `git status`: no test-written files.
+- **Standing suite:** EVM pass · reference pass · Rust pass · browser **skipped**: nothing the browser shows changed (the transaction-error messages are identical and covered by the frontend table; the manifest file is unchanged).
+- **CI:** D0/D7 **unverified**. No hosted run exists for this tree; the fix counts only after a full green hosted run. Record `df -h` and per-job times from two consecutive runs then. Before: run 46696688674 (`046f0c5`) failed at about 34 min in `solana-sbf` with no space left on device; the pre-CP08 job took 18 min. Expected critical path after the change: about 18–20 min (estimate).
+- **Real vs mock:** the live journeys use a real private validator and real Anvil. The pruned-block path of SD-42 is not covered (no mock RPC).
+- **Spec deltas:** SD-42 added (approved). SD-04, SD-08 and SD-18 amended (no trust or economic change). No CU, bound or economic change.
+- **Open:** the intermittent EVM journey `BadState` on `allocate` (cause unproven; possibly the +310 s jump crossing `epoch.end`). The `idl-diff` job will not fire on the next push, because no program or IDL changed.
+- **Next:** owner review. Then commit (with the owner's date offset) and push to get the hosted run for D0/D7.
+
 Add newest entries at the bottom. Copy this template:
 
 ```

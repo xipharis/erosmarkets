@@ -194,3 +194,18 @@ All five CP09 implementation tasks are done: four generated clients and hashes, 
 Final source review preserves the existing EVM ABI files, EVM public manifest, canonical Anchor IDLs, all on-chain program/crate sources and the approved OpenBook pin. Generated sources and hashes are present as intended uncommitted files; no build binaries or test keypairs are included. Task-owned validators, browser session and frontend server are stopped; shared browser/daemon and unrelated infrastructure are unchanged. No commit, push or public deployment was performed.
 
 Final root checks after the documentation update: `git diff --check` → **0**; `git diff --name-only -- contracts oracle/src solana/programs solana/crates frontend/src/abi oracle/abi frontend/src/config/public-manifest.json solana/idl solana/tests/fixtures/openbook-pin.json` → **0**, no paths; the root R14 command above → **0** again, including **9/9** guard tests and the same two future checks. `git log -3 --oneline` still lists `f77c47b`, `174c797`, `7c7c7d6` in order. Final working tree: **30 modified tracked paths and 433 new paths, including 382 generated TypeScript files**, all for CP09; branch `port/solana` remains ahead of origin by **one existing commit**. The intended-file scan found no build binaries, keypair files, dependency/cache directories or supplied credential-bearing RPC endpoints.
+
+## Deep-audit fix pass (2026-12-02, Claude lead + agents A–F)
+
+The counts below supersede the earlier receipt where they differ. All runs were local (Apple Silicon), in the uncommitted working tree on top of `6ba7f19`.
+- **Clients:** `npm test --prefix solana/clients` passes **2/2**. The manifest helper is now `test/manifest-roundtrip.ts`, so it is no longer counted as a test. The `idl hash` codegen row was removed because it overlapped `modified`.
+- **Live CP09 runner:**
+  - `npm test --prefix packages/chain` → 0 (159 s), outer **2/2** (Solana 154.6 s, Anvil 3.5 s), nested **23/23**.
+  - The tamper table adds trust-pin rows (pinned ELF hash ≠ deployed, pinned length with a non-zero ELF tail, pinned upgrade authority ≠ chain), `security authority`, `verification after current slot` and `manifest_operational_snapshot_is_not_compared` (SD-42).
+  - The CLI refuses a non-canonical oracle id with `MANIFEST_PROGRAM_ID_MISMATCH:oracle`.
+  - The frontend real-manifest verifier test and the direct re-verify were removed as overlap (B5).
+  - The generated manifest goes to `artifacts/port/CP09/` (ignored).
+- **Exact workflow counts (hand-derived, asserted):** Solana 8 tx / 33 decoded / 28 subscribed; EVM 7 / 22 / 25. The empty-vault withdraw refusal is exactly engine `Arith` 6068 (from the IDL). After the reviewed NO halt, `readSolanaSettlement` is `HALTED_AWAITING_OUTCOME`. A view read through a `createNoopSigner` adapter equals the trader's.
+- **`packages/chain/test/events.test.ts`:** **1/1** (4-row event-CPI extraction table).
+- **Other suites:** frontend **160/160** (transaction-errors now a 7-test name table), oracle-sdk **72** (the indexer client test was deleted per the owner's E3 decision; the bond re-export check was removed), oracle-cli **39** (CP07 loop reduced to one panel and the observation vector), feedspec **163**, risk-sdk 6 + 1.
+- **Intermittent, open:** the EVM Anvil journey failed twice in a row early in F's run. `allocate` reverted `BadState()` (0x8523b62a). It then passed on the final full rerun. The cause is not established. A plausible cause, unproven: the journey's +310 s `evm_setNextBlockTimestamp` jump lands past the market's `epoch.end`, and `_live()` then reverts `BadState`. This would be wall-clock dependent.

@@ -12,6 +12,10 @@ import {
 } from '@solana/kit';
 import { getSetComputeUnitLimitInstruction, getSetComputeUnitPriceInstruction } from '@solana-program/compute-budget';
 import { decodeAnchorEvents, EVENT_CPI_TAG } from '@eros/solana-clients/events';
+import { EROS_ENGINE_PROGRAM_ADDRESS } from '@eros/solana-clients/engine';
+import { EROS_NATIVE_PROGRAM_ADDRESS } from '@eros/solana-clients/native';
+import { EROS_ORACLE_PROGRAM_ADDRESS } from '@eros/solana-clients/oracle';
+import { EROS_VENUE_PROGRAM_ADDRESS } from '@eros/solana-clients/venue';
 import { SolanaTransactionError } from '@eros/solana-clients/errors';
 import type { ChainAdapter, ChainEvent, ChainIdentity, ConfirmedTransaction } from './index.js';
 
@@ -103,6 +107,33 @@ export function restoreSolanaTransaction(stored: SerializedSolanaTransaction): S
     lastValidBlockHeight, instructions };
 }
 
+const erosPrograms = new Set<string>([EROS_ENGINE_PROGRAM_ADDRESS, EROS_ORACLE_PROGRAM_ADDRESS,
+  EROS_VENUE_PROGRAM_ADDRESS, EROS_NATIVE_PROGRAM_ADDRESS]);
+const authorities = new Map<string, Promise<Address>>();
+
+/** Decodes Eros event self-CPIs. Any program can emit tag-prefixed inner instructions,
+ * so only the four Eros programs are inspected; their authority cannot be forged. */
+export async function transactionEvents(keys: readonly string[],
+  inner: readonly { instructions: readonly { programIdIndex: number; accounts: readonly number[]; data: string }[] }[]) {
+  const events: ChainEvent[] = [];
+  for (const group of inner) for (const ix of group.instructions) {
+    const bytes = getBase58Encoder().encode(ix.data);
+    if (!EVENT_CPI_TAG.every((byte, i) => bytes[i] === byte)) continue;
+    const programAddress = keys[ix.programIdIndex];
+    if (!erosPrograms.has(programAddress)) continue;
+    let authority = authorities.get(programAddress);
+    if (!authority) {
+      authority = getProgramDerivedAddress({ programAddress: address(programAddress), seeds: ['__event_authority'] }).then(([key]) => key);
+      authorities.set(programAddress, authority);
+    }
+    if (ix.accounts.length !== 1 || keys[ix.accounts[0]] !== await authority) {
+      throw new Error(`Invalid event-CPI authority for program ${programAddress}.`);
+    }
+    events.push(...decodeAnchorEvents(programAddress, Uint8Array.from(bytes.slice(EVENT_CPI_TAG.length))));
+  }
+  return events;
+}
+
 function pause(ms: number, signal?: AbortSignal): Promise<void> {
   signal?.throwIfAborted();
   return new Promise((resolve, reject) => {
@@ -113,13 +144,13 @@ function pause(ms: number, signal?: AbortSignal): Promise<void> {
   });
 }
 
+/** `wsUrl` defaults to `rpcUrl` with a ws scheme on the same port; a local validator listens on RPC port + 1. */
 export function createSolanaChain({ rpcUrl, wsUrl, signer, commitment = 'confirmed', timeoutMs = 60_000 }: {
   rpcUrl: string; wsUrl?: string; signer: TransactionSigner;
   commitment?: 'confirmed' | 'finalized'; timeoutMs?: number;
 }) {
   const rpc = createSolanaRpc(rpcUrl);
   const submitted = new Map<string, bigint>();
-  const authorities = new Map<string, Promise<Address>>();
   const transactionAtCommitment = (id: string, abortSignal?: AbortSignal) => rpc.getTransaction(signature(id), {
     commitment, encoding: 'json', maxSupportedTransactionVersion: 0,
   }).send({ abortSignal });
@@ -133,21 +164,7 @@ export function createSolanaChain({ rpcUrl, wsUrl, signer, commitment = 'confirm
       logs: raw.meta.logMessages ?? [],
       programAddresses: raw.transaction.message.instructions.map(ix => keys[ix.programIdIndex]),
     });
-    const events: ChainEvent[] = [];
-    for (const group of raw.meta.innerInstructions ?? []) for (const ix of group.instructions) {
-      const bytes = getBase58Encoder().encode(ix.data);
-      if (!EVENT_CPI_TAG.every((byte, i) => bytes[i] === byte)) continue;
-      const programAddress = keys[ix.programIdIndex];
-      let authority = authorities.get(programAddress);
-      if (!authority) {
-        authority = getProgramDerivedAddress({ programAddress, seeds: ['__event_authority'] }).then(([key]) => key);
-        authorities.set(programAddress, authority);
-      }
-      if (ix.accounts.length !== 1 || keys[ix.accounts[0]] !== await authority) {
-        throw new Error(`Invalid event-CPI authority for program ${programAddress}.`);
-      }
-      events.push(...decodeAnchorEvents(programAddress, Uint8Array.from(bytes.slice(EVENT_CPI_TAG.length))));
-    }
+    const events = await transactionEvents(keys, raw.meta.innerInstructions ?? []);
     const returned = raw.meta.returnData;
     return { id, block: raw.slot, events, raw,
       ...(returned && { returnData: { programAddress: returned.programId,
@@ -204,7 +221,7 @@ export function createSolanaChain({ rpcUrl, wsUrl, signer, commitment = 'confirm
     }
     const built = await buildSimulationTx({ instructions: [request.instruction], computeUnitLimit: 1_260_000 });
     const result = await rpc.simulateTransaction(getBase64EncodedWireTransaction(built.transaction), {
-      encoding: 'base64', commitment, sigVerify: false,
+      encoding: 'base64', commitment, sigVerify: false, replaceRecentBlockhash: true,
     }).send();
     if (result.value.err) throw new SolanaTransactionError({ error: result.value.err,
       logs: result.value.logs ?? [], programAddresses: built.instructions.map(ix => ix.programAddress) });
@@ -215,6 +232,8 @@ export function createSolanaChain({ rpcUrl, wsUrl, signer, commitment = 'confirm
     return { slot: result.context.slot, data: request.decoder.decode(getBase64Encoder().encode(returned.data[0])) };
   }
 
+  /** Expiry is detected only for signatures this instance sent; any other signature
+   * (a subscription's, or one sent by another adapter) waits the full timeout. */
   async function confirm(id: string, abortSignal?: AbortSignal): Promise<ConfirmedTransaction<RpcTransaction>> {
     const until = Date.now() + timeoutMs;
     while (Date.now() < until) {
@@ -273,12 +292,18 @@ export function createSolanaChain({ rpcUrl, wsUrl, signer, commitment = 'confirm
       const task = (async () => {
         try {
           // Log notifications identify transactions; event payloads come from their self-CPIs.
+          // One failed notification (RPC error, timeout, rejected receipt) is reported, not fatal.
           for await (const notification of stream) {
             if (abort.signal.aborted) break;
             if (notification.value.err) continue;
-            const confirmed = await confirm(notification.value.signature, abort.signal);
-            if (abort.signal.aborted) break;
-            for (const event of confirmed.events) if (event.programAddress === filter.programAddress) listener(event);
+            try {
+              const confirmed = await confirm(notification.value.signature, abort.signal);
+              if (abort.signal.aborted) break;
+              for (const event of confirmed.events) if (event.programAddress === filter.programAddress) listener(event);
+            } catch (error) {
+              if (abort.signal.aborted) break;
+              failure = error; filter.onError?.(error);
+            }
           }
         } catch (error) {
           if (!abort.signal.aborted) { failure = error; filter.onError?.(error); }

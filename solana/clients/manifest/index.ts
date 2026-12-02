@@ -1,7 +1,9 @@
 import {
   address, createSolanaRpc, getAddressDecoder, getAddressEncoder, getBase64Encoder,
   getOptionDecoder, getProgramDerivedAddress, getStructDecoder, getU8Decoder,
-  getU32Decoder, getU32Encoder, getU64Decoder, unwrapOption,
+  getU32Decoder, getU32Encoder, getU64Decoder, isSolanaError, unwrapOption,
+  SOLANA_ERROR__JSON_RPC__SERVER_ERROR_BLOCK_CLEANED_UP, SOLANA_ERROR__JSON_RPC__SERVER_ERROR_BLOCK_NOT_AVAILABLE,
+  SOLANA_ERROR__JSON_RPC__SERVER_ERROR_LONG_TERM_STORAGE_SLOT_SKIPPED, SOLANA_ERROR__JSON_RPC__SERVER_ERROR_SLOT_SKIPPED,
   type Address, type Decoder, type ReadonlyUint8Array,
 } from '@solana/kit';
 import { LOADER_V3_PROGRAM_ADDRESS } from '@solana-program/loader-v3';
@@ -305,6 +307,15 @@ export async function generateSolanaManifest(input: GenerateManifestInput): Prom
     mints: { collateral }, markets, addressLookupTables, deploySlot, verifiedAt: { slot: finalSlot.toString(), blockhash: finalBlock.blockhash } });
 }
 
+// SD-42: operational state routine governance changes is an informational
+// snapshot, never compared: trust-set/globals versions (config and market
+// resolution), the lister, and collateral mint authorities (external USDC). ALT
+// contents/authority/slots are not compared either: only each pinned ALT address,
+// which generation re-reads as an active lookup table.
+const SNAPSHOT = new Set(['activeTrustSetId', 'globalsVersion', 'trustSetId', 'lister', 'mintAuthority', 'freezeAuthority']);
+const PRUNED = [SOLANA_ERROR__JSON_RPC__SERVER_ERROR_BLOCK_CLEANED_UP, SOLANA_ERROR__JSON_RPC__SERVER_ERROR_BLOCK_NOT_AVAILABLE,
+  SOLANA_ERROR__JSON_RPC__SERVER_ERROR_LONG_TERM_STORAGE_SLOT_SKIPPED, SOLANA_ERROR__JSON_RPC__SERVER_ERROR_SLOT_SKIPPED] as const;
+
 /** Verify a candidate against independent pins and the actual finalized deployment. */
 export async function verifySolanaManifest(value: unknown, input: { rpc: ManifestRpc; trusted: ManifestTrust }): Promise<void> {
   const manifest = parseSolanaManifest(value);
@@ -312,29 +323,28 @@ export async function verifySolanaManifest(value: unknown, input: { rpc: Manifes
   if (manifest.genesisHash !== input.trusted.genesisHash) throw new Error('MANIFEST_GENESIS_MISMATCH');
   requireEqual(manifest.addressLookupTables.map(table => table.address), input.trusted.altAddresses, 'MANIFEST_ALT_IDENTITY_MISMATCH');
   if (BigInt(manifest.deploySlot) > BigInt(manifest.verifiedAt.slot)) throw new Error('MANIFEST_VERIFICATION_SLOT_PRECEDES_DEPLOYMENT');
-  for (const name of names) {
-    const candidate = manifest.programs[name], pin = input.trusted.programs[name];
-    requireEqual(candidate.address, pin.address, `MANIFEST_PROGRAM_ID_MISMATCH:${name}`);
-    if (candidate.buildSha256 !== pin.buildSha256 || candidate.buildBytes !== pin.buildBytes) throw new Error(`MANIFEST_PROGRAM_HASH_MISMATCH:${name}`);
-    requireEqual(candidate.upgradeAuthority, pin.upgradeAuthority, `MANIFEST_UPGRADE_AUTHORITY_MISMATCH:${name}`);
-  }
-  const evidence = await input.rpc.getBlock(BigInt(manifest.verifiedAt.slot), { commitment: 'finalized', transactionDetails: 'none', rewards: false }).send();
-  if (evidence?.blockhash !== manifest.verifiedAt.blockhash) throw new Error('MANIFEST_VERIFICATION_BLOCK_MISMATCH');
   const current = await generateSolanaManifest({ ...input, cluster: manifest.cluster,
     marketIds: manifest.markets.map(m => Uint8Array.from(m.marketId.match(/../g)!, byte => Number.parseInt(byte, 16))),
     altAddresses: manifest.addressLookupTables.map(a => address(a.address)) });
-  for (const name of names) requireEqual(manifest.programs[name], current.programs[name], `MANIFEST_PROGRAM_METADATA_MISMATCH:${name}`);
-  for (const field of Object.keys(current.pdas) as (keyof SolanaManifest['pdas'])[]) requireEqual(manifest.pdas[field], current.pdas[field], `MANIFEST_PDA_MISMATCH:${field}`);
-  requireEqual(manifest.mints.collateral.decimals, current.mints.collateral.decimals, 'MANIFEST_MINT_DECIMALS_MISMATCH:collateral');
-  requireEqual(manifest.mints, current.mints, 'MANIFEST_MINT_IDENTITY_MISMATCH:collateral');
+  // SD-42: the verification block is evidence only. A pruned or skipped slot is
+  // tolerated; a present block with another hash, or a slot not yet finalized, is not.
+  if (BigInt(manifest.verifiedAt.slot) > BigInt(current.verifiedAt.slot)) throw new Error('MANIFEST_VERIFICATION_BLOCK_MISMATCH');
+  const evidence = await input.rpc.getBlock(BigInt(manifest.verifiedAt.slot), { commitment: 'finalized', transactionDetails: 'none', rewards: false }).send()
+    .catch((error: unknown) => { if (PRUNED.some(code => isSolanaError(error, code))) return null; throw error; });
+  if (evidence && evidence.blockhash !== manifest.verifiedAt.blockhash) throw new Error('MANIFEST_VERIFICATION_BLOCK_MISMATCH');
+  // `current` carries the trusted pins (the deployed bytes and authority must
+  // equal them), so one field-by-field comparison also checks candidate vs pins.
+  const fields = <T extends object>(candidate: T, actual: T, message: (field: string) => string) => {
+    for (const field of Object.keys(actual) as (keyof T & string)[]) if (!SNAPSHOT.has(field)) requireEqual(candidate[field], actual[field], message(field));
+  };
+  const programErrors: Record<string, string> = { address: 'MANIFEST_PROGRAM_ID_MISMATCH', buildSha256: 'MANIFEST_PROGRAM_HASH_MISMATCH',
+    buildBytes: 'MANIFEST_PROGRAM_HASH_MISMATCH', upgradeAuthority: 'MANIFEST_UPGRADE_AUTHORITY_MISMATCH' };
+  for (const name of names) fields(manifest.programs[name], current.programs[name], f => `${programErrors[f] ?? 'MANIFEST_PROGRAM_METADATA_MISMATCH'}:${name}`);
+  fields(manifest.pdas, current.pdas, f => `MANIFEST_PDA_MISMATCH:${f}`);
+  fields(manifest.mints.collateral, current.mints.collateral, f => `MANIFEST_MINT_${f === 'decimals' ? 'DECIMALS' : 'IDENTITY'}_MISMATCH:collateral`);
   requireEqual(manifest.deploySlot, current.deploySlot, 'MANIFEST_DEPLOY_SLOT_MISMATCH');
-  for (const field of Object.keys(current.configuration) as (keyof SolanaManifest['configuration'])[]) {
-    requireEqual(manifest.configuration[field], current.configuration[field], `MANIFEST_CONFIGURATION_MISMATCH:${field}`);
-  }
+  fields(manifest.configuration, current.configuration, f => `MANIFEST_CONFIGURATION_MISMATCH:${f}`);
   for (const [i, market] of current.markets.entries()) {
-    requireEqual(manifest.markets[i]!.marketCore, market.marketCore, 'MANIFEST_PDA_MISMATCH:marketCore');
-    requireEqual(manifest.markets[i]!.resolution, market.resolution, 'MANIFEST_PDA_MISMATCH:resolution');
-    for (const field of Object.keys(market) as (keyof typeof market)[]) requireEqual(manifest.markets[i]![field], market[field], `MANIFEST_MARKET_IDENTITY_MISMATCH:${field}`);
+    fields(manifest.markets[i]!, market, f => f === 'marketCore' || f === 'resolution' ? `MANIFEST_PDA_MISMATCH:${f}` : `MANIFEST_MARKET_IDENTITY_MISMATCH:${f}`);
   }
-  requireEqual(manifest.addressLookupTables, current.addressLookupTables, 'MANIFEST_ALT_IDENTITY_MISMATCH');
 }

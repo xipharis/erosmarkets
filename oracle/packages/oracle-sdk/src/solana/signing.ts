@@ -9,7 +9,8 @@ import {
 import { getObservationArgsEncoder, type ObservationArgsArgs } from '@eros/solana-clients/engine'
 import { hexToBytes, keccak256 } from 'viem'
 
-export type SolanaOracleDomain = { programAddress: Address; clusterTag: ReadonlyUint8Array; version?: number }
+/** `programAddress` is the verifying program: the oracle for panel/reviewed digests, the engine for observations. */
+export type SolanaSigningDomain = { programAddress: Address; clusterTag: ReadonlyUint8Array; version?: number }
 export type SignedDigest = { signer: Address; message: Uint8Array; signature: Uint8Array }
 export type SignaturePurpose = 'panel' | 'reviewed' | 'observation'
 
@@ -20,20 +21,20 @@ async function sha256(...parts: ReadonlyUint8Array[]): Promise<Uint8Array> {
   return new Uint8Array(await crypto.subtle.digest('SHA-256', bytes))
 }
 
-export function signatureDomain(domain: SolanaOracleDomain, purpose: SignaturePurpose): Promise<Uint8Array> {
+export function signatureDomain(domain: SolanaSigningDomain, purpose: SignaturePurpose): Promise<Uint8Array> {
   if (domain.clusterTag.length !== 32) throw new RangeError('clusterTag must be 32 bytes')
   return sha256(new TextEncoder().encode(`eros:${purpose}`), getAddressEncoder().encode(domain.programAddress),
     domain.clusterTag, getU32Encoder().encode(domain.version ?? 1))
 }
 
-const digest = async (domain: SolanaOracleDomain, purpose: SignaturePurpose, payload: ReadonlyUint8Array) =>
+const digest = async (domain: SolanaSigningDomain, purpose: SignaturePurpose, payload: ReadonlyUint8Array) =>
   sha256(await signatureDomain(domain, purpose), payload)
 
-export const panelResultDigest = (domain: SolanaOracleDomain, payload: PanelResultArgs) =>
+export const panelResultDigest = (domain: SolanaSigningDomain, payload: PanelResultArgs) =>
   digest(domain, 'panel', getPanelResultEncoder().encode(payload))
-export const reviewedProposalDigest = (domain: SolanaOracleDomain, payload: ReviewedProposalArgs) =>
+export const reviewedProposalDigest = (domain: SolanaSigningDomain, payload: ReviewedProposalArgs) =>
   digest(domain, 'reviewed', getReviewedProposalEncoder().encode(payload))
-export const observationDigest = (domain: SolanaOracleDomain, payload: ObservationArgsArgs) =>
+export const observationDigest = (domain: SolanaSigningDomain, payload: ObservationArgsArgs) =>
   digest(domain, 'observation', getObservationArgsEncoder().encode(payload))
 
 async function sign(signer: MessagePartialSigner, message: Uint8Array): Promise<SignedDigest> {
@@ -43,11 +44,11 @@ async function sign(signer: MessagePartialSigner, message: Uint8Array): Promise<
   return { signer: signer.address, message, signature: Uint8Array.from(signature) }
 }
 
-export const signPanelResult = async (signer: MessagePartialSigner, domain: SolanaOracleDomain, payload: PanelResultArgs) =>
+export const signPanelResult = async (signer: MessagePartialSigner, domain: SolanaSigningDomain, payload: PanelResultArgs) =>
   sign(signer, await panelResultDigest(domain, payload))
-export const signReviewedProposal = async (signer: MessagePartialSigner, domain: SolanaOracleDomain, payload: ReviewedProposalArgs) =>
+export const signReviewedProposal = async (signer: MessagePartialSigner, domain: SolanaSigningDomain, payload: ReviewedProposalArgs) =>
   sign(signer, await reviewedProposalDigest(domain, payload))
-export const signObservation = async (signer: MessagePartialSigner, domain: SolanaOracleDomain, payload: ObservationArgsArgs) =>
+export const signObservation = async (signer: MessagePartialSigner, domain: SolanaSigningDomain, payload: ObservationArgsArgs) =>
   sign(signer, await observationDigest(domain, payload))
 
 /** One precompile instruction with a shared digest, immediately before its program instruction. */
@@ -91,7 +92,7 @@ export function validateEvidenceUri(uri: string, expectedHash: ReadonlyUint8Arra
   return bytes
 }
 
-export async function panelResultInstructions(signer: MessagePartialSigner, domain: SolanaOracleDomain, p: PanelResultArgs,
+export async function panelResultInstructions(signer: MessagePartialSigner, domain: SolanaSigningDomain, p: PanelResultArgs,
   evidenceURI: string, accounts: Omit<SubmitPanelResultInput, 'p' | 'evidenceUri' | 'program'>): Promise<readonly Instruction[]> {
   const evidenceUri = validateEvidenceUri(evidenceURI, p.evidenceUriHash)
   return [ed25519Instruction([await signPanelResult(signer, domain, p)]),
@@ -99,7 +100,7 @@ export async function panelResultInstructions(signer: MessagePartialSigner, doma
 }
 
 /** Pass the complete pair to chain.buildTx with the market's ALT when its signed wire size requires one. */
-export async function reviewedProposalInstructions(signers: readonly MessagePartialSigner[], domain: SolanaOracleDomain, p: ReviewedProposalArgs,
+export async function reviewedProposalInstructions(signers: readonly MessagePartialSigner[], domain: SolanaSigningDomain, p: ReviewedProposalArgs,
   evidenceURI: string, accounts: Omit<SubmitReviewedProposalInput, 'p' | 'evidenceUri' | 'program'>): Promise<readonly Instruction[]> {
   const evidenceUri = validateEvidenceUri(evidenceURI, p.evidenceUriHash)
   return [ed25519Instruction(await Promise.all(signers.map(signer => signReviewedProposal(signer, domain, p)))),

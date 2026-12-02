@@ -5,11 +5,9 @@ import { address, createKeyPairSignerFromPrivateKeyBytes, getAddressDecoder, get
 import { getPanelResultDecoder, getReviewedProposalDecoder, getSubmitPanelResultInstructionDataDecoder } from '@eros/solana-clients/oracle'
 import {
   ed25519Instruction, panelResultDigest, reviewedProposalDigest, signPanelResult, signReviewedProposal,
-  signatureDomain, validateEvidenceUri, renderSolanaClaim, solanaWorstCaseLength, SolanaIndexerClient, panelResultInstructions,
+  signatureDomain, validateEvidenceUri, renderSolanaClaim, solanaWorstCaseLength, panelResultInstructions,
 } from '../src/solana'
 import { worstCaseLength, type ClaimFields } from '../src/claim'
-import { bond as evmBond } from '../src/bond'
-import { bond as solanaBond } from '../src/solana'
 import { getAddress, keccak256, toBytes } from 'viem'
 
 const bytes = (hex: string) => Uint8Array.from(Buffer.from(hex, 'hex'))
@@ -64,7 +62,7 @@ test('sdk_signing_matches_cp07_vectors_and_self_contained_precompile_layout', as
   expect(new TextDecoder().decode(getSubmitPanelResultInstructionDataDecoder().decode(pair[1].data!).evidenceUri)).toBe(uri)
 })
 
-test('solana_claim_changes_only_the_approved_chain_tokens_and_reuses_bond_math', () => {
+test('solana_claim_changes_only_the_approved_chain_tokens', () => {
   const vector = JSON.parse(readFileSync(new URL('../../../vectors/claim.json', import.meta.url), 'utf8')).vectors.find((v: { rendered: unknown; l1Url: string }) => v.rendered && !v.l1Url)
   const f: ClaimFields = { ...vector.fields, chainId: BigInt(vector.fields.chainId), tau: BigInt(vector.fields.tau) }
   const programAddress = getAddressDecoder().decode(bytes(vectors[0].program))
@@ -75,16 +73,4 @@ test('solana_claim_changes_only_the_approved_chain_tokens_and_reuses_bond_math',
   expect(evm).toContain(identity)
   expect(rendered).toBe(evm.replace(identity, `(chain ${chainSelector}, oracle ${programAddress})`))
   expect(solanaWorstCaseLength(vector.template, 12, 23, 0)).toBe(worstCaseLength(vector.template, 12, 23, 0) + 2n)
-  expect(solanaBond).toBe(evmBond)
-})
-
-test('solana_indexer_progress_preserves_slot_width_and_genesis_identity', async () => {
-  const genesisHash = getAddressDecoder().decode(bytes(vectors[0].program))
-  const value = { genesisHash, progressSlot: '9007199254740993', sourceSlot: '9007199254740994', isReady: true }
-  const make = (meta: unknown) => new SolanaIndexerClient('https://indexer.invalid', { chain: 'solana', genesisHash },
-    (async () => Response.json({ data: { _meta: [meta] } })) as unknown as typeof fetch)
-  expect(await make(value).progress()).toEqual({ ...value, progressSlot: 9007199254740993n, sourceSlot: 9007199254740994n })
-  for (const patch of [{ genesisHash: 'wrong' }, { progressSlot: -1 }, { sourceSlot: '0' }, { progressSlot: 9007199254740992 }]) {
-    await expect(make({ ...value, ...patch }).progress()).rejects.toThrow('indexer: invalid Solana progress')
-  }
 })

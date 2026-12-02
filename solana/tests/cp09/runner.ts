@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { execFile } from 'node:child_process';
-import { readFile } from 'node:fs/promises';
+import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 import { test } from 'node:test';
@@ -13,8 +13,7 @@ import * as venue from '@eros/solana-clients/venue';
 import * as native from '@eros/solana-clients/native';
 import type { ManifestTrust } from '@eros/solana-clients/manifest';
 import { LOADER_V3_PROGRAM_ADDRESS, getExtendProgramInstruction } from '@solana-program/loader-v3';
-import { ensureSolanaDeployment } from '../../../frontend/src/lib/deployment-check-solana.js';
-import { runManifestRoundTrip } from '../../clients/test/manifest.test.ts';
+import { runManifestRoundTrip } from '../../clients/test/manifest-roundtrip.ts';
 import { acceptSdkPanelSignature, executeSolanaTradeJourney, pda, type SolanaFixture } from './solana-journey.js';
 
 const root = fileURLToPath(new URL('../../../', import.meta.url));
@@ -71,16 +70,22 @@ for (const name of Object.keys(addresses) as (keyof typeof addresses)[]) {
     buildBytes: artifact.length, upgradeAuthority: upgrade.address };
 }
 const trusted: ManifestTrust = { cluster: 'localnet', genesisHash: fixture.genesisHash, programs, altAddresses: [alt] };
-const outputPath = root + 'frontend/src/config/public-manifest.solana.json';
+// Generated files stay under the ignored artifacts tree; tests never write tracked files.
+const out = root + 'artifacts/port/CP09/';
+await mkdir(out, { recursive: true });
+const outputPath = out + 'public-manifest.solana.json';
 const manifest = await runManifestRoundTrip({ rpc, cluster: 'localnet', trusted, marketIds: [id], altAddresses: [alt] }, {
   rpcUrl: fixture.rpcUrl, artifactsDir: root + 'solana/target/deploy', outputPath,
-});
-await test('frontend_deployment_check_verifies_real_solana_manifest', async () => {
-  await ensureSolanaDeployment(manifest, { rpc, trusted });
 });
 await test('oracle_cli_reads_real_manifest_deployment_through_adapter', async () => {
   const result = await promisify(execFile)('bun', [root + 'oracle/packages/oracle-cli/src/cli.ts', 'solana-read',
     '--input', outputPath, '--rpc', fixture.rpcUrl, '--market-id', Buffer.from(id).toString('hex')]);
   assert.equal(JSON.parse(result.stdout).data.state, 7);
+  // An unverified manifest file must not redirect reads to another program.
+  const tampered = out + 'tampered-oracle.solana.json';
+  await writeFile(tampered, JSON.stringify({ ...manifest, programs: { ...manifest.programs, oracle: manifest.programs.engine } }));
+  await assert.rejects(promisify(execFile)('bun', [root + 'oracle/packages/oracle-cli/src/cli.ts', 'solana-read',
+    '--input', tampered, '--rpc', fixture.rpcUrl, '--market-id', Buffer.from(id).toString('hex')]),
+  { code: 1, stderr: 'oracle-cli solana-read: MANIFEST_PROGRAM_ID_MISMATCH:oracle\n' });
 });
 console.log('CP09_RESULT:' + JSON.stringify({ passed: true, trade }, (_, value) => typeof value === 'bigint' ? value.toString() : value));

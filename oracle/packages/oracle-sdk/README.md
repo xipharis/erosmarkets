@@ -115,9 +115,6 @@ The default and `./browser` exports retain their EVM behavior. Use
 - `renderSolanaClaim` uses the CRE chain selector and base58 oracle address (SD-26).
   Bond math and feedspec evaluation are shared. `specHash` remains keccak256 over
   the EVM ABI encoding (SD-25).
-- `SolanaIndexerClient` shares the existing bounded query/pagination behavior.
-  Its CP11 progress contract uses the genesis hash and decimal-string u64 slots;
-  this SDK does not implement or deploy the indexer.
 
 Commands from the repository root:
 

@@ -12,6 +12,11 @@ const hexBytes = (value: string): Uint8Array => {
   if (typeof value !== 'string' || !/^(?:[0-9a-fA-F]{2})+$/.test(value)) throw new Error('expected nonempty bytes as hex without 0x')
   return Uint8Array.from(Buffer.from(value, 'hex'))
 }
+const purposes = {
+  panel: { codec: getPanelResultCodec(), sign: signPanelResult },
+  reviewed: { codec: getReviewedProposalCodec(), sign: signReviewedProposal },
+  observation: { codec: getObservationArgsCodec(), sign: signObservation },
+}
 const json = (value: unknown) => JSON.stringify(value, (_, v) => typeof v === 'bigint' ? v.toString() : v instanceof Uint8Array ? [...v] : v)
 
 export async function solanaCommand(command: string, options: { input: string; keypair?: string; rpc?: string; marketId?: string }): Promise<number> {
@@ -36,17 +41,13 @@ export async function solanaCommand(command: string, options: { input: string; k
     const signer = await createKeyPairSignerFromBytes(Uint8Array.from(key))
     const domain = { programAddress: address(input.programAddress), clusterTag: hexBytes(input.clusterTag) }
     const bytes = hexBytes(input.payload)
-    const codec = input.purpose === 'panel' ? getPanelResultCodec()
-      : input.purpose === 'reviewed' ? getReviewedProposalCodec()
-      : input.purpose === 'observation' ? getObservationArgsCodec() : undefined
-    if (!codec) throw new Error('purpose must be panel, reviewed or observation')
+    if (!Object.hasOwn(purposes, input.purpose)) throw new Error('purpose must be panel, reviewed or observation')
+    const entry = purposes[input.purpose as keyof typeof purposes]
     // Decode and re-encode against the shipped codec, refusing ignored trailing data.
-    const decoded = codec.decode(bytes)
-    const canonical = codec.encode(decoded as never)
+    const decoded = entry.codec.decode(bytes)
+    const canonical = entry.codec.encode(decoded as never)
     if (canonical.length !== bytes.length || canonical.some((v, i) => v !== bytes[i])) throw new Error('payload is not the canonical generated encoding')
-    const signed = input.purpose === 'panel' ? await signPanelResult(signer, domain, getPanelResultCodec().decode(bytes))
-      : input.purpose === 'reviewed' ? await signReviewedProposal(signer, domain, getReviewedProposalCodec().decode(bytes))
-      : await signObservation(signer, domain, getObservationArgsCodec().decode(bytes))
+    const signed = await entry.sign(signer, domain, decoded as never)
     const instruction = ed25519Instruction([signed])
     console.log(json({ signer: signed.signer, message: Buffer.from(signed.message).toString('hex'), signature: Buffer.from(signed.signature).toString('hex'),
       instruction: { programAddress: instruction.programAddress, data: Buffer.from(instruction.data!).toString('base64') } }))

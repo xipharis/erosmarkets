@@ -18,7 +18,7 @@ export type TradeJourney = {
   order: { lots: bigint; tick: number; isBid: boolean };
   orderPresentAfterCancel: boolean; freeAtomsAfterRelease: bigint; freeAtomsAfterWithdraw: bigint;
   initialTokenAtoms: bigint; finalTokenAtoms: bigint; confirmedTransactions: number;
-  decodedEvents: number; subscriptionEvents: number; eventsAfterUnsubscribe: number; returnDataChecked: boolean;
+  decodedEvents: number; subscriptionEvents: number; eventsAfterUnsubscribe: number; returnDataChecked?: boolean;
   computeUnits?: bigint[];
 };
 
@@ -135,10 +135,12 @@ export async function runEvmTradeJourney(): Promise<TradeJourney> {
     const stop = await chain.subscribeEvents(engine, () => { subscriptionEvents++; });
     stopSubscription = stop;
     await delay(150);
-    let confirmedTransactions = 0, decodedEvents = 0;
+    let confirmedTransactions = 0, decodedEvents = 0, engineLogs = 0;
     const transact = async (contract: { address: Address; abi: Abi }, name: string, args: readonly unknown[] = []) => {
       const response = await write(chain, contract, name, args);
       confirmedTransactions++; decodedEvents += response.receipt.events.length;
+      engineLogs += (response.receipt.raw as { logs: { address: Address }[] }).logs
+        .filter(log => log.address.toLowerCase() === engine.address.toLowerCase()).length;
       return response;
     };
     await transact(token, 'approve', [vault.address, 1_000_000n]);
@@ -163,7 +165,7 @@ export async function runEvmTradeJourney(): Promise<TradeJourney> {
     await transact(engine, 'release', [1_000_000n]);
     const freeAtomsAfterRelease = await free();
     await transact(vault, 'withdraw', [1_000_000n]);
-    for (let i = 0; subscriptionEvents === 0 && i < 40; i++) await delay(50);
+    for (let i = 0; subscriptionEvents < engineLogs && i < 200; i++) await delay(50);
     await stop();
     const before = subscriptionEvents;
     await write(admin, engine, 'requestReduceOnly', [hash('cleanup-check')]);
@@ -172,7 +174,7 @@ export async function runEvmTradeJourney(): Promise<TradeJourney> {
       order: { lots: order.size, tick: order.tick, isBid: (order.flags & 1) !== 0 },
       orderPresentAfterCancel: cancelled.size !== 0n, freeAtomsAfterRelease, freeAtomsAfterWithdraw: await free(),
       initialTokenAtoms, finalTokenAtoms: await balance(), confirmedTransactions, decodedEvents,
-      subscriptionEvents: before, eventsAfterUnsubscribe: subscriptionEvents - before, returnDataChecked: id > 0 };
+      subscriptionEvents: before, eventsAfterUnsubscribe: subscriptionEvents - before };
   } finally {
     await stopSubscription?.();
     await close(child);

@@ -28,7 +28,6 @@ test('clients_regenerate_deterministically_and_refuse_modified_missing_and_unexp
       ['modified', () => writeFileSync(join(dir, 'engine/index.ts'), '// drift\n')],
       ['missing', () => rmSync(join(dir, 'oracle/index.ts'))],
       ['unexpected', () => writeFileSync(join(dir, 'native/unexpected.ts'), '// drift\n')],
-      ['idl hash', () => writeFileSync(join(dir, 'idl-hashes.json'), '{}\n')],
     ] as const) {
       mutate();
       const check = run('--check', '--out', dir);

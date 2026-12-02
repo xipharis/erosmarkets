@@ -9,7 +9,10 @@ import { getAddressDecoder, getAddressEncoder, address } from '@solana/kit'
 test('oracle_cli_solana_sign_uses_cp07_payloads_and_never_emits_private_keys', () => {
   const dir = mkdtempSync(join(tmpdir(), 'eros-cp09-oracle-cli-'))
   try {
+    // One CP07 panel vector proves the CLI wiring (oracle-sdk checks every CP07 vector),
+    // plus the engine observation vector, which the oracle-sdk test does not sign.
     const vectors = JSON.parse(readFileSync(new URL('../../../../solana/programs/eros-oracle/vectors/signatures.json', import.meta.url), 'utf8')).vectors
+      .filter((v: { purpose: string }) => v.purpose === 'panel')
     const engine = JSON.parse(readFileSync(new URL('../../../../solana/idl/eros_engine.json', import.meta.url), 'utf8'))
     const packet = JSON.parse(readFileSync(new URL('../../../../solana/tests/fixtures/openbook-devnet-book.json', import.meta.url), 'utf8')).valid_packet.hex
     // SD-08 domain and the independently hand-packed CP08 payload, outside the SDK codecs.

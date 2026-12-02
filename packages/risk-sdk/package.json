@@ -4,12 +4,11 @@
   "private": true,
   "exports": { ".": "./src/index.ts", "./solana": "./src/solana.ts", "./src/*": "./src/*" },
   "scripts": {
-    "typecheck": "node node_modules/typescript/bin/tsc --noEmit --strict --target es2020 --module commonjs --moduleResolution node src/index.ts",
+    "typecheck": "tsc -p .",
     "test:accounting": "node node_modules/typescript/bin/tsc --target es2020 --module commonjs --strict --outDir ../../tmp/risk-sdk src/accounting.ts test/accounting.test.ts && node ../../tmp/risk-sdk/test/accounting.test.js",
     "test:read-model": "node node_modules/typescript/bin/tsc --noCheck --esModuleInterop --target es2020 --module commonjs --outDir ../../tmp/risk-sdk-b src/index.ts test/read-model.test.ts && node --test ../../tmp/risk-sdk-b/test/read-model.test.js",
-    "typecheck:solana": "tsc --noEmit --strict --skipLibCheck --target es2022 --module esnext --moduleResolution bundler src/solana.ts",
     "test:solana": "bun test test/solana.test.ts",
-    "test": "npm run typecheck && npm run test:accounting && npm run test:read-model && npm run typecheck:solana && npm run test:solana"
+    "test": "npm run typecheck && npm run test:accounting && npm run test:read-model && npm run test:solana"
   },
   "dependencies": {
     "@eros/preview-math": "file:../../solana/clients/preview-math",

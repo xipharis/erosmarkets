@@ -111,14 +111,24 @@ export async function gql<T>(url: string, query: string, variables: Record<strin
 
 export type IndexerProgress = { chainId: number; progressBlock: number; sourceBlock: number; isReady: boolean }
 
-export class IndexerQueries {
+export class IndexerClient {
   constructor(
     readonly url: string,
+    readonly chainId: number,
     private readonly fetchFn: typeof fetch = fetch,
   ) {}
 
   query<T>(query: string, variables: Record<string, unknown> = {}): Promise<T> {
     return gql<T>(this.url, query, variables, this.fetchFn)
+  }
+
+  /** Throws when the indexer does not index this chain. */
+  async progress(): Promise<IndexerProgress> {
+    const { _meta } = await this.query<{ _meta: IndexerProgress[] }>(INDEXER_PROGRESS, { chainId: this.chainId })
+    const m = _meta?.[0]
+    if (!m || m.chainId !== this.chainId || !Number.isSafeInteger(m.progressBlock) || m.progressBlock < 0
+      || !Number.isSafeInteger(m.sourceBlock) || m.sourceBlock < m.progressBlock) throw new IndexerError(`indexer: no progress for chain ${this.chainId}`)
+    return m
   }
 
   /** Bounded complete scan. Short pages can be server caps; only an empty page completes the list. */
@@ -140,19 +150,6 @@ export class IndexerQueries {
     }
     // Never return a partial list that would advance a keeper's RPC cursor.
     throw new IndexerError('indexer: page limit; complete scan unavailable')
-  }
-}
-
-export class IndexerClient extends IndexerQueries {
-  constructor(url: string, readonly chainId: number, fetchFn: typeof fetch = fetch) { super(url, fetchFn) }
-
-  /** Throws when the indexer does not index this chain. */
-  async progress(): Promise<IndexerProgress> {
-    const { _meta } = await this.query<{ _meta: IndexerProgress[] }>(INDEXER_PROGRESS, { chainId: this.chainId })
-    const m = _meta?.[0]
-    if (!m || m.chainId !== this.chainId || !Number.isSafeInteger(m.progressBlock) || m.progressBlock < 0
-      || !Number.isSafeInteger(m.sourceBlock) || m.sourceBlock < m.progressBlock) throw new IndexerError(`indexer: no progress for chain ${this.chainId}`)
-    return m
   }
 }
 

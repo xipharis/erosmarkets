@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import {
-  address, createKeyPairSignerFromBytes, createSolanaRpc, getAddressEncoder,
+  address, createKeyPairSignerFromBytes, createNoopSigner, createSolanaRpc, getAddressEncoder,
   getProgramDerivedAddress, getU32Decoder, getU32Encoder, getU256Decoder, getU256Encoder, getTransactionEncoder, isSignerRole,
   type Address, type Instruction,
 } from '@solana/kit';
@@ -15,6 +15,7 @@ import { SolanaTransactionError } from '@eros/solana-clients/errors';
 import { signObservation, ed25519Instruction, panelResultInstructions, reviewedProposalInstructions } from '@eros-oracle/oracle-sdk/solana';
 import { readSolanaSettlement } from '@eros/risk-sdk/solana';
 import { keccak256, hexToBytes } from 'viem';
+import { readFile } from 'node:fs/promises';
 import type { TradeJourney } from './journeys.js';
 
 export type SolanaFixture = {
@@ -46,12 +47,13 @@ export async function executeSolanaTradeJourney(f: SolanaFixture): Promise<Trade
   const traderIndex = await pda(program, 'trader', Uint8Array.from(getAddressEncoder().encode(core.market)),
     Uint8Array.from(getAddressEncoder().encode(owner.address)));
   const trade = { ...core, owner, book: address(f.market.book), traderIndex };
-  let confirmedTransactions = 0, decodedEvents = 0;
+  let confirmedTransactions = 0, decodedEvents = 0, engineEvents = 0;
   const computeUnits: bigint[] = [];
   const send = async (instructions: readonly Instruction[]) => {
     const tx = await chain.buildTx({ instructions, computeUnitLimit: 1_260_000 });
     const receipt = await chain.confirm(await chain.send(tx));
     confirmedTransactions++; decodedEvents += receipt.events.length;
+    engineEvents += receipt.events.filter(event => event.programAddress === program).length;
     const cu = (receipt.raw as { meta: { computeUnitsConsumed: bigint } }).meta.computeUnitsConsumed;
     computeUnits.push(cu);
     assert.ok(cu <= 1_260_000n, `transaction uses ${cu} CU`);
@@ -75,6 +77,7 @@ export async function executeSolanaTradeJourney(f: SolanaFixture): Promise<Trade
   let subscriptionEvents = 0;
   const stop = await chain.subscribeEvents({ programAddress: program }, () => { subscriptionEvents++; });
   stopSubscription = stop;
+  const windowStart = engineEvents;
   await send([engine.getDepositInstruction({ ...custody, eventAuthority, program, atoms: 1_000_000n })]);
   const depositedAtoms = initialTokenAtoms - await balance();
   assert.equal(await free(), 1_000_000n);
@@ -85,6 +88,11 @@ export async function executeSolanaTradeJourney(f: SolanaFixture): Promise<Trade
   const risk = await chain.reads({ instruction: engine.getViewAccountRiskInstruction({ ...core, trader: trader.id }),
     decoder: engine.getViewAccountRiskReturnDecoder() });
   assert.equal(getU256Decoder().decode(risk.data.cashQ), 1_000_000n * 10n ** 18n);
+  // A view needs no signature: an adapter on a noop signer reads the same data.
+  const viewer = createSolanaChain({ rpcUrl: f.rpcUrl, wsUrl: ws.toString(), signer: createNoopSigner(owner.address) });
+  const riskView = engine.getViewAccountRiskInstruction({ ...core, trader: trader.id });
+  assert.deepEqual((await viewer.reads({ instruction: riskView, decoder: engine.getViewAccountRiskReturnDecoder() })).data,
+    (await chain.reads({ instruction: riskView, decoder: engine.getViewAccountRiskReturnDecoder() })).data);
   const settlement = await readSolanaSettlement(chain, core);
   assert.equal(settlement.status, 'LIVE'); assert.equal(settlement.claimable, false);
   const placed = await send([engine.getPlaceOrderInstruction({ ...trade, args: {
@@ -104,13 +112,20 @@ export async function executeSolanaTradeJourney(f: SolanaFixture): Promise<Trade
   await send([engine.getReleaseInstruction({ ...trade, vaultAccount, atoms: 1_000_000n })]);
   const freeAtomsAfterRelease = await free();
   await send([engine.getWithdrawInstruction({ ...custody, atoms: 1_000_000n })]);
-  for (let i = 0; subscriptionEvents === 0 && i < 40; i++) await delay(50);
+  const windowEvents = engineEvents - windowStart;
+  for (let i = 0; subscriptionEvents < windowEvents && i < 200; i++) await delay(50);
   const unsubscribeStart = Date.now();
   await stop(); assert.ok(Date.now() - unsubscribeStart < 2000, 'subscription cleanup is prompt');
   const before = subscriptionEvents;
-  // A real preflight failure retains engine identity and its numeric/name pair.
+  // A real preflight failure retains the engine's IDL identity. Withdrawing 1 atom
+  // from an empty vault underflows freeAtoms (EVM: CollateralVault panic 0x11), which
+  // eros-risk maps to Arith.
+  const idl = JSON.parse(await readFile(new URL('../../idl/eros_engine.json', import.meta.url), 'utf8')) as
+    { address: string; errors: { code: number; name: string }[] };
+  const arith = idl.errors.find(error => error.name === 'Arith')!;
   const invalid = await chain.buildTx({ instructions: [engine.getWithdrawInstruction({ ...custody, atoms: 1n })] });
-  await assert.rejects(chain.send(invalid), error => error instanceof SolanaTransactionError && error.programAddress === program && !!error.identity?.name);
+  await assert.rejects(chain.send(invalid), error => error instanceof SolanaTransactionError
+    && error.programAddress === idl.address && error.code === arith.code && error.identity?.name === arith.name);
   await send([engine.getCancelAllInstruction(trade)]);
   await delay(150);
   return { depositedAtoms, allocatedAtoms, order: { lots: order.size, tick: order.tick, isBid: order.isBuy },
@@ -204,6 +219,14 @@ export async function acceptSdkPanelSignature(f: SolanaFixture): Promise<Address
   assert.ok(reviewedState.haltedAt > 0n && reviewedState.haltedAt < market.tau, 'reviewed proposal halts before T');
   assert.equal(reviewedState.voidDeadline, market.tau + BigInt(market.voidSecs));
   assert.deepEqual([...reviewedState.evidenceUri], [...new TextEncoder().encode(reviewedURI)]);
+  // EVM getSettlementStatus after a halt with no final outcome: phase HALTED,
+  // finalOutcome UNSET, finality not accepted, claims disabled.
+  const settlement = await readSolanaSettlement(chain, { market: engineAccounts.engineMarket,
+    traders: engineAccounts.engineTraders, observations: engineAccounts.engineObservations,
+    reserve: engineAccounts.engineReserve });
+  assert.deepEqual([settlement.status, settlement.claimable, settlement.data.phase, settlement.data.halted,
+    settlement.data.finalOutcome, settlement.data.oracleFinalityAccepted, settlement.data.claimsEnabled,
+    settlement.data.recoveryRequired], ['HALTED_AWAITING_OUTCOME', false, 1, true, 0, false, false, false]);
   assert.ok(reviewedReceipt.events.some(event => event.programAddress === program && event.name === 'ProposalRecorded'
     && event.data.outcome === 2 && event.data.path === 3));
   const panelComputeUnits = (receipt.raw as { meta: { computeUnitsConsumed: bigint } }).meta.computeUnitsConsumed;

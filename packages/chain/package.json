@@ -27,7 +27,7 @@
   "scripts": {
     "build": "tsc -p tsconfig.json",
     "typecheck": "tsc -p tsconfig.json --noEmit",
-    "test": "npm --prefix ../../solana/tests/cp09 test"
+    "test": "node --test test/*.test.ts && npm --prefix ../../solana/tests/cp09 test"
   },
   "dependencies": {
     "@eros/solana-clients": "file:../../solana/clients",

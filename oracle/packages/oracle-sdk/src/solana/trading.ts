@@ -1,12 +1,15 @@
-import { address, getProgramDerivedAddress } from '@solana/kit'
+import { getBase16Encoder, getProgramDerivedAddress } from '@solana/kit'
 import type { SolanaChain } from '@eros/chain/solana'
-import { getOracleConfigDecoder, getResolutionDecoder } from '@eros/solana-clients/oracle'
+import { EROS_ORACLE_PROGRAM_ADDRESS, findResolutionPda, getOracleConfigDecoder, getResolutionDecoder } from '@eros/solana-clients/oracle'
 import { parseSolanaManifest } from '@eros/solana-clients/manifest'
 
-/** Solana reads use the canonical manifest and the shared chain transport. */
+/** Solana reads use the canonical manifest and the shared chain transport. The
+ *  manifest is not verified here, so reads go only to the shipped oracle program
+ *  and derive account addresses instead of trusting the file's. */
 export function createSolanaOracleClient(chain: SolanaChain, input: unknown) {
   const manifest = parseSolanaManifest(input)
-  const programAddress = address(manifest.programs.oracle.address)
+  const programAddress = EROS_ORACLE_PROGRAM_ADDRESS
+  if (manifest.programs.oracle.address !== programAddress) throw new Error('MANIFEST_PROGRAM_ID_MISMATCH:oracle')
   function market(marketId: string) {
     const id = marketId.replace(/^0x/, '').toLowerCase()
     const found = manifest.markets.find(value => value.marketId === id)
@@ -26,7 +29,8 @@ export function createSolanaOracleClient(chain: SolanaChain, input: unknown) {
     },
     async resolution(marketId: string) {
       await network()
-      return chain.reads({ address: address(market(marketId).resolution), decoder: getResolutionDecoder(), expectedOwner: programAddress })
+      const [resolution] = await findResolutionPda({ marketId: getBase16Encoder().encode(market(marketId).marketId) })
+      return chain.reads({ address: resolution, decoder: getResolutionDecoder(), expectedOwner: programAddress })
     },
   }
 }

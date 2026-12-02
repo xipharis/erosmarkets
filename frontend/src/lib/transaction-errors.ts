@@ -1,5 +1,5 @@
 import { BaseError, ContractFunctionRevertedError, decodeErrorResult, parseAbi } from "viem";
-import { SolanaTransactionError } from "@eros/solana-clients/errors";
+import type { SolanaTransactionError } from "@eros/solana-clients/errors";
 
 export type TransactionErrorContext = { functionName?: string };
 
@@ -45,8 +45,10 @@ function knownMessage(name: string, context?: TransactionErrorContext): string |
 
 /** Explain verified contract errors; preserve existing wallet, RPC and unknown-error messages. */
 export function revertMessage(e: unknown, context?: TransactionErrorContext): string {
-  if (e instanceof SolanaTransactionError) {
-    return (e.identity && knownMessage(e.identity.name, context)) ?? e.message;
+  // Structural check (type-only import) keeps the Solana error table out of the EVM bundle.
+  if (e instanceof Error && (e as Partial<SolanaTransactionError>).chain === "solana") {
+    const { identity } = e as SolanaTransactionError;
+    return (identity && knownMessage(identity.name, context)) ?? e.message;
   }
   if (e instanceof BaseError) {
     const reverted = e.walk((cause) => cause instanceof ContractFunctionRevertedError);
