@@ -51,6 +51,7 @@ Status values: `proposed` (chosen by the agent, conservative, no approval needed
     - liquidation examinations 1 → 3 (SD-03c)
     - rollover pages 2 → 4 (SD-03d)
     - new batch bounds (SD-03e)
+- **CP07 final snapshot:** the approved work bounds are unchanged. Fresh SBF measurements are 1,228,275 CU for the single order (12.27% headroom), 1,176,058 for liquidation (16.00%), 1,194,476 for the batch (14.68%) and 1,125,273 for four rollover pages (19.62%). `cu-check.sh` now enforces at least 10% headroom as well as snapshot +5%; it also covers all 50 oracle/venue instructions, whose largest measured transaction is 111,793 CU.
 - **Tests:** `taker_with_max_fills_failing_makers_fits_cu_limit` (CP05), `sweep_chunk_at_max_accounts_fits_cu_limit` (CP05), `liquidation_at_max_examinations_fits_cu_limit` (CP05).
 - **Approval:** only if a default or maximum must fall. **Status:** proposed.
 
@@ -59,7 +60,7 @@ Status values: `proposed` (chosen by the agent, conservative, no approval needed
 - **Solana (measured, `tests/math-bench`, Agave 4.1.2 runtime via LiteSVM 0.15.2):**
   - one admission check ≈ 89,000 CU;
   - one halving ≈ 47,000 CU (11 halvings = 519,032 CU);
-  - a 2^40-lot request that needs 41 halvings **exceeds the 1.4M CU transaction cap** and fails (pinned by case 12 of `every_kernel_workload_fits_and_reports_compute_units`).
+  - a 2^40-lot request that needs 41 halvings **exceeded the 1.4M CU transaction cap** in CP02. After the CP06 fast paths it costs 1,210,999 CU on its own (case 12 of `every_kernel_workload_fits_and_reports_compute_units`, now asserted to fit). The on-chain cap stays 8 halvings, because a taker also fills.
 - **Options for CP05:**
   - (a) Cap on-chain halvings at what fits (≈ 20 after the instruction's other work). Larger requests are rejected with `BelowMinSize` if no size passes within the cap.
   - (b) The client computes the safe size off-chain with the same kernel (the preview package) and submits it. On-chain, the program checks that one size (one admission, ≈ 89k CU) plus at most a few halvings.
@@ -122,13 +123,23 @@ Status values: `proposed` (chosen by the agent, conservative, no approval needed
 - **Tests:** `spec_hashes_equal_the_viem_abi_encoding` (CP07).
 - **Approval:** no. **Status:** proposed.
 
+### SD-27 · Trust-set committees: at most 16 members
+- **EVM:** `TrustSetInput.committee` is an unbounded, strictly ascending `address[]`, and member revocations are a mapping (`_memberRevoked[setId][member]`).
+- **Solana:**
+  - A trust set is one account (`["trust_set", id]`), and `create_trust_set` carries the whole committee in one 1,232-byte transaction.
+  - Revocations are a bit map over committee positions.
+- **Chosen:** at most `MAX_COMMITTEE` = 16 members (32 bytes each, so 512 bytes of instruction data), revocations a `u16` bit map. A longer committee is refused as `BadTrustSet(5)`, the committee rule. The approved threshold cap is separately measured and recorded in SD-30; the membership cap stays 16. Creating a full committee uses a versioned transaction with an address lookup table (SD-14).
+- **Spec:** oracle plan Appendix C.3 (trust sets).
+- **Tests:** `trust_sets_are_created_activated_and_revoked_and_watchdogs_beat` (CP07), which refuses 17 members with code 5.
+- **Approval:** **yes**. This adds a numeric bound the EVM does not have; the owner approved a cap of 16 on 2026-11-30. **Status:** approved.
+
 ### SD-26 · Claim tokens `{{CHAIN_ID}}` and `{{ORACLE}}` on Solana
 - **EVM:** `{{CHAIN_ID}}` renders `block.chainid` (bounded at 20 digits) and `{{ORACLE}}` the oracle's checksummed address (42 characters) in the claim the venue asserts; the registry bounds the worst-case claim length with those sizes.
 - **Solana:** `{{CHAIN_ID}}` renders the CRE chain selector of the cluster (a u64: at most 20 digits, the same bound) and `{{ORACLE}}` the eros-oracle program id in base58 (at most 44 characters). The template rules are unchanged; the worst case is exactly 2 bytes longer, so a listing at the `maxClaimBytes` edge is refused 2 bytes earlier (conservative).
 - **Reason:** Solana has no chain id or 20-byte address.
 - **Spec:** oracle plan §6.3 rule 6, §6.4 (claim).
 - **Tests:** `claim_templates_and_worst_case_lengths_follow_the_token_rules` (CP07).
-- **Approval:** **needed**. The worst-case claim bound is 2 bytes tighter than EVM, and the README requires owner approval to narrow a numeric bound (CP05–CP07 audit, 2026-11-30). Asked 2026-11-30. **Status:** proposed, awaiting owner approval.
+- **Approval:** **yes**. The owner approved the two-byte tighter worst-case claim bound on 2026-11-30. **Status:** approved.
 
 ### SD-04 · Code-store factory and code hashes → one program, verifiable builds, upgrade authority
 - **EVM:** each market is a new contract created from code split across `EngineCodeStore` + `EngineCodeStoreTail` (Monad's 128 KiB limit). `MarketFactory` checks the creation-code hash; the manifest pins each contract's `codehash`.
@@ -171,10 +182,10 @@ Status values: `proposed` (chosen by the agent, conservative, no approval needed
   - The signed message is `sha256(domain || borsh(payload))`, where `domain = sha256("eros:" || purpose || program_id || cluster_tag || version)`.
   - Verification introspects the **Ed25519 precompile** instruction in the same transaction, checking the exact instruction index, offsets, public key and message bytes.
   - `monadChainSelector` becomes the Solana cluster tag for EIP-712 domains, and the **CRE Solana chain selector** for CRE reports (devnet `16423721717087811551`, per the CRE Solana guide, updated 2026-10-19).
-  - The vectors in `oracle/vectors/eip712.json` and `panel-sig.json` are regenerated by an independent TS signer (CP07).
+  - `solana/scripts/oracle_sig_vectors.ts` independently encodes the Borsh payload/domain and signs with Node Ed25519; public vectors are stored under `solana/programs/eros-oracle/vectors/`. Rust checks exact digests, real precompile acceptance and mutations of payload/key/domain/offsets.
 - **Alternatives:** keep secp256k1 through the `secp256k1_recover` syscall (rejected: non-native keys and wallets, higher CU, and no benefit once the services are re-keyed anyway).
 - **CP04/CP05 implementation:** for price observations, `domain = sha256("eros:" || "observation" || program_id || cluster_tag || version)` with version 1 as u32 little-endian, and the signed message is `sha256(domain || payload)`, the payload being the observation's fixed 280-byte encoding (equal to the Borsh encoding of `ObservationArgs`, and carrying the market id). The cluster tag is `Global.cluster_tag`, set by `initialize_global` from its argument (nonzero; from the deployment manifest, never a constant in code). The engine stores the domain when the market is created and derives the message itself; `submit_observation` refuses any signed digest that is not this observation's own (`BadSignature`), and the program verifies the ed25519 signature over the same bytes (`BadSignatureInstruction` otherwise). Both use `eros_risk::pricing::{observation_domain, observation_message}`.
-- **Tests:** `observation_signed_for_other_market_or_cluster_is_rejected` (CP05), `panel_signature_replay_across_markets_is_rejected` (CP07), `ed25519_ix_with_mismatched_offsets_is_rejected` (CP07), `a_signature_over_any_other_observation_or_market_is_refused` (CP04).
+- **Tests:** `observation_signed_for_other_market_or_cluster_is_rejected` (CP05), `a_signed_panel_result_routes_post_t_markets` (CP07), `independent_ts_signatures_bind_payload_key_domain_and_offsets` (CP07), `a_signature_over_any_other_observation_or_market_is_refused` (CP04).
 - **Approval:** no. **Status:** proposed.
 
 ### SD-09 · Vault ↔ engine callbacks become single instructions; reentrancy lock
@@ -183,20 +194,16 @@ Status values: `proposed` (chosen by the agent, conservative, no approval needed
 - **Tests:** `allocate_updates_vault_and_market_ledgers_atomically` (CP05), `deposit_allocate_trade_release_withdraw_conserves_atoms` (CP05).
 - **Approval:** no. **Status:** proposed.
 
-### SD-10 · CRE `onReport`: forwarder identity on Solana
-- **EVM:** `onReport(metadata, report)` from the KeystoneForwarder. `_authenticateReport` checks the forwarder and decodes the workflow id and owner from `metadata` against the pinned trust set (production path). The sim path checks the sim forwarder plus `tx.origin` as an allowlisted relayer.
-- **Solana** (CRE Solana guide, updated 2026-10-19):
-  - The Keystone Forwarder program CPIs the receiver's `on_report(metadata: Vec<u8>, report: Vec<u8>)`.
-  - The accounts are `state` (forwarder-owned) and `forwarder_authority` (a signer PDA from `["forwarder", forwarder_state, receiver_program]`), followed by the receiver's own accounts.
-  - The receiver re-derives the PDA to prove the caller is the forwarder.
-  - **The guide doesn't document the `metadata` layout or how to verify the workflow id and owner.**
-- **Chosen (until confirmed):**
-  - Verify the forwarder program id and state from the trust set, and the authority PDA.
-  - Keep every report-content check (version, chain selector, oracle id, outcome, spec hash, observation window, state).
-  - CP07 must establish the workflow-identity check from Chainlink's Solana forwarder source or docs before production use.
-  - **Sim mode:** the mock forwarder's program and state, plus a relayer that must sign the transaction, only while `sim_mode`.
-- **Tests:** `on_report_from_wrong_forwarder_authority_is_rejected` (CP07), `on_report_replay_is_rejected_by_state` (CP07), `sim_reports_rejected_after_lock_production` (CP07).
-- **Approval:** no for devnet sim. Production use is blocked until workflow identity is verified. **Status:** proposed (open question).
+### SD-10 · CRE `onReport`: authenticated forwarder and workflow on Solana
+- **EVM:** `onReport(metadata, report)` authenticates the forwarder and pinned workflow ID/owner/name. The sim path checks the mock forwarder plus an allowlisted `tx.origin`.
+- **Solana:** the receiver takes forwarder state and signer authority first, then its own accounts. It pins both the state key and its owner program, and verifies authority PDA `["forwarder", state, receiver_program]`. A different state initialized on the same forwarder cannot authenticate.
+- **Verified metadata:** the pinned upstream Keystone source passes `raw_report[45..109]`. Those 64 bytes are workflow ID `[0..32]`, name `[32..42]`, owner `[42..62]` and report ID `[62..64]`. The receiver checks the first three against the market's pinned trust set and its live workflow slots. It requires exactly 64 bytes (EVM accepts at least 62), matching the Solana forwarder contract. Sources: [forwarder call](https://github.com/smartcontractkit/chainlink-solana/blob/a4c4e8a1be29faf2045bfdbb649587cd62fb6dea/contracts/programs/keystone-forwarder/src/lib.rs#L293-L298), [metadata fields](https://github.com/smartcontractkit/chainlink-solana/blob/a4c4e8a1be29faf2045bfdbb649587cd62fb6dea/contracts/programs/keystone-forwarder/src/utils.rs#L30-L39).
+- **Report:** the bare 114-byte Borsh `ReportV1` carries version, cluster selector, market id, outcome, observed-at time, value hash and spec hash. It omits the redundant oracle program id: the forwarder's signed account hash includes its authority PDA, derived from the receiver program id; the receiver independently verifies that signer for `crate::ID`. Changing the target program and its authority without changing the signed envelope fails `InvalidAccountHash`. Chain selector and market id remain explicit and checked. `evidence_hash` is keccak256 of the exact 114-byte payload, excluding the envelope; this replaces EVM ABI report encoding. Sources: [signed account-hash verification](https://github.com/smartcontractkit/chainlink-solana/blob/a4c4e8a1be29faf2045bfdbb649587cd62fb6dea/contracts/programs/keystone-forwarder/src/lib.rs), [receiver authority constraint](https://github.com/smartcontractkit/chainlink-solana/blob/a4c4e8a1be29faf2045bfdbb649587cd62fb6dea/contracts/programs/keystone-forwarder/src/context.rs).
+- **Measured CRE limit:** the initial 146-byte payload produced a 291-byte raw report and the real CLI rejected it against the 265-byte Solana chain-write limit. The compact format is 259 bytes: 109 bytes of CRE header/metadata + 32-byte account hash + four-byte payload length + 114-byte payload. The actual CLI broadcast passes with its default limits enabled; no limit was disabled or raised.
+- **Simulation:** only an oracle initialized with devnet CRE selector `16423721717087811551` starts with simulation enabled. Local fixtures use the same selector. Other selectors start sealed. The program cannot read a genesis hash, so the upgrade authority must supply the correct deployment-manifest selector. Governance pins a mock program/state pair and `["sim_relayer", transmitter]` entries. The mock strips CPI signer flags; the receiver therefore checks the top-level mock report instruction's signed transmitter through the instructions sysvar. The pinned trust set must be non-production. `lock_production` requires an active production set with a live workflow, clears the mock pair, and permanently disables the sim setters; repeated locking is harmless.
+- **Tests:** `simulated_yes_and_no_finalize_via_the_engine` (CP07), `disputed_cre_no_is_rejected_then_two_committee_members_finalize_yes` (CP07), `pinned_workflow_rotation_and_all_report_fields_gate_the_proposal` (CP07), `lock_requires_current_live_production_workflow_and_permanently_seals_sim_settings` (CP07), `deployment_without_devnet_selector_starts_with_sim_sealed` (CP07). Real engine, SPL and oracle/venue SBF; the transport is Chainlink's official mock forwarder built from the source revision above with a pinned lockfile. Production metadata rejection tests use unsigned mock metadata; they do not claim a production DON signature.
+- **Real CRE CLI:** after the owner refreshed authentication, `solana/scripts/cre/simulate.sh` → 0 on 2026-11-30. It builds/typechecks the workflow, exports a pending market, starts Agave 4.1.2 and runs CRE v1.36.0 `workflow simulate --broadcast` with default limits enabled. The oracle accepts the local broadcast and its full resolution-account data matches the expected proposal. The CLI requires a disposable EVM identity even for this Solana-only workflow; no EVM transaction is sent. Production DON delivery remains a deployment check, not a claim of this simulation.
+- **Approval:** no new economic or trust policy; the workflow-identity source question is resolved and the local CLI broadcast is verified. **Status:** proposed.
 
 ### SD-11 · UMA OOv3 + DVM → `eros-venue` optimistic venue (trust-model change)
 - **EVM:**
@@ -219,8 +226,24 @@ Status values: `proposed` (chosen by the agent, conservative, no approval needed
   - Viable choices:
     - **(A)** `eros-venue` with OOv3 semantics and the Eros arbiter multisig. Same trust as today's Monad testnet; one chain.
     - **(B)** a UMA hub on an EVM chain, with settled outcomes relayed to `eros-oracle` by Chainlink CRE (EVM log trigger → Solana write, both CRE capabilities). This gives real UMA DVM arbitration on mainnet, but adds a second chain, relay latency and EVM-side bonds, and it is still sandbox-arbitrated on testnet.
+- **CP07 (piece 6), as built:**
+  - `assert_outcome` is permissionless, as OOv3 `assertTruth`: any payer funds a bond of at least `minimum_bond`. The oracle trusts only the assertion ids it records itself.
+  - The id is `keccak256(market_id ‖ n)`.
+  - `dispute`: anyone, with a matching bond, before liveness ends.
+  - `arbiter_resolve`: the arbiter only.
+  - `try_settle` never fails on an assertion it cannot settle yet. Undisputed after liveness, the bond goes back to the asserter. Disputed and resolved, the winner gets 2 × bond less the burned share of the loser's (OOv3 `burnedBondPercentage`, 50%), which is burned from the SPL mint supply (owner decision, SD-28).
+  - The arbiter key is bound once at initialization. The deployment binds a multisig controller whose membership/proposals are managed externally (CP14), as the oracle's governance signer delegates treasury timelocks to its controller. EVM `Ownable` handover functions/events do not exist in the venue itself; changing to a different controller address requires an upgrade. The keypair fixtures prove signer enforcement, not a deployed multisig/timelock policy.
+  - EVM sandbox price-request/answer events become `AssertionDisputed`/`AssertionResolved`; reads use the assertion's disputed, resolved and truthful fields. There is no separate requester contract or callback.
 - **Tests:** `undisputed_assertion_settles_after_liveness` (CP07), `disputed_assertion_resolved_by_arbiter_moves_bonds` (CP07), `non_arbiter_cannot_resolve_dispute` (CP07).
 - **Approval:** **yes**. On 2026-11-29 the owner chose **(A) only, for now**: `eros-venue` with OOv3 semantics and the Eros arbiter multisig. (B) isn't planned; any later change is a new owner decision. **Status:** approved.
+
+### SD-28 · The losing bond share is an SPL supply burn
+- **EVM:** UMA OOv3 names the share `burnedBondPercentage`, but pays it to UMA's Store as an oracle fee (`OptimisticOracleV3.sol`, disputed settlement).
+- **Solana:** `eros-venue::try_settle` transfers the winner's payout and burns the losing bond's share directly from escrow through SPL Token. At 50%, the winner receives 1.5 × bond and the mint supply falls by 0.5 × bond. Undisputed settlement returns the bond without a burn. The fee account is removed.
+- **Reason:** the owner explicitly chose an SPL token burn instead of the previously implemented arbiter fee transfer.
+- **Alternatives:** retain the arbiter fee account (declined by the owner).
+- **Tests:** `disputed_assertion_resolved_by_arbiter_moves_bonds` (CP07) checks the winner balance, reduced mint supply, empty escrow and settlement once; `undisputed_assertion_settles_after_liveness` (CP07) covers the bond return.
+- **Approval:** **yes**. Owner chose “Burn the SPL tokens” on 2026-11-30. **Status:** approved.
 
 ### SD-12 · Kuru spot books → a Solana order-book DEX (native market)
 - **EVM:** native YES/NO ERC-20s trade on Kuru books; the perp index reads the Kuru YES price.
@@ -240,17 +263,29 @@ Status values: `proposed` (chosen by the agent, conservative, no approval needed
   - A transaction is at most 1232 bytes: signatures, account keys and instruction data together.
   - Clients use **address lookup tables** for fixed accounts.
   - Batch maxima are derived from the byte budget and enforced on-chain with a typed error. `batch` is already bounded by `maxBatchActions`.
-  - Committee threshold signatures each need an Ed25519 precompile entry (~144 B with the message).
-  - Keeper batches pass markets as remaining accounts, and each item reports its own result.
+  - Committee signatures share one 32-byte digest in one Ed25519 instruction; each additional signature needs 110 bytes (14-byte offsets, 32-byte public key and 64-byte signature).
+  - Keeper routing lives in `eros-keeper-client`: one independently signed/confirmed transaction per id, with an ordered result for each. Solana CPI errors abort the entire transaction, so an on-chain wrapper cannot emulate EVM try/catch.
 - **CP05, measured:** the book bounds a batch at `maxBatchActions = min(maxFills, 32)` (as EVM), so with `maxFills` = 4 (SD-03b) a batch held 4 actions; a 4-place batch was 642 bytes and 248,217 CU, and a fifth action was refused (`BatchActionLimit`). The program's own `MAX_BATCH` (16) is only an instruction-data bound above that.
 - **CP06:** `maxFills` is 8, so a batch holds 8 actions (as EVM), of which at most 3 places with 6 fill steps in all (SD-03e). The largest batch, 5 cancels and 3 places, fits 1,232 bytes. The CP05 open case, a batch of crossing leveraged orders that did not fit one transaction, is closed by SD-03e (worst case 1,194,416 CU).
-- **Tests:** `max_size_batch_fits_one_transaction` (CP05), `finalize_many_max_batch_fits_and_isolates_failures` (CP07), `reviewed_proposal_with_threshold_sigs_fits` (CP07).
+- **CP07, measured (`threshold_packet_bound_with_lookup_table`):** signed wire sizes include the fee-payer signature, compute-budget instruction, precompile and complete proposal/account list. The address lookup table is created and extended through the real program.
+  - With a 23-byte evidence URI, legacy 2/3-signature transactions are 1,175/1,285 bytes; v0 with a lookup table and 6/7 signatures is 1,186/1,296 bytes.
+  - Even a 1-byte URI needs 1,274 bytes for 7 signatures. Six signatures with a 69-byte URI fit exactly 1,232 bytes and execute successfully; longer URIs need fewer signatures (a 256-byte URI fits 4 with a lookup table).
+  - `create_trust_set` rejects thresholds above 6 as `BadTrustSet(6)`, approved by the owner (SD-30). Clients must choose an evidence URI and account lookup table that fit the actual transaction.
+- **CP07 keeper:** `finalize_many`, `assert_many` and `halt_and_request` invoke the existing individual instructions in separate transactions. Confirmed reverts retain EVM status/boolean semantics; uncertain RPC submission is a separate error to reconcile before retrying. Other transactions can interleave, and each item has its own signature/fee/confirmation. The measured journey's largest packet is 1,013 bytes and largest transaction 93,544 CU. No on-chain batch-size cap is added. The unchanged engine owns `roll_pages` (four pages).
+- **Tests:** `max_size_batch_fits_one_transaction` (CP05), `each_market_commits_independently_and_failed_request_preserves_halt` (CP07), including a real failed venue CPI followed by a successful different market, `threshold_packet_bound_with_lookup_table` (CP07).
 - **Approval:** only if a batch limit lands below what current services use. **Status:** proposed.
 
 ### SD-15 · Listing text staged into an account before `create_market`
 - **EVM:** `MarketRegistry.createMarket` takes the whole listing in calldata (question, rules, claim template, allow-list, FeedSpec). Real listing packs are 3.6–4.4 KB (`oracle/listings/*/pack.json`).
 - **Solana:** that doesn't fit one transaction. The lister writes the text into a `MarketText` PDA with `stage_listing_chunk(offset, bytes)` calls, then `create_market` checks the staged bytes' hash against the listing's spec hash before creating anything. A partial or mismatched stage can't create a market.
-- **Tests:** `create_market_rejects_incomplete_or_tampered_staged_text` (CP07).
+- **CP07 (piece 1c):**
+  - The staged bytes are the whole Borsh `ListingPack` (`eros-oracle` `listing.rs`):
+    - the fixed `MarketInput` fields
+    - the text (question, rules, claim template, allow-list, FeedSpec)
+    - the engine listing (EVM `createMarket(m, engineListing, …)` calldata)
+  - `create_market(market_id, text_hash, book_capacity)` lists only if `keccak256` of the staged bytes equals `text_hash` and the pack names that market (`TextIncomplete` otherwise), and it marks the text consumed.
+  - Measured: 101,403 CU, and 872 bytes with one allow-list host and no lookup table. Each further host adds one 32-byte account.
+- **Tests:** `a_market_is_listed_from_its_staged_pack_with_its_bond_committed` (CP07), which refuses a wrong pack hash and lists nothing.
 - **Approval:** no. **Status:** proposed.
 
 ### SD-16 · 256-bit integer widths kept
@@ -324,3 +359,18 @@ Status values: `proposed` (chosen by the agent, conservative, no approval needed
 - **Tests:** `rust_engine_replays_the_solidity_sessions_identically` (CP04), `trader_1025_is_rejected_like_evm` (CP05).
 - **Approval:** yes (CLAUDE.md: a narrowing from 256 bits needs the owner): approved by the owner, 2026-11-29. **Status:** approved.
 
+
+### SD-29 · Test-USDC faucet availability and limit
+- **EVM:** `TestUSDC.mint` is permissionless, caps each call at `100_000e6` atoms and refuses Monad mainnet. It has no per-wallet cooldown or time-window quota.
+- **Solana:** the faucet exists only in the explicit `testnet` build. It requires the oracle's configured six-decimal SPL mint and the `["faucet"]` PDA as mint authority. Any caller may mint to a token account of that mint, up to the same `100_000e6` atoms per call. Standard SPL logs report minting. Production builds have no faucet discriminator; deployment must never put the testnet binary/mint authority on mainnet.
+- **Reason:** there is no on-chain `block.chainid` equivalent. CP07's loose “rate-limited” wording is implemented as the source's per-call cap; inventing a cooldown would change the public mint policy.
+- **Tests:** `anyone_can_mint_a_capped_amount_to_another_wallet` (CP07), covering the exact cap and invalid amount/mint/decimals/authority, `default_program_rejects_the_faucet_discriminator` (CP07).
+- **Approval:** no numeric or economic limit change. **Status:** proposed.
+
+### SD-30 · Reviewed-proposal thresholds are capped at six signatures
+- **EVM:** a trust-set threshold may be any value from 1 through the committee size; calldata does not impose Solana's 1,232-byte packet limit.
+- **Solana:** `MAX_REVIEWED_SIGNATURES = 6`. Trust-set creation rejects threshold 0, threshold above the member count, or threshold above 6 with `BadTrustSet(6)`. Membership remains capped at 16 (SD-27); member revocation and distinct-signature counting are unchanged.
+- **Measurement:** the signed v0 transaction with a real lookup table, compute-budget instruction, six Ed25519 signatures and a 69-byte evidence URI is exactly 1,232 bytes and executes successfully. Seven signatures need at least 1,274 bytes with a nonempty URI in the same instruction format. See SD-14 for legacy and longer-URI sizes; a six-signature client must use a compact evidence URI.
+- **Alternatives:** staged signature verification (not chosen by the owner); accepting an unreachable threshold (rejected).
+- **Tests:** `threshold_packet_bound_with_lookup_table` (CP07) executes the six-signature boundary and pins seven-signature overflow; `trust_sets_are_created_activated_and_revoked_and_watchdogs_beat` (CP07) rejects a 7-of-16 set, rejects 17 members, and creates/uses the valid 16-member set.
+- **Approval:** **yes**. Owner directed the measured maximum to be enforced at trust-set creation on 2026-11-30. **Status:** approved.

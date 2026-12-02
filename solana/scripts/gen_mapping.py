@@ -38,9 +38,9 @@ CONTRACTS = {
     "NativeOutcomeVault": ("eros-native", "`OutcomeVault`", "SPL token balances"),
     "OutcomeToken": ("SPL Token", "SPL mint", "SPL token account"),
     "ResolutionOracle": ("eros-oracle", "`OracleConfig`", "`Resolution(market_id)`"),
-    "MarketRegistry": ("eros-oracle", "`Registry`", "`MarketCore(market_id)`"),
+    "MarketRegistry": ("eros-oracle", "`OracleConfig`", "`MarketCore(market_id)`"),
     "BondTreasury": ("eros-oracle", "`Treasury`", "`Treasury` ledgers / `Owed(proposer)`"),
-    "KeeperRouter": ("eros-oracle", "n/a", "n/a"),
+    "KeeperRouter": ("eros-keeper-client", "n/a", "n/a"),
     "RolloverBatcher": ("eros-engine", "n/a", "n/a"),
     "UmaAdapter": ("eros-venue", "`VenueConfig`", "`Assertion`"),
     "ErosSandboxOracle": ("eros-venue", "`VenueConfig`", "`Assertion`"),
@@ -145,13 +145,13 @@ MUTATING: dict[tuple[str, str], tuple[str, str, str]] = {
     ("SpotResolutionAnchor", "settle"): ("`eros-native::settle`", "eros-oracle `resolution_signer` PDA (CPI)", ""),
     ("SpotResolutionAnchor", "settleInvalid"): ("`eros-native::settle_invalid`", "eros-oracle `resolution_signer` PDA (CPI)", ""),
     # ---- oracle: registry
-    ("MarketRegistry", "createMarket"): ("`eros-oracle::create_market` (after `stage_listing_chunk` uploads)", "`Registry.lister`", "Listing text exceeds one tx; staged into `MarketText` (SD-15). CPIs `eros-engine::create_market`."),
+    ("MarketRegistry", "createMarket"): ("`eros-oracle::create_market` (after `stage_listing_chunk` uploads)", "`OracleConfig.lister`", "Listing text exceeds one tx; staged into `MarketText` (SD-15). CPIs `eros-engine::create_market`."),
     ("MarketRegistry", "setAuthRef"): ("`eros-oracle::set_auth_ref`", "governance", ""),
     ("MarketRegistry", "setCategory"): ("`eros-oracle::set_category`", "governance", ""),
     ("MarketRegistry", "setFactory"): ("`eros-oracle::set_factory`", "governance", "Factory = an allowed engine program id."),
     ("MarketRegistry", "setGlobals"): ("`eros-oracle::set_globals`", "governance", "Every version kept as its own `Globals` PDA."),
     ("MarketRegistry", "setLister"): ("`eros-oracle::set_lister`", "governance", ""),
-    ("MarketRegistry", "setProvider"): ("`eros-oracle::set_provider`", "governance", "Host string → PDA seeded by its SHA-256."),
+    ("MarketRegistry", "setProvider"): ("`eros-oracle::set_provider`", "governance", "Host string → PDA seeded by its keccak256 (SD-25)."),
     # ---- oracle: resolution
     ("ResolutionOracle", "initResolution"): ("internal (part of `eros-oracle::create_market`)", "n/a", "Registry and oracle share a program."),
     ("ResolutionOracle", "requestEarlyCheck"): ("`eros-oracle::request_early_check`", "`MarketCore.monitor`", ""),
@@ -160,17 +160,17 @@ MUTATING: dict[tuple[str, str], tuple[str, str, str]] = {
     ("ResolutionOracle", "requestResolution"): ("`eros-oracle::request_resolution`", "permissionless", "Emits `ResolutionRequested` for the CRE listener."),
     ("ResolutionOracle", "escalateToL2"): ("`eros-oracle::escalate_to_l2`", "permissionless", ""),
     ("ResolutionOracle", "openAfterDeadline"): ("`eros-oracle::open_after_deadline`", "permissionless", ""),
-    ("ResolutionOracle", "onReport"): ("`eros-oracle::on_report`", "Keystone Forwarder `forwarder_authority` PDA (CPI)", "Workflow-identity check on Solana is open (SD-10)."),
+    ("ResolutionOracle", "onReport"): ("`eros-oracle::on_report`", "Keystone Forwarder `forwarder_authority` PDA (CPI)", "Pinned forwarder program/state and signer PDA; 64-byte metadata binds workflow ID, owner and optional name (SD-10)."),
     ("ResolutionOracle", "submitPanelResult"): ("`eros-oracle::submit_panel_result`", "any relayer; attestor signs via Ed25519 precompile", "SD-08."),
     ("ResolutionOracle", "submitPanelProposal"): ("`eros-oracle::submit_panel_proposal`", "any relayer; attestor signs via Ed25519 precompile", "SD-08."),
-    ("ResolutionOracle", "submitReviewedProposal"): ("`eros-oracle::submit_reviewed_proposal`", "any relayer; committee threshold signs via Ed25519 precompile", "SD-08; threshold × (64+32) bytes must fit the tx (SD-14)."),
+    ("ResolutionOracle", "submitReviewedProposal"): ("`eros-oracle::submit_reviewed_proposal`", "any relayer; committee threshold signs via Ed25519 precompile", "SD-08; at most six signatures, using an address lookup table and compact evidence URI (SD-14, SD-30)."),
     ("ResolutionOracle", "proposePermissionless"): ("`eros-oracle::propose_permissionless`", "proposer (posts bond)", ""),
     ("ResolutionOracle", "assertProposal"): ("`eros-oracle::assert_proposal`", "permissionless", "CPIs `eros-venue::assert_outcome`; bond funded from the treasury ledger."),
     ("ResolutionOracle", "syncAssertion"): ("`eros-oracle::sync_assertion`", "permissionless", "Pulls the venue `Assertion` account (SD-11)."),
     ("ResolutionOracle", "finalizeMarket"): ("`eros-oracle::finalize_market`", "permissionless", "CPIs `settle` / `settle_invalid` as `resolution_signer`."),
     ("ResolutionOracle", "voidMarket"): ("`eros-oracle::void_market`", "permissionless", ""),
     ("ResolutionOracle", "watchdogHeartbeat"): ("`eros-oracle::watchdog_heartbeat`", "watchdog key", ""),
-    ("ResolutionOracle", "createTrustSet"): ("`eros-oracle::create_trust_set`", "governance", "Keys are ed25519 pubkeys (SD-08)."),
+    ("ResolutionOracle", "createTrustSet"): ("`eros-oracle::create_trust_set`", "governance", "Keys are ed25519 pubkeys (SD-08), at most 16 members (SD-27) and threshold at most six (SD-30)."),
     ("ResolutionOracle", "activateTrustSet"): ("`eros-oracle::activate_trust_set`", "governance", ""),
     ("ResolutionOracle", "setSimForwarder"): ("`eros-oracle::set_sim_forwarder`", "governance", "Mock forwarder program + state (CRE simulation)."),
     ("ResolutionOracle", "setSimRelayer"): ("`eros-oracle::set_sim_relayer`", "governance", "`tx.origin` check → relayer must be a tx signer."),
@@ -180,40 +180,40 @@ MUTATING: dict[tuple[str, str], tuple[str, str, str]] = {
     ("ResolutionOracle", "revokeCommitteeMember"): ("`eros-oracle::revoke_committee_member`", "guardian", ""),
     ("ResolutionOracle", "revokeWatchdog"): ("`eros-oracle::revoke_watchdog`", "guardian", ""),
     # ---- oracle: treasury
-    ("BondTreasury", "deposit"): ("`eros-oracle::treasury_deposit`", "anyone", ""),
-    ("BondTreasury", "withdraw"): ("`eros-oracle::treasury_withdraw`", "governance (timelocked)", "Timelock modelled as a governance multisig + delay account (CP07)."),
-    ("BondTreasury", "setLimits"): ("`eros-oracle::treasury_set_limits`", "governance (timelocked)", ""),
-    ("BondTreasury", "skim"): ("`eros-oracle::treasury_skim`", "permissionless", ""),
+    ("BondTreasury", "deposit"): ("`eros-oracle::deposit`", "anyone", ""),
+    ("BondTreasury", "withdraw"): ("`eros-oracle::withdraw`", "governance (timelocked)", "Configured governance signer; multisig/timelock executor is bound at deployment (CP14), as the EVM treasury trusts its configured governance contract."),
+    ("BondTreasury", "setLimits"): ("`eros-oracle::set_limits`", "governance (timelocked)", ""),
+    ("BondTreasury", "skim"): ("`eros-oracle::skim`", "permissionless", ""),
     ("BondTreasury", "claimOwed"): ("`eros-oracle::claim_owed`", "proposer", ""),
     ("BondTreasury", "closeDispute"): ("`eros-oracle::close_dispute`", "permissionless", ""),
     ("BondTreasury", "disputeViaVenue"): ("`eros-oracle::dispute_via_venue`", "the market's watchdog", "CPIs `eros-venue::dispute` as the treasury PDA."),
     ("BondTreasury", "commitListing"): ("internal (part of `eros-oracle::create_market`)", "n/a", "Same program."),
     ("BondTreasury", "fundAssertion"): ("internal (part of `assert_proposal`)", "n/a", ""),
-    ("BondTreasury", "onBondReturned"): ("internal (part of `sync_assertion`)", "n/a", ""),
-    ("BondTreasury", "onBondLost"): ("internal (part of `sync_assertion`)", "n/a", ""),
+    ("BondTreasury", "onBondReturned"): ("internal (part of `finalize_market` / `void_market`)", "n/a", ""),
+    ("BondTreasury", "onBondLost"): ("internal (part of `finalize_market` / `void_market`)", "n/a", ""),
     ("BondTreasury", "markStuck"): ("internal (oracle-only)", "n/a", ""),
     ("BondTreasury", "payProposerReward"): ("internal (part of `finalize_market`)", "n/a", ""),
     ("BondTreasury", "releaseListing"): ("internal (part of `finalize_market` / `void_market`)", "n/a", ""),
     # ---- oracle: keeper router
-    ("KeeperRouter", "assertMany"): ("`eros-oracle::assert_many`", "permissionless keeper", "Markets passed as remaining accounts; batch size fixed in CP07 (SD-14)."),
-    ("KeeperRouter", "finalizeMany"): ("`eros-oracle::finalize_many`", "permissionless keeper", "Per-id result; one bad id doesn't fail the batch (SD-14)."),
-    ("KeeperRouter", "haltAndRequest"): ("`eros-oracle::halt_and_request`", "permissionless keeper", ""),
+    ("KeeperRouter", "assertMany"): ("`eros-keeper-client::assert_many`", "permissionless keeper", "One signed, confirmed transaction per id; results preserve input order (SD-14)."),
+    ("KeeperRouter", "finalizeMany"): ("`eros-keeper-client::finalize_many`", "permissionless keeper", "Independent transactions isolate failed CPIs; per-id status and reverted flag (SD-14)."),
+    ("KeeperRouter", "haltAndRequest"): ("`eros-keeper-client::halt_and_request`", "permissionless keeper", "Separate halt and request transactions retain a successful halt if the request fails (SD-14)."),
     # ---- venue
     ("UmaAdapter", "assertOutcome"): ("`eros-venue::assert_outcome`", "eros-oracle PDA (CPI)", "Replaces UMA OOv3 `assertTruth` (SD-11)."),
     ("UmaAdapter", "disputeFor"): ("`eros-venue::dispute`", "eros-oracle treasury PDA (CPI)", "SD-11."),
-    ("UmaAdapter", "trySettle"): ("`eros-venue::settle_assertion`", "eros-oracle treasury PDA (CPI)", "SD-11."),
+    ("UmaAdapter", "trySettle"): ("`eros-venue::try_settle`", "permissionless (also oracle CPI)", "SD-11."),
     ("UmaAdapter", "assertionResolvedCallback"): ("dropped (pull model)", "n/a", "`sync_assertion` reads the `Assertion` account (SD-11)."),
     ("UmaAdapter", "assertionDisputedCallback"): ("dropped (pull model)", "n/a", "SD-11."),
     ("ErosSandboxOracle", "pushPriceByRequestId"): ("`eros-venue::arbiter_resolve`", "`VenueConfig.arbiter`", "The arbiter decides a disputed assertion (SD-11)."),
     ("ErosSandboxOracle", "requestPrice"): ("internal (part of `eros-venue::dispute`)", "n/a", "SD-11."),
     ("ErosSandboxOracle", "setRequester"): ("dropped", "n/a", "No separate requester contract on Solana."),
-    ("ErosSandboxOracle", "transferOwnership"): ("`eros-venue::propose_arbiter` + `accept_arbiter`", "current arbiter / new arbiter", "Two-step handover kept."),
-    ("ErosSandboxOracle", "requestOwnershipHandover"): ("`eros-venue::propose_arbiter`", "current arbiter", ""),
-    ("ErosSandboxOracle", "completeOwnershipHandover"): ("`eros-venue::accept_arbiter`", "new arbiter", ""),
-    ("ErosSandboxOracle", "cancelOwnershipHandover"): ("`eros-venue::cancel_arbiter_handover`", "current arbiter", ""),
+    ("ErosSandboxOracle", "transferOwnership"): ("arbiter multisig membership management", "configured multisig policy", "Venue arbiter key is fixed at initialization; controller membership is external (SD-11, CP14)."),
+    ("ErosSandboxOracle", "requestOwnershipHandover"): ("arbiter multisig proposal", "configured multisig policy", "No separate venue handover instruction (SD-11)."),
+    ("ErosSandboxOracle", "completeOwnershipHandover"): ("arbiter multisig execution", "configured multisig policy", "No separate venue handover instruction (SD-11)."),
+    ("ErosSandboxOracle", "cancelOwnershipHandover"): ("arbiter multisig proposal cancellation", "configured multisig policy", "No separate venue handover instruction (SD-11)."),
     ("ErosSandboxOracle", "renounceOwnership"): ("dropped", "n/a", "An arbiter-less venue would leave disputes unresolvable."),
     # ---- testnet
-    ("TestUSDC", "mint"): ("`eros-oracle::faucet` (`testnet` feature)", "anyone, capped by `FAUCET_CAP`", "Mints the test-USDC SPL mint (6 decimals) via a faucet PDA."),
+    ("TestUSDC", "mint"): ("`eros-oracle::faucet` (`testnet` feature)", "anyone, capped by `FAUCET_CAP`", "Mints the configured 6-decimal SPL mint via a faucet PDA; 100,000 USDC per call, no cooldown (SD-29)."),
     ("TestUSDC", "transfer"): ("SPL Token `transfer_checked`", "owner", ""),
     ("TestUSDC", "transferFrom"): ("SPL Token `transfer_checked` by a delegate", "delegate", ""),
     ("TestUSDC", "approve"): ("SPL Token `approve`", "owner", ""),
@@ -237,12 +237,12 @@ CTORS: dict[str, tuple[str, str]] = {
     "EngineCodeStore": ("dropped", "128 KiB code-size workaround not needed (SD-04)."),
     "NativeOutcomeVault": ("`eros-native::create_outcome_vault`", "Creates the YES/NO mints."),
     "OutcomeToken": ("SPL `initialize_mint` (inside `create_outcome_vault`)", ""),
-    "ResolutionOracle": ("`eros-oracle::initialize`", "`monadChainSelector` → Solana cluster tag (SD-08)."),
-    "MarketRegistry": ("`eros-oracle::initialize`", ""),
-    "BondTreasury": ("`eros-oracle::initialize`", ""),
+    "ResolutionOracle": ("`eros-oracle::initialize_oracle`", "`monadChainSelector` → Solana cluster tag (SD-08)."),
+    "MarketRegistry": ("`eros-oracle::initialize_oracle`", ""),
+    "BondTreasury": ("`eros-oracle::initialize_treasury`", ""),
     "KeeperRouter": ("none (stateless)", ""),
-    "UmaAdapter": ("`eros-venue::initialize`", ""),
-    "ErosSandboxOracle": ("`eros-venue::initialize`", "Owner → arbiter."),
+    "UmaAdapter": ("`eros-venue::initialize_venue`", ""),
+    "ErosSandboxOracle": ("`eros-venue::initialize_venue`", "Owner → arbiter."),
     "SpotMarketFactory": ("`eros-native::initialize`", ""),
     "SpotResolutionAnchor": ("part of `eros-native::create_spot_market`", ""),
     "ResolutionEngineStub": ("test stub", ""),
@@ -288,6 +288,9 @@ COMPUTED_VIEWS: dict[tuple[str, str], str] = {
     }.items()
 }
 COMPUTED_VIEWS.update({
+    ("KeeperRouter", "oracle"): "SDK constant eros_oracle::ID (generated program binding)",
+    ("ResolutionOracle", "simModeAllowed"): "OracleConfig.cre_chain_selector == DEVNET_SELECTOR (SD-10)",
+    ("MarketRegistry", "getGlobals"): "GlobalsAccount(OracleConfig.globals_version)",
     ("ReserveVault", "maxRedeem"): "`view_max_redeem(owner)`",
     ("NativeOutcomeVault", "redeemValue"): "SDK + `view_redeem_value`",
     ("NativeOutcomeVault", "issuanceOpen"): "`view_issuance_open` (time-derived)",
@@ -306,6 +309,9 @@ COMPUTED_VIEWS.update({
     ("ErosSandboxOracle", "requestId"): "SDK (pure)",
     ("ErosSandboxOracle", "getPrice"): "`Assertion` account read",
     ("ErosSandboxOracle", "hasPrice"): "`Assertion` account read",
+    ("ErosSandboxOracle", "owner"): "`VenueConfig.arbiter` account read (SD-11)",
+    ("ErosSandboxOracle", "requester"): "dropped: permissionless bonded assertions; no requester contract (SD-11)",
+    ("ErosSandboxOracle", "ownershipHandoverExpiresAt"): "external arbiter multisig proposal state (CP14; SD-11)",
     ("OutcomeToken", "DOMAIN_SEPARATOR"): "dropped (EIP-2612, SD-13)",
     ("OutcomeToken", "nonces"): "dropped (EIP-2612, SD-13)",
     ("TestUSDC", "DOMAIN_SEPARATOR"): "dropped (EIP-2612, SD-13)",
@@ -339,8 +345,19 @@ KEYED_READS: dict[tuple[str, str], str] = {
     ("CollateralVault", "keeperPoolQ"): "`Market(engine)`.custody.keeper_pool_q (SD-23)",
     ("CollateralVault", "claimAtoms"): "the owner's trader, reserve-holder or treasury entitlement in `Market(engine)` (SD-23)",
     ("BondTreasury", "balanceOf"): "`Treasury` ledger balance (assertion / reward pool)",
-    ("MarketRegistry", "globalsAt"): "`Globals(version)` PDA",
-    ("MarketRegistry", "providerAllowed"): "existence of `Provider(sha256(host))` PDA",
+    ("MarketRegistry", "globalsAt"): "`GlobalsAccount(version)` PDA",
+    ("MarketRegistry", "authRefKnown"): "`AuthRef(auth_ref).known`",
+    ("MarketRegistry", "category"): "`Category(category_id)`",
+    ("MarketRegistry", "getAllowList"): "`MarketText(market_id)` listing pack",
+    ("MarketRegistry", "getClaimTemplate"): "`MarketText(market_id)` listing pack",
+    ("MarketRegistry", "getQuestion"): "`MarketText(market_id)` listing pack",
+    ("MarketRegistry", "getRules"): "`MarketText(market_id)` listing pack",
+    ("ResolutionOracle", "isSimRelayer"): "`SimRelayer(key).allowed`",
+    ("BondTreasury", "outstanding"): "`Commitment(market_id).outstanding[attempt]`",
+    ("BondTreasury", "fundedTotal"): "`Commitment(market_id).funded_total`",
+    ("BondTreasury", "disputes"): "`DisputeRecord(assertion_id)`",
+    ("BondTreasury", "owed"): "`Owed(proposer).amount`",
+    ("MarketRegistry", "providerAllowed"): "existence of `Provider(keccak256(host))` PDA",
     ("ResolutionOracle", "trustSet"): "`TrustSet(id)` PDA",
     ("ResolutionOracle", "isMemberRevoked"): "`TrustSet(id)` revocation bitmap",
     ("StubMarketFactory", "engineOf"): "test stub",
@@ -440,6 +457,11 @@ def classify(contract: str, project: str, kind: str, name: str, item: dict) -> t
         return f"account read: {read_default}.{snake(name)}", "read", ""
 
     if kind == "event":
+        if contract == "ErosSandboxOracle":
+            if name.startswith("Ownership"):
+                return "external arbiter multisig events (CP14)", "", "SD-11."
+            event = {"PricePushed": "AssertionResolved", "PriceRequested": "AssertionDisputed"}[name]
+            return f"`eros-venue` event `{event}` (`emit_cpi!`)", "", "SD-11."
         if program.startswith("SPL"):
             return "SPL Token program logs (no custom event)", "", ""
         if program == "test stub":
@@ -447,6 +469,21 @@ def classify(contract: str, project: str, kind: str, name: str, item: dict) -> t
         return f"`{program}` event `{name}` (`emit_cpi!`)", "", ""
 
     # errors
+    if contract == "ErosSandboxOracle":
+        if name in {"NoHandoverRequest", "NewOwnerIsZeroAddress"}:
+            return "external arbiter multisig policy", "", "SD-11."
+        if name == "AlreadyInitialized":
+            return "Anchor initialization constraint", "", ""
+        if name == "NoPrice":
+            return "account read: unresolved `Assertion`", "", "SD-11."
+        mapped = {"AlreadyAnswered": "NotResolvable", "NotRequested": "NotResolvable", "Unauthorized": "Unauthorized"}[name]
+        return f"`eros-venue` error `{mapped}`", "", "SD-11."
+    if (contract, name) == ("KeeperRouter", "ZeroAddress"):
+        return "not applicable: program id comes from the generated binding", "", ""
+    if (contract, name) == ("TestUSDC", "AboveFaucetCap"):
+        return "`eros-oracle` error `AboveFaucetCap`", "", ""
+    if (contract, name) == ("TestUSDC", "MainnetRefused"):
+        return "faucet instruction absent without the `testnet` build feature", "", "SD-29."
     if program.startswith("SPL"):
         return "SPL Token program error", "", ""
     if program == "test stub":

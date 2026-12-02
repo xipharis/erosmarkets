@@ -98,8 +98,8 @@ fn a_replaced_listers_unconsumed_text_is_closed_and_restaged() {
     let first: Vec<u8> = (0..12_500u32).map(|i| (i % 241) as u8).collect();
     let i = begin(&old.pubkey(), m, first.len() as u32);
     env.ok("begin (first lister)", &[i], &[&old]);
-    for (n, chunk) in first[..12_000].chunks(900).enumerate() {
-        let i = stage(&old.pubkey(), m, (n * 900) as u32, chunk);
+    for (n, chunk) in first[..12_000].chunks(768).enumerate() {
+        let i = stage(&old.pubkey(), m, (n * 768) as u32, chunk);
         env.ok("stage (first lister)", &[i], &[&old]);
     }
 
@@ -150,8 +150,8 @@ fn a_replaced_listers_unconsumed_text_is_closed_and_restaged() {
     let second: Vec<u8> = (0..3_000u32).map(|i| (i % 199) as u8 ^ 0x5a).collect();
     let i = begin(&new.pubkey(), m, second.len() as u32);
     env.ok("begin (new lister, reopened)", &[i], &[&new]);
-    for (n, chunk) in second.chunks(900).enumerate() {
-        let i = stage(&new.pubkey(), m, (n * 900) as u32, chunk);
+    for (n, chunk) in second.chunks(768).enumerate() {
+        let i = stage(&new.pubkey(), m, (n * 768) as u32, chunk);
         env.ok("stage (new lister, reopened)", &[i], &[&new]);
     }
     let t: MarketText = env.anchor(&text_pda(m));

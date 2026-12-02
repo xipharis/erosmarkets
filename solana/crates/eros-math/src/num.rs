@@ -148,7 +148,6 @@ fn div_rem_u(x: U256, d: U256) -> Res<(U256, U256)> {
         let ql = (u128::from(q[2]) << 64) | u128::from(q[3]);
         return Ok((U256::from_words(qh, ql), U256::new(r)));
     }
-    crate::prof!(b"udiv256");
     let q = x.checked_div(d).ok_or(MathError::Overflow)?;
     let r = x.ck_sub(q.ck_mul(d)?)?;
     Ok((q, r))
@@ -211,7 +210,6 @@ impl Ck for I256 {
                 return Ok(I256::new(q));
             }
         }
-        crate::prof!(b"idiv256");
         self.checked_div(rhs).ok_or(MathError::Overflow)
     }
     #[inline]
@@ -224,7 +222,6 @@ impl Ck for I256 {
                 return Ok(I256::new(r));
             }
         }
-        crate::prof!(b"irem256");
         self.checked_rem(rhs).ok_or(MathError::Overflow)
     }
 }
@@ -351,7 +348,6 @@ pub fn mul_div(x: U256, y: U256, d: U256) -> Res<U256> {
     if let Some(p) = x.checked_mul(y) {
         return p.ck_div(d);
     }
-    crate::prof!(b"md_wide");
     let (q, _) = wide(x, y).div_rem(to_wide(d));
     from_wide(q)
 }
@@ -374,7 +370,6 @@ pub fn mul_div_up(x: U256, y: U256, d: U256) -> Res<U256> {
             q.ck_add(U256::ONE)
         };
     }
-    crate::prof!(b"mdu_wide");
     let (q, r) = wide(x, y).div_rem(to_wide(d));
     let q = from_wide(q)?;
     if r.is_zero() {

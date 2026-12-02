@@ -1,8 +1,8 @@
-//! Compute units per eros-math workload, measured in LiteSVM 0.18.2 (Agave 4.3 runtime) against
+//! Compute units per eros-math workload, measured in LiteSVM 0.15.2 (Agave 4.1.2 runtime) against
 //! the SBF build of `eros-math-bench`. Build it first:
 //!     cargo-build-sbf --tools-version v1.57 --manifest-path tests/math-bench/Cargo.toml
 //! Prints a markdown table (copied into docs_port/CAPACITY.md) and fails if any workload errors
-//! or exceeds the 1.4M CU transaction cap.
+//! or exceeds the 1.4M CU transaction cap (since the CP06 fast paths, case 12 too).
 
 use litesvm::LiteSVM;
 use solana_address::Address;
@@ -41,18 +41,6 @@ fn every_kernel_workload_fits_and_reports_compute_units() {
         let msg = Message::new(&[budget, ix], Some(&payer.pubkey()));
         let tx = Transaction::new(&[&payer], msg, svm.latest_blockhash());
         let result = svm.send_transaction(tx);
-        if eros_math_bench::OVER_BUDGET.contains(&id) {
-            // Pinned finding (SD-03a): must run out of compute, not fail some other way.
-            let e = result.expect_err("expected to exceed the transaction compute budget");
-            assert!(
-                e.meta.logs.iter().any(|l| l.contains("exceeded CUs meter")),
-                "case {id}: {:?}",
-                e.meta.logs
-            );
-            println!("| {id} | {name} | > {TX_CAP} (exceeds) |");
-            svm.expire_blockhash();
-            continue;
-        }
         let meta = result.unwrap_or_else(|e| {
             panic!(
                 "case {id} ({name}) failed on-chain: {:?}\nlogs: {:#?}",

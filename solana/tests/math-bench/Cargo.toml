@@ -12,7 +12,7 @@ crate-type = ["cdylib", "lib"]
 
 [dependencies]
 eros-math = { path = "../../crates/eros-math" }
-# Test-only crate: majors pinned, exact versions resolved against LiteSVM 0.18.2 (see Cargo.lock).
+# Test-only crate: majors pinned, exact versions resolved against LiteSVM 0.15.2 (see Cargo.lock).
 solana-program-entrypoint = "3"
 solana-account-info = "3"
 solana-program-error = "3"

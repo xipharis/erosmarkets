@@ -23,12 +23,9 @@ pub const CASES: &[(u8, &str)] = &[
     (11, "liquidation: size estimate + bankruptcy tick"),
     (
         12,
-        "safe_taker_cap: 2^40 request, 41 halvings (EXPECTED to exceed 1.4M CU)",
+        "safe_taker_cap: 2^40 request, 41 halvings (over 1.4M CU before the CP06 fast paths)",
     ),
 ];
-
-/// Workloads that are expected NOT to fit in one transaction (pinned findings, see SD-03a).
-pub const OVER_BUDGET: &[u8] = &[12];
 
 const H: [u64; 1] = [1_000_000_000_000];
 const S: [U256; 1] = [U256::ZERO];

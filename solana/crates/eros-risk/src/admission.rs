@@ -154,7 +154,6 @@ impl<H: Host> Engine<'_, H> {
         lots: u64,
         fee: U256,
     ) -> R<OrderSums> {
-        eros_math::prof!(b"withx");
         let s = self.combined(trader)?;
         if lots == 0 {
             return Ok(s);
@@ -168,7 +167,6 @@ impl<H: Host> Engine<'_, H> {
 
     /// `_combined`: current-epoch resting sums plus the running taker permit.
     pub fn combined(&self, trader: u32) -> R<OrderSums> {
-        eros_math::prof!(b"combined");
         let mut s = self.res_sums(trader);
         let p = self.permit_of(trader)?;
         if p.bid_lots != 0 {
@@ -222,7 +220,6 @@ impl<H: Host> Engine<'_, H> {
 
     /// `_takerDecision`.
     pub fn taker_decision(&self, c: &RiskContext, t: &TakerInput) -> R<TakerDecision> {
-        eros_math::prof!(b"tkdec");
         let mut d = TakerDecision {
             reason: self.gate(c, t),
             ..TakerDecision::default()
@@ -286,7 +283,6 @@ impl<H: Host> Engine<'_, H> {
     /// included. SD-03a/SD-03e: at most `max_halvings` halvings per instruction, shared by every
     /// place of a batch (a single order gets all of them, as before).
     pub fn halve(&self, c: &RiskContext, t: &TakerInput, want: u64) -> R<(u64, u64, RejectCode)> {
-        eros_math::prof!(b"halve");
         let min = self.m.cfg.listing.min_order_lots;
         let used = self.halvings_used.get();
         let max_halvings = self.m.cfg.max_halvings.saturating_sub(used);
@@ -325,7 +321,6 @@ impl<H: Host> Engine<'_, H> {
 
     /// `_admitWith`.
     pub fn admit_with(&self, c: &RiskContext, t: &TakerInput, lots: u64) -> R<(bool, RejectCode)> {
-        eros_math::prof!(b"admitw");
         let fee = self.fee_cap_q(lots, t.limit_tick)?;
         let trial = self.with_extra(t.trader, t.is_bid, t.limit_tick, lots, fee)?;
         let at = c.economic_time;
@@ -389,7 +384,6 @@ impl<H: Host> Engine<'_, H> {
         lots: u64,
         fee: U256,
     ) -> R<()> {
-        eros_math::prof!(b"pcons");
         let row = self.row_of_id(trader)?;
         let p = &mut self.rows[row].risk.permit;
         p.set(oa::remove_order(
@@ -414,7 +408,6 @@ impl<H: Host> Engine<'_, H> {
 
     /// `_makerDecision`: re-admit a maker at the current mark after it was touched.
     pub fn maker_decision(&self, c: &RiskContext, mi: &MakerInput) -> R<MakerDecision> {
-        eros_math::prof!(b"mkdec");
         if !self.is_current(mi.owner, mi.market_epoch, mi.account_epoch) {
             return Ok(MakerDecision::prune(RejectCode::StaleOrder, false));
         }
@@ -560,7 +553,6 @@ impl<H: Host> Engine<'_, H> {
         taker_reduces: bool,
         maker_reduces: bool,
     ) -> R<(bool, bool, bool)> {
-        eros_math::prof!(b"preflt");
         let notional = signed(notional_q(f.lots, f.maker_tick)?)?;
         let n = I256::from(f.lots);
         let dx = if f.taker_buys {

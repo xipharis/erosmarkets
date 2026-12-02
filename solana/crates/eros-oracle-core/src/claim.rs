@@ -8,6 +8,7 @@
 //! characters, where EVM's checksummed address is 42), so the worst case is 2 bytes longer.
 
 use crate::host::index_of;
+use alloc::vec::Vec;
 
 pub const TOKENS: [&[u8]; 10] = [
     b"{{MARKET_ID}}",
@@ -99,4 +100,148 @@ pub fn worst_case_length(
             .saturating_add(FIXED_TOKEN_OUTPUT)
             .saturating_add(l1.max(MIN_EVIDENCE)),
     )
+}
+
+/// `ClaimRenderer.Fields`. `chain_id` and `oracle` are the rendered texts: on Solana the CRE chain
+/// selector in decimal and the program id in base58 (SD-26); `outcome` is `Outcome` (1 YES, 2 NO,
+/// 3 INVALID).
+pub struct Fields<'a> {
+    pub market_id: [u8; 32],
+    pub chain_id: &'a [u8],
+    pub oracle: &'a [u8],
+    pub question: &'a [u8],
+    pub rules: &'a [u8],
+    pub tau: u64,
+    pub outcome: u8,
+    pub evidence: &'a [u8],
+    pub evidence_hash: [u8; 32],
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub enum RenderError {
+    InvalidTemplate,
+    NoOutcome,
+}
+
+/// `0x` and 64 lowercase hex digits.
+pub fn hex32(b: &[u8; 32]) -> Vec<u8> {
+    const H: &[u8; 16] = b"0123456789abcdef";
+    let mut s = Vec::with_capacity(66);
+    s.extend_from_slice(b"0x");
+    for x in b {
+        s.push(H[usize::from(x >> 4)]);
+        s.push(H[usize::from(x & 15)]);
+    }
+    s
+}
+
+/// `ClaimRenderer.l1Evidence`.
+pub fn l1_evidence(value_hash: &[u8; 32], url: &[u8]) -> Vec<u8> {
+    let mut s = b"Layer 1 CRE report, value ".to_vec();
+    s.extend_from_slice(&hex32(value_hash));
+    s.extend_from_slice(b", source ");
+    s.extend_from_slice(url);
+    s
+}
+
+/// `ClaimRenderer.render`: one pass; an invalid template wins over a missing outcome.
+pub fn render(t: &[u8], f: &Fields<'_>) -> Result<Vec<u8>, RenderError> {
+    let (mut out, mut counts, mut i) = (Vec::with_capacity(t.len()), [0usize; 10], 0usize);
+    while let Some(at) = index_of(t, b"{{", i) {
+        let (k, len) = token_at(t, at).ok_or(RenderError::InvalidTemplate)?;
+        counts[k] = counts[k].saturating_add(1);
+        out.extend_from_slice(&t[i..at]);
+        value(k, f, &mut out);
+        i = at.saturating_add(len);
+    }
+    if !counts_valid(&counts) {
+        return Err(RenderError::InvalidTemplate);
+    }
+    if f.outcome == 0 {
+        return Err(RenderError::NoOutcome);
+    }
+    out.extend_from_slice(&t[i..]);
+    Ok(out)
+}
+
+fn value(k: usize, f: &Fields<'_>, out: &mut Vec<u8>) {
+    match k {
+        0 => out.extend_from_slice(&hex32(&f.market_id)),
+        1 => out.extend_from_slice(f.chain_id),
+        2 => out.extend_from_slice(f.oracle),
+        3 => out.extend_from_slice(f.question),
+        4 => out.extend_from_slice(f.rules),
+        5 => utc(f.tau, out),
+        6 => decimal(u128::from(f.tau), 1, out),
+        7 => out.extend_from_slice(match f.outcome {
+            1 => b"YES".as_slice(),
+            2 => b"NO",
+            _ => b"INVALID",
+        }),
+        8 => out.extend_from_slice(f.evidence),
+        _ => out.extend_from_slice(&hex32(&f.evidence_hash)),
+    }
+}
+
+/// `v` in decimal, zero-padded to at least `width` digits.
+fn decimal(v: u128, width: usize, out: &mut Vec<u8>) {
+    let mut d = [0u8; 39];
+    let (mut n, mut v) = (0usize, v);
+    loop {
+        d[n] = b'0'.saturating_add(u8::try_from(v % 10).unwrap_or(0));
+        n = n.saturating_add(1);
+        v /= 10;
+        if v == 0 {
+            break;
+        }
+    }
+    for _ in n..width {
+        out.push(b'0');
+    }
+    out.extend(d[..n].iter().rev());
+}
+
+/// `YYYY-MM-DDTHH:MM:SSZ` (`DateTimeLib.timestampToDate`: the proleptic Gregorian civil date).
+fn utc(ts: u64, out: &mut Vec<u8>) {
+    let days = u128::from(ts / 86_400);
+    let secs = u128::from(ts % 86_400);
+    // Howard Hinnant's civil_from_days for days >= 0 (era 0 starts 0000-03-01). Every value is
+    // small and non-negative (days < 2^64 / 86 400), so the saturating forms never saturate.
+    let z = days.saturating_add(719_468);
+    let era = z / 146_097;
+    let doe = z.saturating_sub(era.saturating_mul(146_097));
+    let yoe = doe
+        .saturating_sub(doe / 1_460)
+        .saturating_add(doe / 36_524)
+        .saturating_sub(doe / 146_096)
+        / 365;
+    let doy = doe.saturating_sub(
+        yoe.saturating_mul(365)
+            .saturating_add(yoe / 4)
+            .saturating_sub(yoe / 100),
+    );
+    let mp = doy.saturating_mul(5).saturating_add(2) / 153;
+    let d = doy
+        .saturating_sub(mp.saturating_mul(153).saturating_add(2) / 5)
+        .saturating_add(1);
+    let m = if mp < 10 {
+        mp.saturating_add(3)
+    } else {
+        mp.saturating_sub(9)
+    };
+    let y = yoe
+        .saturating_add(era.saturating_mul(400))
+        .saturating_add(u128::from(m <= 2));
+    decimal(y, 4, out);
+    out.push(b'-');
+    decimal(m, 2, out);
+    out.push(b'-');
+    decimal(d, 2, out);
+    out.push(b'T');
+    decimal(secs / 3_600, 2, out);
+    out.push(b':');
+    decimal(secs % 3_600 / 60, 2, out);
+    out.push(b':');
+    decimal(secs % 60, 2, out);
+    out.push(b'Z');
 }

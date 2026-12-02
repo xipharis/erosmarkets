@@ -6,11 +6,33 @@
 
 use anchor_lang::prelude::*;
 
+pub mod assertions;
+#[cfg(feature = "testnet")]
+pub mod faucet;
+pub mod lifecycle;
+pub mod listing;
+pub mod proposals;
 pub mod registry;
+pub mod reports;
+pub mod sig;
+pub mod sim;
 pub mod state;
+pub mod treasury;
+pub mod trust;
 
+pub use assertions::*;
+#[cfg(feature = "testnet")]
+pub use faucet::*;
+pub use lifecycle::*;
+pub use listing::*;
+pub use proposals::*;
 pub use registry::*;
+pub use reports::*;
+pub use sig::*;
+pub use sim::*;
 pub use state::*;
+pub use treasury::*;
+pub use trust::*;
 
 declare_id!("8F6cBj6Zi3okNKK1bo2hn6AAsVyxegwdbdjj4RTojy6v");
 
@@ -26,6 +48,37 @@ pub mod eros_oracle {
     /// `MarketRegistry` / `ResolutionOracle` constructors (the upgrade authority only).
     pub fn initialize_oracle(ctx: Context<InitializeOracle>, args: OracleArgs) -> Result<()> {
         registry::run_initialize_oracle(ctx, args)
+    }
+
+    /// Configure simulation credentials until the one-way production lock.
+    pub fn set_sim_forwarder(
+        ctx: Context<Governed>,
+        forwarder: Pubkey,
+        forwarder_state: Pubkey,
+    ) -> Result<()> {
+        sim::run_set_sim_forwarder(ctx, forwarder, forwarder_state)
+    }
+
+    pub fn set_sim_relayer(
+        ctx: Context<SetSimRelayer>,
+        relayer: Pubkey,
+        allowed: bool,
+    ) -> Result<()> {
+        sim::run_set_sim_relayer(ctx, relayer, allowed)
+    }
+
+    pub fn lock_production(ctx: Context<LockProduction>) -> Result<()> {
+        sim::run_lock_production(ctx)
+    }
+
+    /// Receive an authenticated CRE report from the pinned Keystone Forwarder.
+    pub fn on_report(ctx: Context<OnReport>, metadata: Vec<u8>, report: Vec<u8>) -> Result<()> {
+        reports::run_on_report(ctx, metadata, report)
+    }
+
+    #[cfg(feature = "testnet")]
+    pub fn faucet(ctx: Context<Faucet>, amount: u64) -> Result<()> {
+        crate::faucet::run_faucet(ctx, amount)
     }
 
     /// `setGlobals(g)`: append version `globalsVersion + 1` after the §14.4 bounds.
@@ -92,5 +145,185 @@ pub mod eros_oracle {
     /// Audit fix (CP07): the current lister or governance closes an unconsumed staged text.
     pub fn close_listing_text(ctx: Context<CloseListingText>, market_id: [u8; 32]) -> Result<()> {
         registry::run_close_listing_text(ctx, market_id)
+    }
+
+    /// `createTrustSet(t)` (governance): id `trust_set_count + 1`, inactive until activated.
+    pub fn create_trust_set(ctx: Context<CreateTrustSet>, t: TrustSetInput) -> Result<()> {
+        trust::run_create_trust_set(ctx, t)
+    }
+
+    /// `activateTrustSet(setId)` (governance).
+    pub fn activate_trust_set(ctx: Context<ActivateTrustSet>) -> Result<()> {
+        trust::run_activate_trust_set(ctx)
+    }
+
+    /// `revokeWorkflowId(setId, workflowId)` (guardian).
+    pub fn revoke_workflow_id(ctx: Context<Revoke>, workflow_id: [u8; 32]) -> Result<()> {
+        trust::run_revoke_workflow_id(ctx, workflow_id)
+    }
+
+    /// `revokeAttestor(setId)` (guardian).
+    pub fn revoke_attestor(ctx: Context<Revoke>) -> Result<()> {
+        trust::run_revoke_attestor(ctx)
+    }
+
+    /// `revokeCommitteeMember(setId, member)` (guardian).
+    pub fn revoke_committee_member(ctx: Context<Revoke>, member: Pubkey) -> Result<()> {
+        trust::run_revoke_committee_member(ctx, member)
+    }
+
+    /// `revokeWatchdog(setId)` (guardian).
+    pub fn revoke_watchdog(ctx: Context<RevokeWatchdog>) -> Result<()> {
+        trust::run_revoke_watchdog(ctx)
+    }
+
+    /// `watchdogHeartbeat()` (a non-revoked watchdog key).
+    pub fn watchdog_heartbeat(ctx: Context<Heartbeat>) -> Result<()> {
+        trust::run_watchdog_heartbeat(ctx)
+    }
+
+    /// The `BondTreasury` constructor (governance): the ledgers and the token account.
+    pub fn initialize_treasury(ctx: Context<InitializeTreasury>) -> Result<()> {
+        treasury::run_initialize_treasury(ctx)
+    }
+
+    /// `BondTreasury.deposit(ledger, amount)` (anyone).
+    pub fn deposit(ctx: Context<Deposit>, ledger: u8, amount: u64) -> Result<()> {
+        treasury::run_deposit(ctx, ledger, amount)
+    }
+
+    /// `MarketRegistry.createMarket` (the lister): rules 1-6, the bond commitment, the engine
+    /// market (CPI), the market core and its resolution record, from the staged text (SD-15).
+    pub fn create_market<'info>(
+        ctx: Context<'info, CreateMarket<'info>>,
+        market_id: [u8; 32],
+        text_hash: [u8; 32],
+        book_capacity: u32,
+    ) -> Result<()> {
+        listing::run_create_market(ctx, market_id, text_hash, book_capacity)
+    }
+
+    /// `requestEarlyCheck(id)` (the market's monitor).
+    pub fn request_early_check(ctx: Context<EarlyCheck>) -> Result<()> {
+        lifecycle::run_request_early_check(ctx)
+    }
+
+    /// `expireEarly(id)` (anyone); returns 1 when it acted.
+    pub fn expire_early(ctx: Context<Progress>) -> Result<()> {
+        lifecycle::run_expire_early(ctx)
+    }
+
+    /// `haltScheduled(id)` (anyone); returns 1 when it acted.
+    pub fn halt_scheduled(ctx: Context<HaltStep>) -> Result<()> {
+        lifecycle::run_halt_scheduled(ctx)
+    }
+
+    /// `requestResolution(id)` (anyone); returns 1 when it emitted the request.
+    pub fn request_resolution(ctx: Context<HaltStep>) -> Result<()> {
+        lifecycle::run_request_resolution(ctx)
+    }
+
+    /// `escalateToL2(id)` (anyone); returns 1 when it acted.
+    pub fn escalate_to_l2(ctx: Context<Progress>) -> Result<()> {
+        lifecycle::run_escalate_to_l2(ctx)
+    }
+
+    /// `openAfterDeadline(id)` (anyone); returns 1 when it acted.
+    pub fn open_after_deadline(ctx: Context<Progress>) -> Result<()> {
+        lifecycle::run_open_after_deadline(ctx)
+    }
+
+    /// `BondTreasury.withdraw(ledger, to, amount)` (governance).
+    pub fn withdraw(ctx: Context<Withdraw>, ledger: u8, amount: u64) -> Result<()> {
+        treasury::run_withdraw(ctx, ledger, amount)
+    }
+
+    /// `BondTreasury.setLimits(maxPerMarket, maxOpenDisputes)` (governance).
+    pub fn set_limits(
+        ctx: Context<SetLimits>,
+        max_per_market: u64,
+        max_open_disputes: u32,
+    ) -> Result<()> {
+        treasury::run_set_limits(ctx, max_per_market, max_open_disputes)
+    }
+
+    /// `BondTreasury.skim()` (anyone); returns the credited amount (u64 LE).
+    pub fn skim(ctx: Context<Skim>) -> Result<()> {
+        treasury::run_skim(ctx)
+    }
+
+    /// `submitPanelResult(id, p, evidenceURI, sig)` (anyone relays; the attestor's ed25519
+    /// signature is the instruction before); returns the state it routed to.
+    pub fn submit_panel_result(
+        ctx: Context<Panel>,
+        p: PanelResult,
+        evidence_uri: Vec<u8>,
+    ) -> Result<()> {
+        proposals::run_submit_panel_result(ctx, p, evidence_uri)
+    }
+
+    /// `submitPanelProposal(id, p, evidenceURI, sig)`.
+    pub fn submit_panel_proposal(
+        ctx: Context<Panel>,
+        p: PanelResult,
+        evidence_uri: Vec<u8>,
+    ) -> Result<()> {
+        proposals::run_submit_panel_proposal(ctx, p, evidence_uri)
+    }
+
+    /// `submitReviewedProposal(id, p, evidenceURI, sigs)` (anyone relays; the committee's
+    /// threshold ed25519 signatures are the instruction before).
+    pub fn submit_reviewed_proposal(
+        ctx: Context<Reviewed>,
+        p: ReviewedProposal,
+        evidence_uri: Vec<u8>,
+    ) -> Result<()> {
+        proposals::run_submit_reviewed_proposal(ctx, p, evidence_uri)
+    }
+
+    /// `assertProposal(id)` (anyone); returns 1 when it asserted.
+    pub fn assert_proposal(ctx: Context<AssertStep>) -> Result<()> {
+        assertions::run_assert_proposal(ctx)
+    }
+
+    /// `syncAssertion(id)` (anyone); returns 1 when it moved the market to Disputed.
+    pub fn sync_assertion(ctx: Context<Sync>) -> Result<()> {
+        assertions::run_sync_assertion(ctx)
+    }
+
+    /// `finalizeMarket(id)` (anyone); returns the `FinalizeStatus`.
+    pub fn finalize_market(ctx: Context<Outcome>) -> Result<()> {
+        assertions::run_finalize_market(ctx)
+    }
+
+    /// `voidMarket(id)` (anyone); returns 1 when it acted.
+    pub fn void_market(ctx: Context<Outcome>) -> Result<()> {
+        assertions::run_void_market(ctx)
+    }
+
+    /// `proposePermissionless(id, outcome, evidenceURI, evidenceHash)` (anyone in Open, with their
+    /// own bond); returns the assertion id.
+    pub fn propose_permissionless(
+        ctx: Context<AssertStep>,
+        outcome: u8,
+        evidence_uri: Vec<u8>,
+        evidence_hash: [u8; 32],
+    ) -> Result<()> {
+        assertions::run_propose_permissionless(ctx, outcome, evidence_uri, evidence_hash)
+    }
+
+    /// `BondTreasury.claimOwed()` (the proposer).
+    pub fn claim_owed(ctx: Context<ClaimOwed>) -> Result<()> {
+        assertions::run_claim_owed(ctx)
+    }
+
+    /// `BondTreasury.disputeViaVenue(id)` (the market's pinned watchdog).
+    pub fn dispute_via_venue(ctx: Context<WatchdogDispute>) -> Result<()> {
+        assertions::run_dispute_via_venue(ctx)
+    }
+
+    /// `BondTreasury.closeDispute(assertionId)` (anyone); returns 1 when it closed the record.
+    pub fn close_dispute<'info>(ctx: Context<'info, CloseDispute<'info>>) -> Result<()> {
+        assertions::run_close_dispute(ctx)
     }
 }

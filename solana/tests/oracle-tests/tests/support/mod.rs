@@ -2,7 +2,12 @@
 //! deterministic keys, transaction helpers and error names from the program log.
 #![allow(dead_code, clippy::arithmetic_side_effects, clippy::result_large_err)]
 
+pub(crate) mod cu;
+pub mod lookup;
+pub mod world;
+
 use anchor_lang::{InstructionData, ToAccountMetas};
+use anchor_spl::token::spl_token;
 use eros_oracle::{GlobalsArgs, OracleArgs};
 use litesvm::types::{FailedTransactionMetadata, TransactionMetadata};
 use litesvm::LiteSVM;
@@ -18,6 +23,8 @@ pub type Pk = Address;
 pub type TxResult = Result<TransactionMetadata, FailedTransactionMetadata>;
 pub const CU_LIMIT: u32 = 1_400_000;
 pub const T0: i64 = 1_800_000_000;
+/// The SD-08 cluster tag of the test deployment.
+pub const CLUSTER_TAG: [u8; 32] = [42; 32];
 
 thread_local! {
     static KEY_SEED: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
@@ -73,7 +80,7 @@ pub fn ix(accounts: impl ToAccountMetas, data: impl InstructionData) -> Instruct
     }
 }
 
-fn compute_budget(units: u32) -> Instruction {
+pub fn compute_budget(units: u32) -> Instruction {
     Instruction::new_with_bytes(
         solana_sdk_ids::compute_budget::id(),
         &[&[2u8][..], &units.to_le_bytes()].concat(),
@@ -100,10 +107,33 @@ pub struct Env {
     pub guardian: Keypair,
     pub lister: Keypair,
     pub usdc: Pk,
+    pub mint_auth: Keypair,
 }
 
 fn so_path() -> PathBuf {
-    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../target/deploy/eros_oracle.so")
+    let path = if cfg!(feature = "testnet") {
+        "../../target/deploy-testnet/eros_oracle.so"
+    } else {
+        "../../target/deploy/eros_oracle.so"
+    };
+    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join(path)
+}
+
+fn engine_so_path() -> PathBuf {
+    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../target/deploy/eros_engine.so")
+}
+
+fn venue_so_path() -> PathBuf {
+    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../target/deploy/eros_venue.so")
+}
+
+/// The upgradeable loader's programdata address of `program`.
+pub fn programdata_of(program: &Pk) -> Pk {
+    Pk::find_program_address(
+        &[program.as_ref()],
+        &solana_sdk_ids::bpf_loader_upgradeable::id(),
+    )
+    .0
 }
 
 impl Env {
@@ -116,6 +146,22 @@ impl Env {
         });
         let mut svm = LiteSVM::new();
         svm.add_program(id(), &bytes).expect("load eros_oracle.so");
+        let venue = std::fs::read(venue_so_path()).unwrap_or_else(|_| {
+            panic!(
+                "run `anchor build -p eros_venue` first: missing {}",
+                venue_so_path().display()
+            )
+        });
+        svm.add_program(eros_venue::ID, &venue)
+            .expect("load eros_venue.so");
+        let engine = std::fs::read(engine_so_path()).unwrap_or_else(|_| {
+            panic!(
+                "run `anchor build -p eros_engine` first: missing {}",
+                engine_so_path().display()
+            )
+        });
+        svm.add_program(eros_engine::ID, &engine)
+            .expect("load eros_engine.so");
         KEY_SEED.with(|c| c.set(0));
         let env = Env {
             svm,
@@ -125,6 +171,7 @@ impl Env {
             guardian: kp(),
             lister: kp(),
             usdc: kp().pubkey(),
+            mint_auth: kp(),
         };
         let mut env = env;
         let programdata = Pk::find_program_address(
@@ -132,11 +179,17 @@ impl Env {
             &solana_sdk_ids::bpf_loader_upgradeable::id(),
         )
         .0;
-        let mut acc = env.svm.get_account(&programdata).expect("programdata");
-        assert_eq!(&acc.data[..4], &3u32.to_le_bytes());
-        acc.data[12] = 1;
-        acc.data[13..45].copy_from_slice(env.upgrade.pubkey().as_ref());
-        env.svm.set_account(programdata, acc).unwrap();
+        for pd in [
+            programdata,
+            programdata_of(&eros_venue::ID),
+            programdata_of(&eros_engine::ID),
+        ] {
+            let mut acc = env.svm.get_account(&pd).expect("programdata");
+            assert_eq!(&acc.data[..4], &3u32.to_le_bytes());
+            acc.data[12] = 1;
+            acc.data[13..45].copy_from_slice(env.upgrade.pubkey().as_ref());
+            env.svm.set_account(pd, acc).unwrap();
+        }
         for k in [
             &env.payer,
             &env.upgrade,
@@ -147,7 +200,107 @@ impl Env {
             env.svm.airdrop(&k.pubkey(), 1_000_000_000_000).unwrap();
         }
         env.set_time(T0);
+        // The bond mint is a real SPL mint (6 decimals, as USDC).
+        env.usdc = env.new_mint(6);
         env
+    }
+
+    /// The venue bound to `mint` (50% of the losing bond burned from the SPL mint supply).
+    pub fn init_venue(&mut self, mint: &Pk, arbiter: &Pk, minimum_bond: u64) {
+        let up = self.upgrade.insecure_clone();
+        let v = |s: &[u8]| Pk::find_program_address(&[s], &eros_venue::ID).0;
+        let i = Instruction {
+            program_id: eros_venue::ID,
+            accounts: eros_venue::accounts::InitializeVenue {
+                payer: self.payer.pubkey(),
+                upgrade_authority: up.pubkey(),
+                program: eros_venue::ID,
+                program_data: programdata_of(&eros_venue::ID),
+                venue: v(eros_venue::VENUE_SEED),
+                escrow: v(eros_venue::ESCROW_SEED),
+                bond_mint: *mint,
+                token_program: spl_token::ID,
+                system_program: solana_sdk_ids::system_program::id(),
+            }
+            .to_account_metas(None),
+            data: eros_venue::instruction::InitializeVenue {
+                arbiter: *arbiter,
+                minimum_bond,
+                burned_bond_bps: 5_000,
+            }
+            .data(),
+        };
+        self.ok("initialize_venue", &[i], &[&up]);
+    }
+
+    /// A new SPL mint whose authority is `mint_auth`.
+    pub fn new_mint(&mut self, decimals: u8) -> Pk {
+        use solana_program_pack::Pack;
+        let mint = kp();
+        let rent = self
+            .svm
+            .minimum_balance_for_rent_exemption(spl_token::state::Mint::LEN);
+        let ixs = [
+            anchor_lang::solana_program::system_instruction::create_account(
+                &self.payer.pubkey(),
+                &mint.pubkey(),
+                rent,
+                spl_token::state::Mint::LEN as u64,
+                &spl_token::ID,
+            ),
+            spl_token::instruction::initialize_mint2(
+                &spl_token::ID,
+                &mint.pubkey(),
+                &self.mint_auth.pubkey(),
+                None,
+                decimals,
+            )
+            .unwrap(),
+        ];
+        let payer = self.payer.insecure_clone();
+        self.ok("spl:mint", &ixs, &[&payer, &mint]);
+        mint.pubkey()
+    }
+
+    /// A token account of `mint` owned by `owner`, holding `amount`.
+    pub fn token_account(&mut self, mint: &Pk, owner: &Pk, amount: u64) -> Pk {
+        use solana_program_pack::Pack;
+        let acct = kp();
+        let rent = self
+            .svm
+            .minimum_balance_for_rent_exemption(spl_token::state::Account::LEN);
+        let mut ixs = vec![
+            anchor_lang::solana_program::system_instruction::create_account(
+                &self.payer.pubkey(),
+                &acct.pubkey(),
+                rent,
+                spl_token::state::Account::LEN as u64,
+                &spl_token::ID,
+            ),
+            spl_token::instruction::initialize_account3(
+                &spl_token::ID,
+                &acct.pubkey(),
+                mint,
+                owner,
+            )
+            .unwrap(),
+        ];
+        if amount != 0 {
+            ixs.push(
+                spl_token::instruction::mint_to(
+                    &spl_token::ID,
+                    mint,
+                    &acct.pubkey(),
+                    &self.mint_auth.pubkey(),
+                    &[],
+                    amount,
+                )
+                .unwrap(),
+            );
+        }
+        let (payer, auth) = (self.payer.insecure_clone(), self.mint_auth.insecure_clone());
+        self.ok("spl:account", &ixs, &[&payer, &acct, &auth]);
+        acct.pubkey()
     }
 
     pub fn programdata(&self) -> Pk {
@@ -165,6 +318,14 @@ impl Env {
         self.svm.set_sysvar(&c);
     }
 
+    /// The next slot, same time.
+    pub fn next_slot(&mut self) {
+        let mut c: anchor_lang::solana_program::clock::Clock = self.svm.get_sysvar();
+        c.slot += 1;
+        self.svm.set_sysvar(&c);
+        self.svm.expire_blockhash();
+    }
+
     pub fn now(&self) -> i64 {
         self.svm
             .get_sysvar::<anchor_lang::solana_program::clock::Clock>()
@@ -176,6 +337,11 @@ impl Env {
         all.extend_from_slice(ixs);
         let msg = Message::new(&all, Some(&self.payer.pubkey()));
         let need = &msg.account_keys[..usize::from(msg.header.num_required_signatures)];
+        let packet_bytes = 1 + need.len() * 64 + msg.serialize().len();
+        assert!(
+            packet_bytes <= 1232,
+            "transaction is {packet_bytes} bytes, above Solana's packet limit"
+        );
         let mut keys: Vec<&Keypair> = vec![&self.payer];
         for s in signers {
             if need.contains(&s.pubkey()) && !keys.iter().any(|k| k.pubkey() == s.pubkey()) {
@@ -185,6 +351,9 @@ impl Env {
         let tx = Transaction::new(&keys, msg, self.svm.latest_blockhash());
         let out = self.svm.send_transaction(tx);
         self.svm.expire_blockhash();
+        if let Ok(meta) = &out {
+            cu::record(meta);
+        }
         out
     }
 
@@ -255,6 +424,7 @@ impl Env {
             lister: self.lister.pubkey(),
             factory: Pk::default(),
             cre_chain_selector: 16_423_721_717_087_811_551,
+            cluster_tag: CLUSTER_TAG,
         }
     }
 

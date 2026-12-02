@@ -140,15 +140,8 @@ pub struct Attack {
     pub accepted: Vec<String>,
 }
 
-/// The program under test. `EROS_ENGINE_SO` points the CU profile run at the `cu-profile` build
-/// (`target/prof/eros_engine.so`); everything else loads the normal build.
 fn so_path() -> PathBuf {
-    match std::env::var("EROS_ENGINE_SO") {
-        Ok(p) => PathBuf::from(p),
-        Err(_) => {
-            PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../target/deploy/eros_engine.so")
-        }
-    }
+    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../target/deploy/eros_engine.so")
 }
 
 /// The committed IDL (solana/idl/eros_engine.json; R7 checks it equals `anchor build`'s).
@@ -167,16 +160,6 @@ impl Env {
             )
         });
         let mut svm = LiteSVM::new();
-        if std::env::var("EROS_CU_PROFILE").is_ok() {
-            // Every probe line of a long transaction, and room for the probes' own cost (each
-            // probe event costs a few hundred CU, which the profile table subtracts).
-            svm = svm.with_log_bytes_limit(None).with_compute_budget(
-                solana_compute_budget::compute_budget::ComputeBudget {
-                    compute_unit_limit: 40_000_000,
-                    ..solana_compute_budget::compute_budget::ComputeBudget::new_with_defaults(true)
-                },
-            );
-        }
         svm.add_program(id(), &bytes).expect("load eros_engine.so");
         KEY_SEED.with(|c| c.set(0));
         let mut env = Env {
@@ -506,19 +489,7 @@ impl Env {
         signers: &[&Keypair],
     ) -> TransactionMetadata {
         match self.attack_then_send(name, ixs, signers, "success") {
-            Ok(m) => {
-                // CU profile run: keep the named transaction's log (probe lines) for the table.
-                if let Ok(want) = std::env::var("EROS_CU_PROFILE") {
-                    if want == name {
-                        std::fs::write(
-                            std::env::temp_dir().join("eros_cu_profile.log"),
-                            m.logs.join("\n"),
-                        )
-                        .unwrap();
-                    }
-                }
-                m
-            }
+            Ok(m) => m,
             Err(e) => panic!("{name} failed: {:?}\n{:#?}", e.err, e.meta.logs),
         }
     }

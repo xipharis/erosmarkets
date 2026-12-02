@@ -1,6 +1,6 @@
 # Solana port: status
 
-Branch: `port/solana`. The rules are in [`README.md`](README.md), and the suite to run every turn is in [`TESTING.md`](TESTING.md).
+Active branch: `port/solana-cp05-cp07` (owner reconciliation with `port/solana` remains open). The rules are in [`README.md`](README.md), and the suite to run every turn is in [`TESTING.md`](TESTING.md).
 
 ## Checkpoints
 
@@ -15,7 +15,7 @@ Status values: `not_started` · `in_progress` · `blocked` (say on what) · `unv
 | CP04 | Risk & clearing crate | CP03 | done | `eros-risk`: 89 tests incl. a line-for-line replay of three Solidity `BookRiskEngine` sessions and gates G0–G7 | |
 | CP05 | Engine program | CP04 | done | see turn log (2026-11-30 exit run) | `eros-engine`: 77 instructions (incl. 31 views); 35 LiteSVM workflow tests incl. the IDL-generated account-substitution table, the CU snapshot with leveraged worst cases, and every CP05-named delta test. Bounds: CP05 lowered them by measurement; CP06's CU optimisation raised them (owner, 2026-11-30): maxFills 8, 8 halvings per instruction, 3 liquidation examinations, 4 rollover pages, batch ≤ 3 places / 6 fills (SD-03a–e). R4: 7 frontend tests fail on live-RPC state in this environment (frontend unchanged). |
 | CP06 | Engine tests & parity | CP05 | done | see turn log | 9 scenarios identical on EVM and Solana, plus 2 known-divergence scenarios that diverge exactly as written (SD-03a/b/c; CP05–CP07 audit fix 5) (`parity.sh`), `cu-check.sh`, program-level invariant fuzzing (3 seeds), CI R7/R8. CU optimisation deferred by the owner |
-| CP07 | Oracle programs | CP02 | in_progress | | Pieces 1a (registry rules core) and 1b (registry accounts, governance setters, listing-text staging) done; open: `create_market`, resolution, signatures, CRE receiver, treasury, venue, router, faucet |
+| CP07 | Oracle programs | CP02 | done | this commit | All pieces and local exit checks pass, including the real CRE CLI broadcast to a local Agave validator. Standing suite, parity 11/11 and CU snapshots pass with at least 10% headroom. See the latest turn log. |
 | CP08 | Native market on a Solana DEX | CP05, CP07 | not_started | | |
 | CP09 | IDLs, SDKs, manifest | CP05, CP07 | not_started | | |
 | CP10 | Off-chain services | CP09 | not_started | | |
@@ -45,12 +45,14 @@ Status values: `not_started` · `in_progress` · `blocked` (say on what) · `unv
 | CP02 → CP05 | **SD-03a**: the taker-cap halving search exceeds one transaction's compute (measured) | done: option (a), cap halvings on-chain (owner, 2026-11-29) |
 | CP05 (SD-03a) | Confirm or change the on-chain halving cap `MAX_HALVINGS = 1` | done: after the CP06 CU optimisation, 8 per instruction, shared in a batch (owner, 2026-11-30) |
 | CP06 (SD-03a–e) | New work bounds after the CU optimisation | done: maxFills 8, halvings 8, liquidation examinations 3, rollover pages 4; batches option A, at most 3 places and 6 fills (owner, 2026-11-30) |
-| CP07 (SD-26) | Approve the claim-length bound being 2 bytes tighter on Solana (a numeric bound narrowed) | open (asked 2026-11-30) |
+| CP07 (SD-26) | Approve the claim-length bound being 2 bytes tighter on Solana (a numeric bound narrowed) | done: approved by owner, 2026-11-30 |
+| CP07 (SD-28) | Destination of half the losing assertion bond | done: burn the SPL tokens, approved by owner, 2026-11-30 |
+| CP07 (SD-30) | Threshold bound from the 1,232-byte transaction limit | done: owner directed the measured maximum, 6 signatures; rejected at trust-set creation above 6. Committee membership remains 16 (SD-27). |
 | CP05–CP07 | Reconcile `port/solana` (4acf10f, plus the CP00–CP04 audit fixes) with `port/solana-cp05-cp07` (CP05 re-implemented, CP06, CP07) | open: the owner merges these (2026-11-30) |
 | CP02 | Where to build the preview-math package (CP02 task 5) | done: now, in CP02 (owner, 2026-11-29) |
-| CP00 (R3) | Optional: `numpy` in the local Python for `reference/tests/audit` (CI installs it) | open |
+| CP00 (R3) | Optional: `numpy` in the local Python for `reference/tests/audit` (CI installs it) | CP07 passes using a temporary venv with pinned numpy 2.5.2; the system Python is unchanged. |
 | CP12, CP13 | A browser wallet or Privy test login that the agent's browser profile can use on localnet and devnet | open |
-| CP07, CP10, CP14 | Chainlink CRE account and the Solana-write workflow owner key | open |
+| CP07, CP10, CP14 | Chainlink CRE account and the Solana-write workflow owner key | CP07 done: owner refreshed login and the real local broadcast passed. Production workflow credentials and DON delivery remain CP10/CP14. |
 | CP10, CP14 | RPC provider key with devnet access | open |
 | CP14 | Devnet deployer, upgrade-authority and multisig keys; devnet SOL | open |
 | CP12, CP14 | Privy app with Solana enabled; Solana delegated-signing policies | open |
@@ -575,6 +577,167 @@ Status values: `not_started` · `in_progress` · `blocked` (say on what) · `unv
     - 896,000,000 lots need 9 halvings; the 5-maker sweep is now identical.
     - 4 examinations, where EVM closes 2,000 lots.
 - **Next:** the remaining hot spots (`side_margin`, coverage slacks) if more headroom is wanted; then CP07.
+
+### 2026-11-30 Claude — CP07 piece 2a (trust sets, guardian, watchdog)
+- **Did:**
+  - `eros-oracle` adds `TrustSet` (`["trust_set", id]`) and `Watchdog` (`["watchdog", key]`) accounts, and `trust_set_count` and `active_trust_set_id` on `OracleConfig`.
+  - Instructions:
+    - `create_trust_set`: governance; the C.3 `BadTrustSet` codes 1–9 in the EVM order, code in the log; code 9 compares the named venue's bond mint with the oracle's.
+    - `activate_trust_set`.
+    - `revoke_workflow_id`, `revoke_attestor`, `revoke_committee_member` and `revoke_watchdog`: guardian only; a watchdog's count drops once per set.
+    - `watchdog_heartbeat`: any key some set names unrevoked.
+    - Every event goes through `emit_cpi!`.
+  - `eros-venue` gets its configuration account (`["venue"]`: arbiter, bond mint) and `initialize_venue`, by the upgrade authority; the rest of the venue is piece 6.
+  - SD-27 (committee ≤ 16 members): approved by the owner on 2026-11-30.
+- **Test (written first):** `trust_sets_are_created_activated_and_revoked_and_watchdogs_beat`. It covers:
+  - every C.3 rule broken one at a time, with its code (including 17 members, an unsorted or duplicate committee, a venue in another currency, and no venue config)
+  - governance-only create and activate, guardian-only revocation
+  - the revocation flags and bit map
+  - the watchdog count across two sets, including a repeated revocation
+  - heartbeats refused once no set names the key, and allowed again by a new set
+- **Commands → exit:**
+  - `anchor build -p eros_oracle` and `-p eros_venue` → 0; IDLs committed (`eros_oracle.json`, new `eros_venue.json`)
+  - `cargo test -p eros-oracle-tests` → 0 (3)
+  - fmt and clippy `-D warnings` → 0
+  - `check_mapping` and `check_deltas` → 0
+- **Standing suite:** R1–R4 and R12 not rerun (EVM tree, reference and frontend untouched; the engine is unchanged).
+- **Open (owner):** SD-26.
+- **Next:** piece 2b, the halt, request and early-check lifecycle, with engine CPI.
+
+### 2026-11-30 Claude — CP07 piece 1c (`create_market`), with the treasury and venue parts it needs
+- **Did:**
+  - `eros-oracle::create_market(market_id, text_hash, book_capacity)` from the staged `ListingPack` (SD-15). The lister signs. It runs:
+    - rule 1: a zero id is `DuplicateMarket`, a second listing of an id meets the existing core, and `NoActiveTrustSet` when no set is active
+    - the group record (`GroupMismatch`)
+    - rules 2–6 through `eros-oracle-core`, with their codes in the log; providers and the auth ref come as remaining accounts
+    - step 7: `commitListing`, the bond at the OI cap against the ASSERTION ledger (`BelowCommitments(need, have)`)
+    - step 8: `eros-engine::create_market` by CPI, signed by `["registry_signer"]`, with the registry's fields over the lister's engine listing and the listing hash computed with the engine's own digest
+    - step 9: `MarketCore` (`["market_core", id]`), the text consumed
+    - `initResolution`: `Resolution` (`["resolution", id]`, state None, `l1_observable_from = T + bufferSecs`)
+  - New accounts: `Group` (`["group", id]`), `Commitment` (`["commitment", id]`), and the `Treasury` (`["treasury"]` with its token account), with `initialize_treasury` and `deposit(ledger, amount)`.
+  - `eros-venue` `VenueConfig` gains `minimum_bond` (`IAssertionVenue.minimumBond`, rule 6 and the bond).
+  - The oracle tests load the engine and venue builds, and the bond mint is a real SPL mint.
+- **Test:** `a_market_is_listed_from_its_staged_pack_with_its_bond_committed`:
+  - refused: a wrong pack hash, a stranger, a ledger one atom short (bond 222,400,000 by hand), a T inside the horizon (`BadTimes(1)`), a second listing of the same id, a group mismatch; refused listings commit nothing
+  - checked on a listing: core, resolution, commitment, treasury totals, the engine market created by CPI, the text consumed
+- **Measured:** `create_market` 99,718 CU, 872 bytes (one host, no lookup table).
+- **Commands → exit:** `anchor build -p eros_oracle` and `-p eros_venue` → 0 (no frame overflow, after moving the listing into the pack); `cargo test -p eros-oracle-tests` → 0; clippy `-D warnings` and fmt → 0.
+- **Next:** piece 2b (halt, request, early check) on these listed markets.
+
+### 2026-11-30 Claude — CP07 piece 2b (lifecycle before proposals)
+- **Did:**
+  - `request_early_check`: the monitor, before T, from None, only while the engine view says reduce-only; `WrongState(<state>)` in the log, `EngineCallFailed` otherwise.
+  - `expire_early`.
+  - `halt_scheduled`: the engine's `halt` by CPI as the `["resolution_signer"]` PDA, then `view_halt_snapshot` for the economic halt time and OI. It pins the trust set and globals version, sets the void deadline once, and moves to L1Pending or L2Pending.
+  - `request_resolution`: `NoFeed`; `TooEarly` before T + bufferSecs; halts a pre-halt market first; rate limit from the pinned globals.
+  - `escalate_to_l2` and `open_after_deadline`.
+  - Keeper steps return 1 or 0 as return data and never fail on a state they do not act in (as EVM). `MarketCore` records the engine program each market was listed through.
+- **Tests:** `lifecycle_journey.rs`, three journeys on live engine markets: the feed path, the no-feed path, and the early check.
+- **Owner rule (2026-11-30):** minimal code with no never-run paths; minimal, non-overlapping tests.
+- **Next:** piece 2c.
+
+### 2026-11-30 Claude — CP07 piece 6 (`eros-venue`)
+- **Did:**
+  - `initialize_venue`: by the upgrade authority; arbiter, bond mint, minimum bond, burned share, escrow, fee account.
+  - `assert_outcome`, `dispute`, `arbiter_resolve` and `try_settle`, with OOv3 bond semantics (SD-11, as built).
+  - Status and market are account reads.
+- **Tests:** `venue_journey.rs`: the three SD-11 tests (undisputed settle after liveness; dispute resolved by the arbiter moves the bonds, 1.5 × bond to the winner and 0.5 × bond burned; a non-arbiter cannot resolve).
+- **Commands → exit:** `cargo test -p eros-oracle-tests` → 0 (10); clippy → 0; IDLs copied.
+- **Also:** the CU-profiling probes and the measurement-only `bounds-probe` build were removed (owner's minimal-code rule). Rebuild, `cu-check.sh` and `cargo test --workspace` (183) → 0.
+- **Next:** piece 5 (treasury funding and returns) and piece 3 (ed25519 signatures), then 2c.
+
+### 2026-11-30 Claude — CP07 piece 5 (governance and keeper parts)
+- **Did:** treasury `withdraw` (governance; ASSERTION only down to the commitments, `BelowCommitments(need, have)` / `InsufficientLedger(ledger, need, have)` in the log), `set_limits` (governance) and `skim` (anyone; returns the credited amount). The oracle-driven flows (fund, return, lose, stuck, reward, owed, watchdog dispute and close) come with piece 2c, which calls them.
+- **Test:** `treasury_journey.rs` (one journey).
+- **Commands → exit:** `cargo test -p eros-oracle-tests` → 0; clippy → 0.
+
+### 2026-11-30 Claude — CP07 piece 3 and the first part of 2c (signatures, panel, committee)
+- **Did:**
+  - `sig.rs` (SD-08): `message = sha256(sha256("eros:" ‖ purpose ‖ program id ‖ cluster tag ‖ 1u32) ‖ borsh(payload))`. `signers()` reads every entry of the Ed25519 precompile instruction just before (each must sit in that instruction's own data and sign exactly the message). `check_committee` counts distinct, unrevoked members up to the threshold. `OracleConfig` gains `cluster_tag`.
+  - `submit_panel_result`: EarlyCheck → EarlyReview or None; L2Pending → NOT_YET, an L2_AUTO proposal through the auto gate, or Review.
+  - `submit_panel_proposal`: `GateClosed(code)`.
+  - `submit_reviewed_proposal`: Review or Open under the pinned set; EarlyReview under the active set, halting the engine through the shared `record_halt`.
+  - `Resolution` keeps the evidence URI.
+  - `eros-oracle-core` gains `claim::render` and `l1_evidence`. All 27 EVM claim vectors render byte for byte (ORACLE rendered as EIP-55 in the vector test; the program passes base58, SD-26).
+- **Tests:** `panel_journey.rs` (2), `reviewed_journey.rs` (2); the claim vectors are extended in `eros-oracle-core/tests/vectors.rs`.
+- **Measured (SD-14):** a reviewed proposal with 2 signatures is 1,135 bytes; at most 2 signatures fit without a lookup table, 6 with one. A threshold bound is an open owner question.
+- **Next:** permissionless proposals, `assert_proposal`, `sync_assertion`, `finalize_market`, `void_market`, group locks, and the treasury bond flows.
+
+### 2026-11-30 Claude — CP07 piece 2c (assertions and outcomes) and the rest of piece 5
+- **Did:**
+  - `assert_proposal`:
+    - posts the recorded team proposal with a treasury bond (`fundAssertion`: `TreasuryShort`, `PerMarketCapExceeded`), through venue CPI signed by the treasury PDA
+    - liveness from watchdog freshness (D11), the void-deadline guard, and the claim rendered from the staged pack
+    - exclusive groups: the YES lock, or `GroupConflict` → Review
+  - `propose_permissionless`: the caller's own bond; the group lock, or `GroupYesTaken`.
+  - `sync_assertion`.
+  - `finalize_market` (`_applyVenue`):
+    - venue `try_settle`, then the venue's state
+    - FINAL: engine `settle` / `settle_invalid` by CPI; team bond returned, or the proposer reward with an IOU when short; listing commitment released
+    - REJECTED: mask, lost bond, Review after the retry window, or void when YES and NO are both rejected
+    - DISPUTED
+  - `void_market`: a live assertion is applied first; then Voided → Final INVALID, with any live team bond stuck.
+  - Treasury: `dispute_via_venue` (the pinned watchdog, WATCHDOG_FLOAT; winnings go to the treasury and `skim` credits them), `close_dispute`, `claim_owed`.
+  - New accounts: `Owed` (`["owed", proposer]`) and `DisputeRecord` (`["dispute", assertion]`). The per-market treasury record (`Commitment`) gains outstanding bonds by attempt and funded total.
+  - The venue's `assert_outcome` takes a separate rent payer.
+- **Tests:**
+  - `assertion_journey.rs` (3): true → Final; disputed and answered false → rejected; void.
+  - `group_journey.rs`: lock, `GroupYesTaken`, permissionless NO with reward IOU and claim, Final YES, conflict → Review.
+  - `watchdog_journey.rs`: watchdog dispute, stuck bond on void, close, late winnings skimmed.
+- **Also (deep CP05/CP06 audit):** math-bench case 12 now fits (1,210,999 CU), which had failed R5 on `e4a04b2`. Its "must exceed" pin is removed (the case is now asserted to fit), and SD-03a is updated.
+- **Commands → exit:** `cargo test -p eros-oracle-tests --no-fail-fast` → 0 (20 journeys, run by a Sonnet subagent); `cargo test -p eros-math-bench --test cu` → 0; clippy and fmt → 0.
+- **Next:** 2d (sim mode, `lock_production`) with piece 4 (`on_report`); piece 7 (keeper router, faucet); oracle CU snapshot; exit criteria.
+
+### 2026-11-30 Codex — CP07 integration and exit checks (CRE delivery unverified)
+- **Status:** implementation and local checks complete; CP07 remains **unverified** because the real CRE CLI cannot refresh organization credentials (HTTP 403). No commit or push. HEAD remains `e4a04b2`; all CP07 changes remain in the working tree.
+- **Coordination:** the lead first verified the watchdog dispute, `close_dispute`, stuck bond on void, and local R5–R8 equivalents. Only then did three dedicated Astra agents implement sim mode, the CRE receiver, and keeper/faucet in parallel. The lead integrated shared accounts, instructions, errors, features, IDLs and docs.
+- **Changes:**
+  - `close_dispute` now returns false for an absent/already-closed record, validates the canonical venue assertion and refunds rent when closed. The existing watchdog journey covers absent/open/repeated close, stuck bond on void and late winnings skimmed.
+  - The venue burns the losing bond's share through SPL Token; the existing disputed-settlement journey checks mint supply, winner payment, empty escrow and settlement once. The arbiter fee account is removed (owner decision, SD-28).
+  - Sim mode binds a mock program/state and relayers, starts sealed outside the devnet selector, and locks permanently behind a live production trust set. `on_report` authenticates the pinned forwarder PDA/state, workflow metadata and every report field. The official pinned Chainlink mock exercises CPI into the real oracle, venue and engine. The dispute journey now starts with CRE NO and continues through bond loss, the retry window, a two-member reviewed YES and final payout preparation; it replaces the shorter L2-only dispute test.
+  - The keeper client confirms each item independently, preserving per-item reverts and halt-before-request behavior. The testnet-only faucet keeps the EVM per-call cap and checks the configured mint/authority; the default build rejects its discriminator.
+  - Independent TypeScript signature vectors cover the exact domain and Borsh bytes; Rust verifies them with the actual Ed25519 precompile and rejects payload/key/domain/offset mutations.
+  - Real signed packet checks exposed oversized 900-byte staging chunks; fixtures now use 768 bytes. Full 16-member trust-set creation uses a real lookup table. Six reviewed signatures with a 69-byte URI execute at exactly 1,232 bytes (34,210 CU); seven overflow the measured packet format even with a one-byte URI. Creation accepts 6-of-16 and rejects 7-of-16 with `BadTrustSet(6)` (owner decision, SD-30).
+  - Oracle/venue CU coverage comes from the existing journeys, including nested CRE CPI and both faucet builds. The snapshot requires all 50 instructions, no more than +5% drift and at least 10% headroom. The engine check also enforces 10% headroom. CI builds the official mock and testnet artifact before running these checks.
+- **Fresh CU snapshot:** approved bounds unchanged: maxFills 8, 8 shared halvings, 3 liquidation examinations, 4 roll pages, batches at most 3 places/6 fills. Single order **1,228,275 CU** (12.27% headroom); liquidation **1,176,058** (16.00%); batch **1,194,476** (14.68%); `roll_pages` **1,125,273** (19.62%). Oracle/venue: 50 instructions, largest transaction **111,793 CU**. Math-bench case 12 remains **1,210,999 CU** and is asserted to fit (SD-03a). One-host listing creation measures **101,403 CU / 872 bytes**; all journeys' largest creation instruction is 111,643 CU.
+- **Standing suite / commands → exit:** logs under `artifacts/port/CP07/logs/`; `final-results.json` records the final Rust/parity/CU commands and exit codes. R1–R8 baseline verification passed before delegation; final integrated checks below also passed locally. No claim is made about a GitHub Actions run of this uncommitted tree.
+  - R1 `cd contracts && forge build --sizes && FOUNDRY_PROFILE=ci FOUNDRY_FUZZ_RUNS=256 FOUNDRY_INVARIANT_RUNS=16 FOUNDRY_INVARIANT_DEPTH=32 forge test` → **0**, 931 passed / 16 skipped; unchanged EVM source (`r1-*.log`).
+  - R2 `cd oracle && forge build && forge test` → **0**, 355 passed (`r2-*.log`).
+  - R3 commands in `TESTING.md`, using `/private/tmp/eros-cp07-reference/bin/python` with numpy 2.5.2 → **0**: a=27, b=171, audit=8, integration=7 (`r3-*.log`). Initial missing-numpy failure was resolved in the temporary venv.
+  - R4 `npm test --prefix frontend` and `npm run typecheck --prefix frontend` → **0**, 155 tests. The live-RPC failures recorded at CP05 did not recur (`r4-*.log`).
+  - R5 `cd solana && anchor build`, default/testnet oracle SBF builds and `cargo-build-sbf --tools-version v1.57 --manifest-path tests/math-bench/Cargo.toml` → **0**; all SBF logs scanned, no stack-frame overflow. Engine/oracle/venue IDLs regenerated or compared successfully. `cargo test --workspace --no-fail-fast` → **0**, 205 passed, one ignored local-validator fixture; `cargo fmt --all --check` and `cargo clippy --workspace --all-targets -- -D warnings` → **0**. Feature-enabled oracle/faucet Clippy also → **0** (`final-*.log`).
+  - R6 Python vector export/check, all three Solidity sample checks (kernel/book/engine), Rust vectors, engine binding generator/check and its unit tests → **0** (`baseline-*.log`). `sh solana/clients/preview-math/build.sh` and preview package tests → **0**, six tests. `node solana/scripts/oracle_sig_vectors.ts --check` → **0**.
+  - R7/R9 `EROS_CU_WRITE=1 bash solana/scripts/cu-check.sh` and then `bash solana/scripts/cu-check.sh` → **0**, snapshots rewritten and rechecked (`final-cu-write.log`, `final-cu-check.log`). Engine workflows and invariant fuzzing also pass in R5.
+  - R8 `bash solana/scripts/parity.sh` → **0**, **11/11**: nine identical scenarios and two known divergences exactly as specified (`final-parity.log`).
+  - R9 final `cargo test -p eros-oracle-tests` → **0**, **28 passed**, one ignored fixture; the ignored fixture separately executes in `scripts/cre/simulate.sh`. `cargo test -p eros-oracle-tests --features testnet --test faucet_journey` → **0**, one passed. Final oracle Clippy after consolidating the dispute journey → **0**.
+  - R14 `python3 solana/scripts/check_mapping.py`, `python3 -m unittest solana/scripts/test_check_mapping.py`, `python3 solana/scripts/check_deltas.py` → **0**; all 1,145 EVM items mapped and six guard tests pass. The delta guard remains in report mode; existing pending tests outside this CP07 work remain listed.
+  - R12 **skipped**: no frontend, imported SDK/IDL, deployment or running-service input changed. The new Solana programs/IDLs are not wired to the live frontend.
+- **Real CRE CLI:** `cd solana && bash scripts/cre/build-forwarder.sh` → **0**; source and lockfile pinned. `bash scripts/cre/simulate.sh` → **1**, after exporting the fixture, starting Agave 4.1.2, and successful TypeScript checking: CRE CLI v1.36.0 credential refresh returns HTTP 403 before report delivery. From `solana/scripts/cre/workflow`, `bunx tsc --noEmit && bunx cre-compile main.ts ../../../target/cre-resolution.wasm` → **0**. Evidence: `cre-locked.log`, `cre-validator-run.log`, `cre-compile.log`, `cre-cli-run.log`. The owner has been asked to refresh CRE login; rerun `simulate.sh` afterward. No production DON signature or real CLI delivery is claimed.
+- **Real vs mock:** SBF engine/oracle/venue, SPL Token, Ed25519 and address lookup table programs are real in LiteSVM 0.15.2 / Agave 4.1.2. CRE transport/metadata are the pinned official mock, with explicit production-metadata mutation tests. The local-validator fixture is real, but CLI delivery is unverified. Governance/arbiter keys are test signers; actual multisig/timelock deployment policy remains CP14.
+- **Docs / deltas:** updated `SPEC_DELTAS.md` (SD-03a, SD-08, SD-10, SD-11, SD-14, SD-15, SD-26/27 and new SD-28/29/30), `mapping/overview.md`, generated `MAPPING.md`, `CAPACITY.md`, and `TESTING.md`. SD-26 is approved. The mapping describes the actual keeper client, forwarder state, token burn and fixed arbiter-controller binding; it no longer names unimplemented venue handover instructions.
+- **Scope:** the CP05/CP06 deep-audit findings (1 high, 8 medium, 6 low) remain outside this work, as the owner directed. The handed-over profiling-code removals are preserved; no debug probes were reintroduced.
+- **Next:** refresh CRE authentication and rerun the real local broadcast; then mark CP07 done when its exit criteria are satisfied. Await the owner's explicit commit instruction; do not push without an instruction.
+
+### 2026-12-01 Codex — CP07 CRE broadcast verified; checkpoint complete
+- **Status:** **done in the working tree**, awaiting the owner's explicit commit instruction. The earlier CRE authentication blocker is resolved. No commit or push; HEAD remains `e4a04b2`.
+- **Real CLI result:** after the owner refreshed login, `cd solana && bash scripts/cre/simulate.sh` → **0** (run 2026-11-30). CRE v1.36.0 compiled and broadcast to the disposable Agave 4.1.2 validator with default simulation limits enabled. The CLI returned success and the complete resolution-account bytes matched the expected proposal. Evidence: `artifacts/port/CP07/logs/cre-authenticated-validator-run.log`; the script's final `cmp` passed.
+- **Fix exposed by the real run:** the original 146-byte payload produced a 291-byte raw report, above CRE's 265-byte limit. `ReportV1` now carries 114 bytes, producing a 259-byte raw report. It omits the duplicate oracle key, whose binding is already authenticated by the signed account hash and receiver-specific forwarder authority PDA; selector, market, outcome, observation time, value hash and spec hash remain explicit. Redirecting the unchanged envelope to another executable with that receiver's correct authority fails `InvalidAccountHash`; replay fails `WrongState`. The existing CRE fixture also pins the 265-byte report limit. No simulation limit was raised or disabled. SD-10 records the format and authentication mechanism.
+- **Harness:** CRE requires an EVM identity during initialization even for Solana-only workflows. The script generates a disposable identity; it sends no EVM transaction. Temporary Solana keys and the validator are cleaned up on exit.
+- **Verification after the format change:**
+  - Default oracle `anchor build -p eros_oracle` and `cargo-build-sbf --tools-version v1.57 --manifest-path programs/eros-oracle/Cargo.toml --sbf-out-dir target/deploy-testnet --features testnet` → **0**. Both logs have no stack-frame overflow; generated engine/oracle/venue IDLs match the checked-in copies.
+  - `cargo test --workspace --no-fail-fast` → **0**, **205 passed**, one fixture ignored in normal runs and exercised explicitly by the successful CLI script. All three CRE journeys pass, including the disputed L1 → committee → final payout path.
+  - `cargo fmt --all --check`, workspace Clippy with `-D warnings`, and testnet oracle Clippy → **0**. The final report-limit assertion was formatted and its targeted Clippy/CRE journey checks rerun.
+  - `bash scripts/parity.sh` → **0**, **11/11**. `EROS_CU_WRITE=1 bash scripts/cu-check.sh`, then `bash scripts/cu-check.sh` → **0**, including all oracle journeys and the feature-enabled faucet. Results are recorded in `cre-exit-results.json` and `cre-exit-*.log` under the CP07 log directory.
+  - R1–R4/R6 remain green from the preceding exit run; their source and inputs are unchanged. R14 mapping/spec-delta checks pass. R12 remains skipped because the live frontend's inputs are unchanged.
+- **CU:** engine worst cases remain single order 1,228,275; liquidation 1,176,058; batch 1,194,476; four rollover pages 1,125,273 CU. Minimum headroom is **12.27%**. All **50 oracle/venue instructions** are covered; largest transaction **111,793 CU**; `on_report` **24,830 CU**. Approved work bounds are unchanged.
+- **Docs:** updated the CP07 status, SD-10, capacity table, mapping overview/generated mapping and CRE reproduction README to record successful real CLI delivery and the compact report. Historical failed-run entries remain as evidence.
+- **Real vs mock:** the actual CRE CLI and local validator executed the broadcast through Chainlink's official simulation forwarder into the real oracle. LiteSVM exercises the real engine/venue and token/signature/lookup-table programs. This verifies local CLI delivery; production DON delivery, production credentials and multisig deployment remain later checkpoints.
+- **Next:** make the single CP07 commit only on the owner's instruction; push only when asked. CP05/CP06 deep-audit findings remain outside scope.
+
+### 2026-12-01 Codex — CP07 commit and GitHub Actions request
+- **Owner instruction:** commit the completed CP07 work as one commit and run GitHub Actions on it. The prior `e4a04b2` run failed only at the obsolete math-bench case-12 over-budget assertion; its other four jobs passed, and downstream R7/R8 were skipped. That assertion is fixed and passes locally in this commit.
+- **Commits:** this CP07 commit. All source, tests, snapshots, IDLs and exit docs are included; generated CRE compilation output stays ignored.
+- **Verification:** all local results in the preceding exit entries remain valid. GitHub Actions must run against this new commit; the result is reported with the run URL after the push.
 
 Add newest entries at the bottom. Copy this template:
 

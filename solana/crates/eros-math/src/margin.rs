@@ -50,7 +50,6 @@ pub fn hazard_up_wad(hazard_wad_per_day: U256, h_wad: U256) -> Res<U256> {
 
 /// `HazardMath.tail`: directional adverse probability, eps' (down) and Cantelli k (up).
 pub fn tail(a0_wad: U256, a1_wad: U256, is_long: bool, epsilon_wad: U256) -> Res<Tail> {
-    crate::prof!(b"k_tail");
     if epsilon_wad == U256::ZERO || epsilon_wad >= WAD || a0_wad > WAD || a1_wad > WAD {
         return Err(MathError::BadUnits);
     }
@@ -137,7 +136,6 @@ pub fn horizon_wad_up(
     absorption_claims_per_min: U256,
     queue_secs: U256,
 ) -> Res<U256> {
-    crate::prof!(b"k_horiz");
     if absorption_claims_per_min == U256::ZERO {
         return Err(MathError::BadUnits);
     }
@@ -310,7 +308,6 @@ pub fn side_margin(
     now_ts: U256,
     p: &RiskParams<'_>,
 ) -> Res<Margin> {
-    crate::prof!(b"k_sidem");
     if abs_lots > MAX_ABS_POSITION_LOTS || q_wad > WAD {
         return Err(MathError::BadUnits);
     }

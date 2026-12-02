@@ -194,7 +194,7 @@ fn governance_globals_providers_categories_and_staged_listing_text() {
     let c: Category = env.anchor(&pda(&[CATEGORY_SEED, &cat]));
     assert_eq!((c.validated, c.validated_at), (false, 0));
 
-    // Listing text: the lister stages 15,000 bytes in 900-byte chunks (the PDA grows past 10 KiB).
+    // Listing text: the lister stages 15,000 bytes in 768-byte chunks (the PDA grows past 10 KiB).
     let market = [1u8; 32];
     let text: Vec<u8> = (0..15_000u32).map(|i| (i % 251) as u8).collect();
     let total = text.len() as u32;
@@ -207,8 +207,8 @@ fn governance_globals_providers_categories_and_staged_listing_text() {
     env.ok("begin_listing_text", &[i], &[&lister]);
     let i = stage(&stranger.pubkey(), market, 0, &text[..10]);
     env.fails("stage (stranger)", &[i], &[&stranger], "Unauthorized");
-    for (n, chunk) in text.chunks(900).enumerate() {
-        let i = stage(&lister.pubkey(), market, (n * 900) as u32, chunk);
+    for (n, chunk) in text.chunks(768).enumerate() {
+        let i = stage(&lister.pubkey(), market, (n * 768) as u32, chunk);
         env.ok("stage_listing_chunk", &[i], &[&lister]);
     }
     let i = stage(&lister.pubkey(), market, total - 5, &[1; 10]);

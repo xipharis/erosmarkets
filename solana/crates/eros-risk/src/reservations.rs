@@ -120,7 +120,6 @@ impl<H: Host> Engine<'_, H> {
         lots: u64,
         fee_cap_q: U256,
     ) -> R<()> {
-        eros_math::prof!(b"rescons");
         let row = self.res_row(trader)?;
         let r = &self.rows[row].risk;
         if !self.is_current(trader, r.res_market_epoch, r.res_account_epoch) {

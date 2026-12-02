@@ -392,7 +392,6 @@ impl<H: Host> Engine<'_, H> {
     /// missing or outside its validity window at `now_ts`.
     #[inline(never)]
     pub fn effective_params(&self, now_ts: u64) -> ParamsView<'_> {
-        eros_math::prof!(b"effparam");
         let mut v = ParamsView::of(&self.m.cfg.params);
         let live = |e: &Envelope<'_>| {
             margin::is_valid_envelope(e) && now_ts >= e.valid_from && now_ts < e.valid_until
@@ -416,7 +415,6 @@ impl<H: Host> Engine<'_, H> {
         secs_to_t: U256,
         at: U256,
     ) -> R<margin::Margin> {
-        eros_math::prof!(b"sidemarg");
         let p = self.effective_params(now_ts);
         side_margin_out_of_line(abs_lots, is_long, q_wad, secs_to_t, at, &p.get())
     }

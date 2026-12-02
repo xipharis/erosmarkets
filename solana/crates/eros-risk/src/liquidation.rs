@@ -384,7 +384,6 @@ impl<H: Host> Engine<'_, H> {
         c: &RiskContext,
         keeper: &Addr,
     ) -> R<CloseOutcome> {
-        eros_math::prof!(b"bookcls");
         let mut o = CloseOutcome {
             result: LiqResult::NotEligible,
             requested_lots: 0,
@@ -530,7 +529,6 @@ impl<H: Host> Engine<'_, H> {
         max_examinations: u16,
         partner: u32,
     ) -> R<LiquidationResult> {
-        eros_math::prof!(b"liq");
         if max_lots == 0 || max_examinations == 0 || max_examinations > MAX_EXAMINED {
             return Err(RiskError::BadWorkBudget);
         }

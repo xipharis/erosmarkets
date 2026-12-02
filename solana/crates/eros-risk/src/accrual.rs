@@ -60,7 +60,6 @@ impl<H: Host> Engine<'_, H> {
 
     /// `_advanceFunding`.
     pub fn advance_funding(&mut self, until: u64, fresh_through: u64) -> R<()> {
-        eros_math::prof!(b"advfund");
         if on(self.m.acct.epoch.stopped) {
             return Ok(());
         }
@@ -148,7 +147,6 @@ impl<H: Host> Engine<'_, H> {
 
     /// `_principalDeficits`: endpoint deficits of cash before this segment's premium, no orders.
     pub fn principal_deficits(&self, i: usize) -> R<(U256, U256)> {
-        eros_math::prof!(b"prindef");
         let a = self.acct(i);
         let v = Value {
             lots: a.value.lots.get(),
@@ -159,7 +157,6 @@ impl<H: Host> Engine<'_, H> {
 
     /// `_restartSegment`: a change that raised a principal deficit earns a 6 h surcharge.
     pub fn restart_segment(&mut self, i: usize, at: u64, before0: U256, before1: U256) -> R<()> {
-        eros_math::prof!(b"restart");
         let (after0, after1) = self.principal_deficits(i)?;
         let a = self.acct_mut(i);
         if after0 > before0 || after1 > before1 {
@@ -203,7 +200,6 @@ impl<H: Host> Engine<'_, H> {
     /// `_touch`: settle funding and premium at `until`, and drop reservations of an old market
     /// order epoch.
     pub fn touch_acct(&mut self, i: usize, until: u64) -> R<()> {
-        eros_math::prof!(b"touchac");
         if !on(self.acct(i).registered) {
             return Err(RiskError::BadState);
         }

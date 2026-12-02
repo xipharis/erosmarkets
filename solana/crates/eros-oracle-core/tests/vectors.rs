@@ -28,6 +28,31 @@ fn keccak(parts: &[&[u8]]) -> [u8; 32] {
     h.finalize().into()
 }
 
+/// `0x`-prefixed hex to bytes.
+fn unhex(s: &str) -> Vec<u8> {
+    let s = s.trim_start_matches("0x");
+    (0..s.len())
+        .step_by(2)
+        .map(|i| u8::from_str_radix(&s[i..i + 2], 16).unwrap())
+        .collect()
+}
+
+/// EIP-55 checksummed address (independent of the code under test).
+fn eip55(addr: &str) -> String {
+    let lower = addr.trim_start_matches("0x").to_lowercase();
+    let h = keccak(&[lower.as_bytes()]);
+    let mut out = String::from("0x");
+    for (i, c) in lower.chars().enumerate() {
+        let nib = (h[i / 2] >> (if i % 2 == 0 { 4 } else { 0 })) & 15;
+        out.push(if c.is_ascii_alphabetic() && nib >= 8 {
+            c.to_ascii_uppercase()
+        } else {
+            c
+        });
+    }
+    out
+}
+
 fn hex32(s: &str) -> [u8; 32] {
     let s = s.trim_start_matches("0x");
     let mut out = [0u8; 32];
@@ -110,6 +135,34 @@ fn claim_templates_and_worst_case_lengths_follow_the_token_rules() {
         let q = bytes(&v["fields"]["question"]).len();
         let r = bytes(&v["fields"]["rules"]).len();
         let url = bytes(&v["l1Url"]).len();
+        // The rendered claim, byte for byte (EVM renders ORACLE as an EIP-55 address; the
+        // program passes its base58 id, SD-26).
+        let f = &v["fields"];
+        let l1 = bytes(&v["l1Url"]);
+        let evidence = if l1.is_empty() {
+            bytes(&f["evidence"])
+        } else {
+            claim::l1_evidence(&hex32(v["valueHash"].as_str().unwrap()), &l1)
+        };
+        let (question, rules) = (bytes(&f["question"]), bytes(&f["rules"]));
+        let oracle = eip55(f["oracle"].as_str().unwrap());
+        let fields = claim::Fields {
+            market_id: hex32(f["marketId"].as_str().unwrap()),
+            chain_id: f["chainId"].as_str().unwrap().as_bytes(),
+            oracle: oracle.as_bytes(),
+            question: &question,
+            rules: &rules,
+            tau: f["tau"].as_str().unwrap().parse().unwrap(),
+            outcome: f["outcome"].as_u64().unwrap() as u8,
+            evidence: &evidence,
+            evidence_hash: hex32(f["evidenceHash"].as_str().unwrap()),
+        };
+        let want = match v["error"].as_str() {
+            Some("InvalidTemplate") => Err(claim::RenderError::InvalidTemplate),
+            Some("NoOutcome") => Err(claim::RenderError::NoOutcome),
+            _ => Ok(unhex(v["rendered"].as_str().unwrap())),
+        };
+        assert_eq!(claim::render(&t, &fields), want, "{name}");
         match v["worstCase"].as_u64() {
             // SD-26: the base58 program id is 2 bytes longer than a checksummed address.
             Some(evm) => {

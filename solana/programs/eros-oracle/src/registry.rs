@@ -15,6 +15,8 @@ pub struct OracleArgs {
     pub factory: Pubkey,
     /// The cluster's CRE chain selector (from the deployment manifest).
     pub cre_chain_selector: u64,
+    /// SD-08 cluster tag (from the deployment manifest; nonzero).
+    pub cluster_tag: [u8; 32],
 }
 
 #[derive(Accounts)]
@@ -37,7 +39,11 @@ pub struct InitializeOracle<'info> {
 
 pub fn run_initialize_oracle(ctx: Context<InitializeOracle>, a: OracleArgs) -> Result<()> {
     let none = Pubkey::default();
-    if a.governance == none || a.guardian == none || ctx.accounts.usdc.key() == none {
+    if a.governance == none
+        || a.guardian == none
+        || ctx.accounts.usdc.key() == none
+        || a.cluster_tag == [0; 32]
+    {
         return err!(OracleError::ZeroAddress);
     }
     let c = &mut ctx.accounts.config;
@@ -47,7 +53,11 @@ pub fn run_initialize_oracle(ctx: Context<InitializeOracle>, a: OracleArgs) -> R
     c.lister = a.lister;
     c.factory = a.factory;
     c.cre_chain_selector = a.cre_chain_selector;
+    c.cluster_tag = a.cluster_tag;
     c.globals_version = 0;
+    c.trust_set_count = 0;
+    c.active_trust_set_id = 0;
+    c.sim_mode = a.cre_chain_selector == crate::sim::DEVNET_SELECTOR;
     c.bump = ctx.bumps.config;
     Ok(())
 }

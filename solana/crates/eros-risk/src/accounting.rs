@@ -63,7 +63,6 @@ impl<H: Host> Engine<'_, H> {
 
     /// `_replaceDeficits`: swap the account's stored deficits in the market sums.
     pub fn replace_deficits(&mut self, i: usize) -> R<()> {
-        eros_math::prof!(b"repdef");
         let (old0, old1) = (self.acct(i).deficit0.get(), self.acct(i).deficit1.get());
         let s = &mut self.m.acct;
         s.deficit_sum0.set(s.deficit_sum0.get().ck_sub(old0)?);
@@ -81,7 +80,6 @@ impl<H: Host> Engine<'_, H> {
 
     /// `coverageSlacks()`.
     pub fn coverage_slacks(&self) -> R<(I256, I256)> {
-        eros_math::prof!(b"covslack");
         let s = &self.m.acct;
         Ok(ledger::slacks(
             &s.reserve.get(),
@@ -94,7 +92,6 @@ impl<H: Host> Engine<'_, H> {
 
     /// `_assertCoverage`: R_y >= D_y + cushion + budget for both outcomes, then publish.
     pub fn assert_coverage(&mut self) -> R<()> {
-        eros_math::prof!(b"asrtcov");
         let (s0, s1) = self.coverage_slacks()?;
         if s0 < I256::ZERO || s1 < I256::ZERO {
             return Err(RiskError::Coverage);
@@ -209,7 +206,6 @@ impl<H: Host> Engine<'_, H> {
         b_fee: U256,
         s_fee: U256,
     ) -> R<()> {
-        eros_math::prof!(b"postpair");
         if buyer == seller || !on(self.acct(buyer).registered) || !on(self.acct(seller).registered)
         {
             return Err(RiskError::BadUnits);

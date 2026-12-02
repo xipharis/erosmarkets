@@ -120,7 +120,6 @@ impl<H: Host> Engine<'_, H> {
 
     /// `_pricingContext`, computed.
     pub fn pricing_context_fresh(&self) -> R<RiskContext> {
-        eros_math::prof!(b"pricectx");
         let now = self.clock();
         let t = self.m.acct.scheduled_t;
         let monitor = self.monitor_restricted();

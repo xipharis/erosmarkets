@@ -85,7 +85,6 @@ fn trade<T>(
     let ev_auth = a.event_authority.to_account_info();
     let mut host = ProgramHost::new()?.with_emitter(&ev_auth, a.core.market.key());
     let out = {
-        eros_math::prof!(b"run");
         run(
             &a.core,
             Some(a.book.as_ref()),
@@ -98,7 +97,6 @@ fn trade<T>(
             },
         )
     }?;
-    eros_math::prof!(b"emit");
     emit_events(
         &a.event_authority.to_account_info(),
         &a.program.to_account_info(),
@@ -110,7 +108,6 @@ fn trade<T>(
 
 /// `placeOrder(Place)`; returns the resting order id (0 when nothing rests).
 pub fn run_place_order(ctx: Context<Trade>, args: PlaceArgs) -> Result<()> {
-    eros_math::prof!(b"place");
     let p = args.to_place()?;
     let id = trade(&ctx, |b, e, trader| {
         let slot = e.slot();
@@ -225,7 +222,6 @@ pub fn run_liquidate(
     max_examinations: u16,
     partner: u32,
 ) -> Result<()> {
-    eros_math::prof!(b"liqix");
     // SD-03c: the engine accepts 1..=64; the program bounds it to what fits one transaction.
     if max_examinations > MAX_LIQ_EXAMINATIONS {
         return Err(risk(RiskError::BadWorkBudget));

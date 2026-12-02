@@ -22,7 +22,6 @@ pub mod liquidation;
 pub mod margin;
 pub mod num;
 pub mod pricing;
-pub mod prof;
 pub mod types;
 
 pub use ethnum::{I256, U256};

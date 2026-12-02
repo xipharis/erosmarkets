@@ -73,7 +73,6 @@ impl<H: Host> Engine<'_, H> {
 
     /// `_riskBeginAction` (BookRiskEngine → RiskLifecycle → BookRiskAdapter).
     pub fn risk_begin_action(&mut self) -> R<RiskSnapshot> {
-        eros_math::prof!(b"begin");
         self.sync_stage()?;
         let av = self.acct_begin_action()?;
         let c = self.pricing_context()?;
@@ -159,7 +158,6 @@ impl<H: Host> Engine<'_, H> {
 
     /// `_health`: `None` without a normal mark.
     pub fn health(&self, trader: u32, c: &RiskContext) -> R<Option<Health>> {
-        eros_math::prof!(b"health");
         if !c.mark_ok {
             return Ok(None);
         }
@@ -252,7 +250,6 @@ impl<H: Host> Engine<'_, H> {
         snap: &RiskSnapshot,
         mode: AdmissionMode,
     ) -> R<(TakerPermit, RejectCode)> {
-        eros_math::prof!(b"prepare");
         if req.max_steps > MAX_EXAMINED {
             return Err(RiskError::TooManySteps);
         }
@@ -310,7 +307,6 @@ impl<H: Host> Engine<'_, H> {
     /// `_postFillDelta`: ordinary fills post via `_acctPostFill`; forced fills through the
     /// liquidation route with the keeper (LiquidationBookAdapter).
     fn post_fill_delta(&mut self, d: &FillDelta, forced: bool) -> R<U256> {
-        eros_math::prof!(b"postfill");
         if forced {
             let keeper = self.liq.keeper;
             return self.acct_post_liquidation_fill(d, d.taker_fee_q, &keeper);
@@ -366,7 +362,6 @@ impl<H: Host> Engine<'_, H> {
         maker: &OrderView,
         proposed: u64,
     ) -> R<StepResult> {
-        eros_math::prof!(b"fill");
         // Inclusive good-til-slot (SD-01): an expired order never executes.
         if maker.expiry_slot != 0 && self.slot() > maker.expiry_slot {
             self.touch(maker.owner)?;
@@ -508,7 +503,6 @@ impl<H: Host> Engine<'_, H> {
         permit: &mut TakerPermit,
         maker: &OrderView,
     ) -> R<()> {
-        eros_math::prof!(b"commit");
         self.res_consume_fill(
             f.maker,
             is_buy(maker.side),
@@ -553,7 +547,6 @@ impl<H: Host> Engine<'_, H> {
 
     /// `_recheck`: a failure after a proven preflight is an implementation defect.
     fn recheck(&self, account: u32, sums: &oa::OrderSums) -> R<()> {
-        eros_math::prof!(b"recheck");
         if !self
             .acct_coverage(account, sums, I256::ZERO, I256::ZERO)?
             .market_ok
@@ -659,7 +652,6 @@ impl<H: Host> Engine<'_, H> {
 
     /// `_riskFinishTaker`.
     pub fn risk_finish_taker(&mut self, permit: &TakerPermit) -> R<()> {
-        eros_math::prof!(b"finish");
         if permit.trader == 0 {
             return Ok(());
         }

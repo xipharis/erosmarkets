@@ -1,0 +1,7 @@
+local-sim:
+  user-workflow:
+    workflow-name: eros-local-resolution
+  workflow-artifacts:
+    workflow-path: ./main.ts
+    config-path: ../../../target/cre-validator/config.json
+    secrets-path: ""

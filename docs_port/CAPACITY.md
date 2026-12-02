@@ -55,7 +55,7 @@ Sizes are from `core::mem::size_of` of the Pod structs. Rent is `(bytes + 128) �
 | `Global`, `CollateralVault`, `BackstopPool` | < 1 KiB each | PDAs |
 | `VaultAccount` per user | < 200 B | rent ≈ 0.002 SOL, paid by the user on first deposit |
 | `TraderIndex` per (market, user) | < 100 B | rent ≈ 0.0016 SOL, paid on first `allocate` |
-| `MarketText` per market (oracle) | up to ≈ 40 KB | claim templates may be up to `MAX_CLAIM_BYTES = 32,768`; current packs are 3.6–4.4 KB. Staged in chunks (SD-15). |
+| `MarketText` per market (oracle) | staged payload at most 64 KiB, plus account header | claim templates may be up to `MAX_CLAIM_BYTES = 32,768`; current packs are 3.6–4.4 KB. Tests stage 768-byte chunks within the transaction packet limit (SD-15). |
 | Program data | **unmeasured.** The EVM engine runtime is 122,737 B; SBF binaries are usually several times larger | a deploy also needs a temporary buffer account of the same size, so budget about 2× program size × 6.96 SOL/MB during deploys (CP14) |
 
 ## 3a. Measured kernel compute units (CP02)
@@ -228,7 +228,7 @@ Solana caps a transaction at **1,400,000 CU**. Gas and CU don't convert, so the 
 | `submit_observation` | not snapshotted | one ed25519 check by introspection + ring update | low |
 | oracle `on_report` | 113,254 gas (`oracle/deployments/gas.json`) | constant + registry reads | low |
 | oracle `finalize_market` | per `gas.json` | CPI into the engine `settle` | low–medium |
-| `finalize_many` (keeper batch of 4, `FINALIZE_BATCH_MAX`) | per `gas.json` | 4 × finalize + CPIs | **medium**: CP07 |
+| `finalize_many` (keeper client) | per `gas.json` | one confirmed transaction per market | CP07: independent per-item failure, no on-chain batch cap (SD-14) |
 
 Other runtime limits to design for: 32 KiB default heap (up to 256 KiB on request), 4 KiB stack frames (avoid large values on the stack; zero-copy and `Box`), and a CPI depth of 4 (engine ← oracle ← CRE forwarder is depth 2–3).
 
@@ -241,9 +241,10 @@ Rough byte budgets, assuming one signature (64 B), a 32-byte blockhash and 32 B 
 | `place_order` (~10 accounts, ~32 B args, compute-budget ixs) | ≈ 500 B | fits |
 | `batch` at `maxBatchActions` | ≈ 500 B + ~24 B per action | fits for the current maximum; enforce on-chain |
 | `create_market` with the listing inline | 3.6–4.4 KB listing pack (up to ~32 KB claim template) | **does not fit** → staged text (SD-15) |
-| `submit_reviewed_proposal`, threshold 2 (devnet params) | payload ~200 B + URI ≤ 256 B (`MAX_EVIDENCE_URI_BYTES`) + 2 × ~144 B Ed25519 entries + ~10 accounts | **tight (≈ 1.1 KB)**: needs an address lookup table; the Ed25519 entries should point at the digest in the main instruction instead of copying it |
-| `finalize_many` × 4 (`FINALIZE_BATCH_MAX = 4`) | ~6 accounts per market | fits only with a lookup table; CP07 measures |
-| `on_report` (CPI from the forwarder; report 256 B v1 + metadata) | built by CRE | CRE decides; the receiver's accounts must be minimal |
+| `submit_reviewed_proposal`, threshold 2 | 1,175 bytes, including a 23-byte evidence URI and compute budget | fits a signed legacy transaction; 3 signatures need 1,285 bytes (SD-14) |
+| `submit_reviewed_proposal`, threshold 6 | 1,232 bytes with a 69-byte URI, shared digest and one address lookup table | signed v0 transaction executes at the exact packet limit; 7 signatures do not fit even with a 1-byte URI. Thresholds above 6 are rejected (SD-30). |
+| `finalize_many` (client) | one transaction per id; largest keeper-journey packet 1,013 bytes | each item confirms independently; a failed CPI cannot undo another market (SD-14) |
+| `on_report` (CPI from the forwarder; 114-byte Borsh payload) | 259-byte raw report: 109-byte CRE header/metadata + 32-byte account hash + four-byte length + payload | real CRE CLI local broadcast passes the 265-byte report limit with default limits enabled; official mock-forwarder journeys enforce 1,232-byte signed packets (SD-10) |
 
 ## 5. Funding devnet
 
