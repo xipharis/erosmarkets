@@ -14,7 +14,7 @@ Status values: `not_started` · `in_progress` · `blocked` (say on what) · `unv
 | CP03 | Order book crate | CP02 | done | see turn log | Rust book replays a 900-action Solidity session identically (1,607 lines); invariants and workflows pass; SBF build clean |
 | CP04 | Risk & clearing crate | CP03 | done | `eros-risk`: 89 tests incl. a line-for-line replay of three Solidity `BookRiskEngine` sessions and gates G0–G7 | |
 | CP05 | Engine program | CP04 | done | see turn log (2026-11-30 exit run) | `eros-engine`: 77 instructions (incl. 31 views); 35 LiteSVM workflow tests incl. the IDL-generated account-substitution table, the CU snapshot with leveraged worst cases, and every CP05-named delta test. Bounds lowered by measurement: SD-03a/b/c/d (approved). R4: 7 frontend tests fail on live-RPC state in this environment (frontend unchanged). |
-| CP06 | Engine tests & parity | CP05 | not_started | | |
+| CP06 | Engine tests & parity | CP05 | in_progress | | Parity harness and the nine scenarios done (9/9 identical); open: `cu-check.sh`, invariant fuzzing, CI wiring |
 | CP07 | Oracle programs | CP02 | not_started | | |
 | CP08 | Native market on a Solana DEX | CP05, CP07 | not_started | | |
 | CP09 | IDLs, SDKs, manifest | CP05, CP07 | not_started | | |
@@ -459,6 +459,22 @@ Status values: `not_started` · `in_progress` · `blocked` (say on what) · `unv
 - **Real vs mock:** program, book, engine, SPL Token and the ed25519 precompile real (LiteSVM 0.15.2, Agave 4.1.2); registry and resolution authorities are test keypairs standing in for the eros-oracle PDAs (CP07).
 - **Open for the owner:** SD-04 production upgrade policy (CP14/CP15); push `port/solana` so CI runs.
 - **Next:** CP06 (engine tests & parity), with the per-fill / per-close optimisation the owner put there; CP07 can run in parallel.
+
+### 2026-11-30 Claude — CP06 (scenario format, drivers, parity, the nine scenarios)
+- **Did (CP06 tasks 1–2, scenario library):**
+  - Scenario format: `solana/tests/scenarios/*.json` (steps in the CP04 harness vocabulary, times as offsets from the harness T0 with explicit block/slot numbers, actors: traders 1.., reserve LP 100, keeper 200; `expect` checkpoints by hand). Written by `solana/scripts/scenarios.py` (`--check` keeps them current).
+  - EVM driver: `solana/scripts/parity.py` generates the test-only `contracts/test/port/ParitySample.t.sol` on the unchanged `BookRiskEngine` (CP04 harness base, plus a `withdraw` step) and decodes its output. Solana driver: `tests/engine-tests/tests/parity.rs` runs the same steps on the program in LiteSVM at the EVM clock (same T0, same slots) and checks the checkpoints. Both print `R|<step>|ok|<ret>` / `R|<step>|revert|<Error>` and the `S|` final state (accounts, market, vault).
+  - `bash solana/scripts/parity.sh` (R8): both drivers, a diff of every line; no field is normalised away (order and trader ids, slots and error names are equal by construction).
+  - The nine scenarios, each identical on both chains, with their hand checkpoints met: `direct_5x_entry` (the risk_spec fixture: taker +1,000,000 lots and −480 USDC, maker −1,000,000 and 1,000 USDC), `index_rise_close_profit` (withdraws 1,000.05 USDC), `maker_remainder_and_cancel_all`, `wind_down_schedule` (T−12.5 h / T−12 h / T−1 h rules, floor reconciled, halt), `liquidation_cascade_thin_book` (not eligible ×4, thin-book closes while equity > 0, takeover only at equity ≤ 0), `halt_payout_chunks_claim_once`, `invalid_outcome_settlement` (0.5 fallback), `fast_startup` (activation at exactly +60 s), `fee_escrow_and_keeper_fees` (keeper 250 atoms, treasury 0).
+- **Findings:**
+  1. Leverage needs time to T: with one day left, the deadline-aware margin (σ ∝ √(h/(T−t))) admits no 5x on either chain; the leveraged scenarios use 10 days (the spec fixture 29). Spec behaviour, not a port difference.
+  2. Parity shows the SD-03a halving cap (Solana 1, EVM 64): a request needing more than one halving down-sizes on EVM and is rejected on Solana. Scenarios keep requests within one halving (SD-03a updated).
+  3. A repeated claim reverts `BadUnits` on both chains (`CollateralVault.claim` with nothing left): "no effect", as the spec allows.
+  4. `cancel_all` leaves stale quotes in the book until pruned, which blinds the depth sampler and so the mark; market-maker quotes are cancelled by id (as the CP05 leverage tests do).
+  5. Not covered by the scenarios: a successful liquidation pair-match (it needs two opposite accounts eligible at one mark); `liquidation_cascade_thin_book` exercises the skipped pair, and CP04's G5 port covers a pair reduction.
+- **Tests (command → exit code):** `bash solana/scripts/parity.sh` → 0 (9/9 identical; the Solana driver's checkpoints pass); `cargo fmt --all --check` → 0; `cargo clippy -p eros-engine-tests --all-targets -D warnings` → 0; `scenarios.py --check` → 0.
+- **Real vs mock:** EVM side is the unchanged `BookRiskEngine` with the real `CollateralVault`, MockUSDC and MockResolutionAuthority (as CP04); Solana side the real program, SPL Token and ed25519 precompile in LiteSVM.
+- **Next:** CP06 tasks 4–5 (`cu-check.sh`, program-level invariant fuzzing) and CI wiring of R7/R8.
 
 Add newest entries at the bottom. Copy this template:
 

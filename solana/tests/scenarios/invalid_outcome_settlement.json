@@ -1,0 +1,243 @@
+{
+ "name": "invalid_outcome_settlement",
+ "about": "Trader 1 buys 1,000 lots at 0.540 from trader 2; an early halt; INVALID is final but waits for T; at T + 1 h the listed 0.5 fallback is captured (no full index window); payouts at 0.5.",
+ "listing": {
+  "scheduled_t_secs": 86400
+ },
+ "steps": [
+  {
+   "op": "deposit",
+   "who": 100,
+   "atoms": 100000000000
+  },
+  {
+   "op": "allocate",
+   "who": 100,
+   "atoms": 100000000000,
+   "reserve": 1
+  },
+  {
+   "op": "activate_market"
+  },
+  {
+   "op": "deposit",
+   "who": 1,
+   "atoms": 1000000000
+  },
+  {
+   "op": "allocate",
+   "who": 1,
+   "atoms": 1000000000,
+   "reserve": 0
+  },
+  {
+   "op": "deposit",
+   "who": 2,
+   "atoms": 1000000000
+  },
+  {
+   "op": "allocate",
+   "who": 2,
+   "atoms": 1000000000,
+   "reserve": 0
+  },
+  {
+   "op": "warp",
+   "t": 0,
+   "slot": 2
+  },
+  {
+   "op": "feed",
+   "price": 500
+  },
+  {
+   "op": "sample"
+  },
+  {
+   "op": "warp",
+   "t": 10,
+   "slot": 3
+  },
+  {
+   "op": "feed",
+   "price": 500
+  },
+  {
+   "op": "sample"
+  },
+  {
+   "op": "warp",
+   "t": 20,
+   "slot": 4
+  },
+  {
+   "op": "feed",
+   "price": 500
+  },
+  {
+   "op": "sample"
+  },
+  {
+   "op": "warp",
+   "t": 30,
+   "slot": 5
+  },
+  {
+   "op": "feed",
+   "price": 500
+  },
+  {
+   "op": "sample"
+  },
+  {
+   "op": "warp",
+   "t": 40,
+   "slot": 6
+  },
+  {
+   "op": "feed",
+   "price": 500
+  },
+  {
+   "op": "sample"
+  },
+  {
+   "op": "warp",
+   "t": 50,
+   "slot": 7
+  },
+  {
+   "op": "feed",
+   "price": 500
+  },
+  {
+   "op": "sample"
+  },
+  {
+   "op": "warp",
+   "t": 60,
+   "slot": 8
+  },
+  {
+   "op": "feed",
+   "price": 500
+  },
+  {
+   "op": "sample"
+  },
+  {
+   "op": "place",
+   "who": 2,
+   "kind": 2,
+   "buy": 0,
+   "reduce": 0,
+   "tick": 540,
+   "size": 1000,
+   "max_fills": 4,
+   "expiry": 0
+  },
+  {
+   "op": "place",
+   "who": 1,
+   "kind": 1,
+   "buy": 1,
+   "reduce": 0,
+   "tick": 540,
+   "size": 1000,
+   "max_fills": 4,
+   "expiry": 0
+  },
+  {
+   "op": "warp",
+   "t": 120,
+   "slot": 9
+  },
+  {
+   "op": "oracle_halt"
+  },
+  {
+   "op": "settle_invalid"
+  },
+  {
+   "op": "snap",
+   "max": 1
+  },
+  {
+   "op": "snap",
+   "max": 1
+  },
+  {
+   "op": "snap",
+   "max": 1
+  },
+  {
+   "op": "warp",
+   "t": 90000,
+   "slot": 10
+  },
+  {
+   "op": "capture_invalid"
+  },
+  {
+   "op": "pay",
+   "max": 1
+  },
+  {
+   "op": "pay",
+   "max": 1
+  },
+  {
+   "op": "pay",
+   "max": 1
+  },
+  {
+   "op": "pay",
+   "max": 1
+  },
+  {
+   "op": "pay",
+   "max": 1
+  },
+  {
+   "op": "pay",
+   "max": 1
+  },
+  {
+   "op": "pay",
+   "max": 1
+  },
+  {
+   "op": "pay",
+   "max": 1
+  },
+  {
+   "op": "finish_prep"
+  },
+  {
+   "op": "claim",
+   "who": 1
+  },
+  {
+   "op": "claim",
+   "who": 2
+  }
+ ],
+ "expect": [
+  {
+   "step": 32,
+   "ret": "1"
+  },
+  {
+   "step": 46,
+   "ret": "1"
+  },
+  {
+   "step": 47,
+   "ret": "999960000"
+  },
+  {
+   "step": 48,
+   "ret": "1000040000"
+  }
+ ]
+}

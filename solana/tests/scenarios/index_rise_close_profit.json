@@ -1,0 +1,582 @@
+{
+ "name": "index_rise_close_profit",
+ "about": "A long buys 1,000 lots at 0.510 (fully backed), the index rises to 0.560, the long sells reduce-only at 0.560 into a resting bid, then releases its market cash and withdraws.",
+ "listing": {
+  "scheduled_t_secs": 86400
+ },
+ "steps": [
+  {
+   "op": "deposit",
+   "who": 100,
+   "atoms": 100000000000
+  },
+  {
+   "op": "allocate",
+   "who": 100,
+   "atoms": 100000000000,
+   "reserve": 1
+  },
+  {
+   "op": "activate_market"
+  },
+  {
+   "op": "deposit",
+   "who": 1,
+   "atoms": 1000000000
+  },
+  {
+   "op": "allocate",
+   "who": 1,
+   "atoms": 1000000000,
+   "reserve": 0
+  },
+  {
+   "op": "deposit",
+   "who": 2,
+   "atoms": 1000000000
+  },
+  {
+   "op": "allocate",
+   "who": 2,
+   "atoms": 1000000000,
+   "reserve": 0
+  },
+  {
+   "op": "deposit",
+   "who": 3,
+   "atoms": 1000000000
+  },
+  {
+   "op": "allocate",
+   "who": 3,
+   "atoms": 1000000000,
+   "reserve": 0
+  },
+  {
+   "op": "warp",
+   "t": 0,
+   "slot": 2
+  },
+  {
+   "op": "feed",
+   "price": 500
+  },
+  {
+   "op": "sample"
+  },
+  {
+   "op": "warp",
+   "t": 10,
+   "slot": 3
+  },
+  {
+   "op": "feed",
+   "price": 500
+  },
+  {
+   "op": "sample"
+  },
+  {
+   "op": "warp",
+   "t": 20,
+   "slot": 4
+  },
+  {
+   "op": "feed",
+   "price": 500
+  },
+  {
+   "op": "sample"
+  },
+  {
+   "op": "warp",
+   "t": 30,
+   "slot": 5
+  },
+  {
+   "op": "feed",
+   "price": 500
+  },
+  {
+   "op": "sample"
+  },
+  {
+   "op": "warp",
+   "t": 40,
+   "slot": 6
+  },
+  {
+   "op": "feed",
+   "price": 500
+  },
+  {
+   "op": "sample"
+  },
+  {
+   "op": "warp",
+   "t": 50,
+   "slot": 7
+  },
+  {
+   "op": "feed",
+   "price": 500
+  },
+  {
+   "op": "sample"
+  },
+  {
+   "op": "warp",
+   "t": 60,
+   "slot": 8
+  },
+  {
+   "op": "feed",
+   "price": 500
+  },
+  {
+   "op": "sample"
+  },
+  {
+   "op": "place",
+   "who": 2,
+   "kind": 2,
+   "buy": 0,
+   "reduce": 0,
+   "tick": 510,
+   "size": 1000,
+   "max_fills": 4,
+   "expiry": 0
+  },
+  {
+   "op": "place",
+   "who": 1,
+   "kind": 1,
+   "buy": 1,
+   "reduce": 0,
+   "tick": 510,
+   "size": 1000,
+   "max_fills": 4,
+   "expiry": 0
+  },
+  {
+   "op": "warp",
+   "t": 80,
+   "slot": 9
+  },
+  {
+   "op": "feed",
+   "price": 560
+  },
+  {
+   "op": "sample"
+  },
+  {
+   "op": "warp",
+   "t": 90,
+   "slot": 10
+  },
+  {
+   "op": "feed",
+   "price": 560
+  },
+  {
+   "op": "sample"
+  },
+  {
+   "op": "warp",
+   "t": 100,
+   "slot": 11
+  },
+  {
+   "op": "feed",
+   "price": 560
+  },
+  {
+   "op": "sample"
+  },
+  {
+   "op": "warp",
+   "t": 110,
+   "slot": 12
+  },
+  {
+   "op": "feed",
+   "price": 560
+  },
+  {
+   "op": "sample"
+  },
+  {
+   "op": "warp",
+   "t": 120,
+   "slot": 13
+  },
+  {
+   "op": "feed",
+   "price": 560
+  },
+  {
+   "op": "sample"
+  },
+  {
+   "op": "warp",
+   "t": 130,
+   "slot": 14
+  },
+  {
+   "op": "feed",
+   "price": 560
+  },
+  {
+   "op": "sample"
+  },
+  {
+   "op": "warp",
+   "t": 140,
+   "slot": 15
+  },
+  {
+   "op": "feed",
+   "price": 560
+  },
+  {
+   "op": "sample"
+  },
+  {
+   "op": "warp",
+   "t": 150,
+   "slot": 16
+  },
+  {
+   "op": "feed",
+   "price": 560
+  },
+  {
+   "op": "sample"
+  },
+  {
+   "op": "warp",
+   "t": 160,
+   "slot": 17
+  },
+  {
+   "op": "feed",
+   "price": 560
+  },
+  {
+   "op": "sample"
+  },
+  {
+   "op": "warp",
+   "t": 170,
+   "slot": 18
+  },
+  {
+   "op": "feed",
+   "price": 560
+  },
+  {
+   "op": "sample"
+  },
+  {
+   "op": "warp",
+   "t": 180,
+   "slot": 19
+  },
+  {
+   "op": "feed",
+   "price": 560
+  },
+  {
+   "op": "sample"
+  },
+  {
+   "op": "warp",
+   "t": 190,
+   "slot": 20
+  },
+  {
+   "op": "feed",
+   "price": 560
+  },
+  {
+   "op": "sample"
+  },
+  {
+   "op": "warp",
+   "t": 200,
+   "slot": 21
+  },
+  {
+   "op": "feed",
+   "price": 560
+  },
+  {
+   "op": "sample"
+  },
+  {
+   "op": "warp",
+   "t": 210,
+   "slot": 22
+  },
+  {
+   "op": "feed",
+   "price": 560
+  },
+  {
+   "op": "sample"
+  },
+  {
+   "op": "warp",
+   "t": 220,
+   "slot": 23
+  },
+  {
+   "op": "feed",
+   "price": 560
+  },
+  {
+   "op": "sample"
+  },
+  {
+   "op": "warp",
+   "t": 230,
+   "slot": 24
+  },
+  {
+   "op": "feed",
+   "price": 560
+  },
+  {
+   "op": "sample"
+  },
+  {
+   "op": "warp",
+   "t": 240,
+   "slot": 25
+  },
+  {
+   "op": "feed",
+   "price": 560
+  },
+  {
+   "op": "sample"
+  },
+  {
+   "op": "warp",
+   "t": 250,
+   "slot": 26
+  },
+  {
+   "op": "feed",
+   "price": 560
+  },
+  {
+   "op": "sample"
+  },
+  {
+   "op": "warp",
+   "t": 260,
+   "slot": 27
+  },
+  {
+   "op": "feed",
+   "price": 560
+  },
+  {
+   "op": "sample"
+  },
+  {
+   "op": "warp",
+   "t": 270,
+   "slot": 28
+  },
+  {
+   "op": "feed",
+   "price": 560
+  },
+  {
+   "op": "sample"
+  },
+  {
+   "op": "warp",
+   "t": 280,
+   "slot": 29
+  },
+  {
+   "op": "feed",
+   "price": 560
+  },
+  {
+   "op": "sample"
+  },
+  {
+   "op": "warp",
+   "t": 290,
+   "slot": 30
+  },
+  {
+   "op": "feed",
+   "price": 560
+  },
+  {
+   "op": "sample"
+  },
+  {
+   "op": "warp",
+   "t": 300,
+   "slot": 31
+  },
+  {
+   "op": "feed",
+   "price": 560
+  },
+  {
+   "op": "sample"
+  },
+  {
+   "op": "warp",
+   "t": 310,
+   "slot": 32
+  },
+  {
+   "op": "feed",
+   "price": 560
+  },
+  {
+   "op": "sample"
+  },
+  {
+   "op": "warp",
+   "t": 320,
+   "slot": 33
+  },
+  {
+   "op": "feed",
+   "price": 560
+  },
+  {
+   "op": "sample"
+  },
+  {
+   "op": "warp",
+   "t": 330,
+   "slot": 34
+  },
+  {
+   "op": "feed",
+   "price": 560
+  },
+  {
+   "op": "sample"
+  },
+  {
+   "op": "warp",
+   "t": 340,
+   "slot": 35
+  },
+  {
+   "op": "feed",
+   "price": 560
+  },
+  {
+   "op": "sample"
+  },
+  {
+   "op": "warp",
+   "t": 350,
+   "slot": 36
+  },
+  {
+   "op": "feed",
+   "price": 560
+  },
+  {
+   "op": "sample"
+  },
+  {
+   "op": "warp",
+   "t": 360,
+   "slot": 37
+  },
+  {
+   "op": "feed",
+   "price": 560
+  },
+  {
+   "op": "sample"
+  },
+  {
+   "op": "warp",
+   "t": 370,
+   "slot": 38
+  },
+  {
+   "op": "feed",
+   "price": 560
+  },
+  {
+   "op": "sample"
+  },
+  {
+   "op": "warp",
+   "t": 380,
+   "slot": 39
+  },
+  {
+   "op": "feed",
+   "price": 560
+  },
+  {
+   "op": "sample"
+  },
+  {
+   "op": "place",
+   "who": 3,
+   "kind": 2,
+   "buy": 1,
+   "reduce": 0,
+   "tick": 560,
+   "size": 1000,
+   "max_fills": 4,
+   "expiry": 0
+  },
+  {
+   "op": "place",
+   "who": 1,
+   "kind": 1,
+   "buy": 0,
+   "reduce": 1,
+   "tick": 560,
+   "size": 1000,
+   "max_fills": 4,
+   "expiry": 0
+  },
+  {
+   "op": "release",
+   "who": 1,
+   "atoms": 1000050000
+  },
+  {
+   "op": "withdraw",
+   "who": 1,
+   "atoms": 1000050000
+  }
+ ],
+ "expect": [
+  {
+   "step": 128,
+   "ret": "0"
+  },
+  {
+   "acct": 1,
+   "lots": "0",
+   "cash_q": "0"
+  },
+  {
+   "acct": 3,
+   "lots": "1000",
+   "cash_q": "999440000000000000000000000"
+  }
+ ]
+}

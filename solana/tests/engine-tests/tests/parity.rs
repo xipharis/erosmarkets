@@ -276,6 +276,11 @@ pub fn run_scenario(sc: &Value) -> Vec<String> {
                 };
                 r.step(i, &[ix], &[&w], ret_unit);
             }
+            "withdraw" => {
+                let (w, t) = r.actor(u(s, "who"));
+                let ix = r.env.ix_withdraw(&w.pubkey(), &t, u(s, "atoms"));
+                r.step(i, &[ix], &[&w], ret_unit);
+            }
             "release" => {
                 let (w, _) = r.actor(u(s, "who"));
                 let ix = r.env.ix_release(&w.pubkey(), &r.k, u(s, "atoms"));

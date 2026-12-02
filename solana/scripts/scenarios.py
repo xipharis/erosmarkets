@@ -32,6 +32,10 @@ class S:
         self.steps: list[dict] = []
         self.expect: list[dict] = []
         self.t, self.slot = 0, 1
+        # Order ids are indexed by placement order of resting orders (both drivers record each
+        # `OrderPlaced`); the market maker's live quotes by that index.
+        self.rested = 0
+        self.mm_live: list[int] = []
 
     def op(self, op: str, **kw) -> int:
         self.steps.append({"op": op, **kw})
@@ -54,7 +58,11 @@ class S:
             self.op("sample")
             t += 10
 
-    def place(self, who, kind, buy, tick, size, reduce=0, max_fills=4, expiry=0) -> int:
+    def place(self, who, kind, buy, tick, size, reduce=0, max_fills=4, expiry=0, rests=False) -> int:
+        """`rests`: the order is known to rest whole (a funded post-only quote), so its id is the
+        next `OrderPlaced` id."""
+        if rests:
+            self.rested += 1
         return self.op("place", who=who, kind=kind, buy=int(buy), reduce=reduce, tick=tick,
                        size=size, max_fills=max_fills, expiry=expiry)
 
@@ -113,7 +121,296 @@ def halt_payout_chunks_claim_once() -> S:
     return s
 
 
-SCENARIOS = [halt_payout_chunks_claim_once]
+FIRST_END = 800  # the harness T0 (1,000,000) is 46:40 into an hour: the first epoch ends at +800 s
+MM = 50          # the market maker of the leveraged scenarios
+
+
+def roll(s: S, at: int) -> None:
+    """One complete rollover at epoch end `at` (few participants: one page)."""
+    s.warp(at)
+    s.op("begin_roll")
+    s.op("roll_page", max=32)
+    s.op("finish_roll")
+
+
+def roll_until(s: S, until: int, done: list[int]) -> None:
+    """Hourly rollovers at every epoch end in (last, until]."""
+    e = FIRST_END + 3600 * len(done)
+    while e <= until:
+        roll(s, e)
+        done.append(e)
+        e += 3600
+
+
+def cancel_quotes(s: S) -> None:
+    """Cancel the market maker's live quotes by id (`cancel_all` is an O(1) epoch bump that leaves
+    stale orders in the book until a taker prunes them, which blinds the depth sampler)."""
+    for k in s.mm_live:
+        s.op("cancel", who=MM, order=k)
+    s.mm_live = []
+
+
+def quote(s: S, p: int, size: int = 5_000_000) -> None:
+    """The market maker replaces its quotes: one bid and one ask 10 ticks around `p`."""
+    cancel_quotes(s)
+    for buy, tick in ((True, p - 10), (False, p + 10)):
+        s.place(MM, 2, buy, tick, size, rests=True)
+        s.mm_live.append(s.rested - 1)
+
+
+def sealed(s: S, t: int, price: int) -> None:
+    """An index point at `t`, then a book capture in the next slot (sealed by the next point)."""
+    s.warp(t)
+    s.op("feed", price=price)
+    s.slot += 1
+    s.op("warp", t=t, slot=s.slot)
+    s.op("sample")
+
+
+def leverage_on(s: S, price: int, reserve_usdc: int, traders: dict[int, int]) -> int:
+    """The leveraged market of the Solana leverage tests: reserve, activation, funded traders and
+    market maker, a quoted warm-up, pricing activation, the calibrated 5x profile staged and active
+    after the first rollover, quotes renewed. Returns the time it is ready."""
+    s.fund(LP, reserve_usdc * USDC, reserve=True)
+    s.op("activate_market")
+    # Traders register first, so actor n is trader id n; the market maker is the next id.
+    for w, usdc in traders.items():
+        s.fund(w, usdc * USDC)
+    s.fund(MM, 1_000_000 * USDC)
+    sealed(s, 0, price)
+    quote(s, price)
+    for t in range(10, 130, 10):
+        sealed(s, t, price)
+        s.op("activate_pricing")
+    s.op("stage_profile")
+    for t in range(130, FIRST_END, 10):
+        sealed(s, t, price)
+    cancel_quotes(s)
+    sealed(s, FIRST_END, price)
+    s.op("begin_roll")
+    s.op("roll_page", max=32)
+    s.op("finish_roll")
+    quote(s, price)
+    for t in range(FIRST_END + 10, FIRST_END + 80, 10):
+        sealed(s, t, price)
+    return FIRST_END + 70
+
+
+def direct_5x_entry() -> S:
+    s = S("direct_5x_entry",
+          "risk_spec 'Executable direct 5x entry fixture': index and mark 0.600, the calibrated 5x "
+          "profile, 29 days to T. A flat taker with 120 USDC buys 1,000,000 lots at 600 from a "
+          "flat maker that deposited 400 USDC and rests the ask; reserve 100,000 USDC.",
+          horizon=29 * 86_400 + 900)
+    t = leverage_on(s, 600, 100_000, {1: 120, 2: 400})
+    s.place(2, 2, False, 600, 1_000_000)
+    s.warp(t)
+    s.ret(s.place(1, 1, True, 600, 1_000_000), "0")  # IOC: nothing rests
+    # Spec values: taker x=+1,000,000 lots, cash 120 - 600 = -480 USDC; maker cash 400 + 600.
+    s.acct(1, 1_000_000, -480 * USDC * Q)
+    s.acct(2, -1_000_000, 1_000 * USDC * Q)
+    return s
+
+
+def index_rise_close_profit() -> S:
+    s = S("index_rise_close_profit",
+          "A long buys 1,000 lots at 0.510 (fully backed), the index rises to 0.560, the long sells "
+          "reduce-only at 0.560 into a resting bid, then releases its market cash and withdraws.")
+    seeded_1x(s, 3)
+    s.place(2, 2, False, 510, 1000)
+    s.place(1, 1, True, 510, 1000)
+    s.feed_window(80, 300, 560)
+    s.place(3, 2, True, 560, 1000)
+    s.place(1, 1, False, 560, 1000, reduce=1)
+    gain = 1_000 * USDC - 510_000 + 560_000  # 1,000.05 USDC
+    s.op("release", who=1, atoms=gain)
+    s.ret(s.op("withdraw", who=1, atoms=gain), "0")
+    s.acct(1, 0, 0)
+    s.acct(3, 1000, (1_000 * USDC - 560_000) * Q)
+    return s
+
+
+def maker_remainder_and_cancel_all() -> S:
+    s = S("maker_remainder_and_cancel_all",
+          "A maker rests 1,000 lots at 0.520; a taker fills 400; the 600-lot remainder rests; the "
+          "maker cancels all (epoch bump); a second taker cannot fill the stale remainder; the maker "
+          "quotes 300 at 0.525 in the new epoch and it fills.")
+    seeded_1x(s, 3)
+    s.place(2, 2, False, 520, 1000)
+    s.place(1, 1, True, 520, 400)
+    s.op("cancel_all", who=2)
+    s.place(3, 1, True, 520, 600)  # stale: pruned, nothing fills
+    s.place(2, 2, False, 525, 300)
+    s.place(3, 1, True, 525, 300)
+    s.acct(1, 400, (1_000 * USDC - 400 * 520) * Q)
+    s.acct(2, -700, (1_000 * USDC + 400 * 520 + 300 * 525) * Q)
+    s.acct(3, 300, (1_000 * USDC - 300 * 525) * Q)
+    return s
+
+
+def wind_down_schedule() -> S:
+    s = S("wind_down_schedule",
+          "Hourly rollovers through a one-day market: at T-12.5h a fully backed order is still "
+          "admitted; at T-12h the floor invalidates old orders (a stale bid cannot fill) and the "
+          "floor sweep reconciles; at T-1h only reductions trade (a new bid is rejected, both sides "
+          "close against each other); at T the scheduled halt.")
+    T = 86_400
+    seeded_1x(s, 3)
+    s.place(2, 2, False, 500, 1000)
+    s.place(1, 1, True, 500, 1000)
+    s.place(3, 2, True, 480, 100)  # rests; invalidated at the floor
+    done: list[int] = []
+    roll_until(s, T - 45_000, done)
+    s.feed_window(T - 45_000, 60, 500)
+    s.place(3, 2, True, 470, 10)  # backing grace: fully backed, admitted
+    roll_until(s, T - 43_200, done)
+    s.feed_window(T - 43_200, 60, 500)
+    s.ret(s.op("floor_sweep", max=32), "2")  # reconciled
+    s.place(1, 1, False, 480, 100, reduce=1)  # the old bid is stale: nothing fills
+    roll_until(s, T - 3_600, done)
+    s.feed_window(T - 3_600, 60, 500)
+    s.ret(s.place(3, 2, True, 490, 10), "0")  # reduce-only: new exposure rejected
+    s.place(2, 2, True, 490, 1000, reduce=1)
+    s.place(1, 1, False, 490, 1000, reduce=1)
+    roll_until(s, T - 1, done)
+    s.warp(T)
+    s.op("sched_halt")
+    s.acct(1, 0, (1_000 * USDC - 500_000 + 490_000) * Q)
+    s.acct(2, 0, (1_000 * USDC + 500_000 - 490_000) * Q)
+    return s
+
+
+def invalid_outcome_settlement() -> S:
+    s = S("invalid_outcome_settlement",
+          "Trader 1 buys 1,000 lots at 0.540 from trader 2; an early halt; INVALID is final but "
+          "waits for T; at T + 1 h the listed 0.5 fallback is captured (no full index window); "
+          "payouts at 0.5.")
+    seeded_1x(s, 2)
+    s.place(2, 2, False, 540, 1000)
+    s.place(1, 1, True, 540, 1000)
+    s.warp(120)
+    s.op("oracle_halt")
+    s.ret(s.op("settle_invalid"), "1")
+    for _ in range(3):
+        s.op("snap", max=1)
+    s.warp(86_400 + 3_600)
+    s.op("capture_invalid")
+    for _ in range(8):
+        s.op("pay", max=1)
+    s.ret(s.op("finish_prep"), "1")
+    # At 0.5 a lot pays 500 atoms.
+    s.ret(s.op("claim", who=1), str(1_000 * USDC - 540_000 + 500_000))
+    s.ret(s.op("claim", who=2), str(1_000 * USDC + 540_000 - 500_000))
+    return s
+
+
+def fast_startup() -> S:
+    s = S("fast_startup",
+          "FastStartup.t.sol: funded makers quote 0.490/0.510 from the first index point; INDEX, "
+          "PERP and BASIS history build in parallel; pricing activates exactly 60 s after launch.")
+    s.fund(LP, 100_000 * USDC, reserve=True)
+    s.op("activate_market")
+    for w in (1, 2):
+        s.fund(w, 1_000 * USDC)
+    s.warp(0)
+    s.op("feed", price=500)
+    s.place(1, 2, True, 490, 500)
+    s.place(2, 2, False, 510, 500)
+    t = 0
+    while t <= 70:
+        s.slot += 1
+        s.op("warp", t=t, slot=s.slot)
+        s.op("sample")
+        a = s.op("activate_pricing")
+        if t == 50:
+            s.reverts(a, "PricingActivationUnavailable")
+        if t == 60:
+            s.ret(a, "0")
+            break
+        s.warp(t + 10)
+        s.op("feed", price=500)
+        t += 10
+    return s
+
+
+def _leveraged_long(s: S, t: int, who: int, seller: int) -> int:
+    """`who` buys 4,000,000 lots at 0.500 (2,000 USDC notional on 1,000 USDC: 2x) from `seller`'s
+    20,000,000-lot ask. One request that passes at full size: a second one would need more
+    halvings than the Solana cap allows (SD-03a: 1, EVM 64), and the chains would rightly differ."""
+    s.place(seller, 2, False, 500, 20_000_000, rests=True)
+    for k in range(1, 9):
+        sealed(s, t + 10 * k, 500)
+    t += 80
+    s.place(who, 1, True, 500, 4_000_000)
+    return t
+
+
+def _drops(s: S, t: int, trader: int, partner: int, steps: int) -> int:
+    """Lower index and book 30 ticks every 130 s, with a thin book; liquidate after each step."""
+    p = 500
+    for _ in range(steps):
+        p -= 30
+        quote(s, p, 500)
+        for k in range(13):
+            sealed(s, t + 10 * k, p)
+        t += 130
+        s.op("liquidate", trader=trader, max_lots=2**62, max_exam=1, partner=partner)
+    return t
+
+
+def liquidation_cascade_thin_book() -> S:
+    s = S("liquidation_cascade_thin_book",
+          "Two leveraged longs; the index falls 0.030 every 130 s against a thin book (500-lot "
+          "quotes). Each step a keeper liquidates trader 1 naming the other long as partner (a pair "
+          "needs opposite sides: skipped), closes what the thin book takes, and only once fresh "
+          "equity is <= 0 takes the whole account into the reserve.",
+          horizon=10 * 86_400)  # leverage needs time to T: margin grows as T approaches
+    t = leverage_on(s, 500, 100_000, {1: 1_000, 2: 1_000, 3: 1_000_000})
+    t = _leveraged_long(s, t, 1, 3)
+    s.place(2, 1, True, 500, 4_000_000)
+    t = _drops(s, t, 1, 2, 14)
+    # Takeover moves the whole account (cash and position) into the reserve.
+    s.acct(1, 0, 0)
+    return s
+
+
+def fee_escrow_and_keeper_fees() -> S:
+    s = S("fee_escrow_and_keeper_fees",
+          "A keeper liquidates a leveraged long into the book (fee: one atom per lot, half to the "
+          "reserve, half to the keeper); the market halts and settles YES; payout preparation "
+          "reclassifies the protocol and keeper fees into escrow; the keeper and the treasury "
+          "withdraw.",
+          horizon=10 * 86_400)
+    t = leverage_on(s, 500, 100_000, {1: 1_000, 3: 1_000_000})
+    t = _leveraged_long(s, t, 1, 3)
+    t = _drops(s, t, 1, 0, 5)  # four not yet eligible, then one 500-lot close into the thin book
+    s.ret(len(s.steps) - 1, "2,0,500")
+    s.warp(t)
+    s.op("oracle_halt")
+    for _ in range(4):
+        s.op("snap", max=32)
+    s.ret(s.op("settle", y=1), "1")
+    for _ in range(6):
+        s.op("pay", max=32)
+    s.ret(s.op("finish_prep"), "1")
+    # Fee: one atom per lot closed, half to the keeper (500 lots -> 250 atoms), half to the
+    # reserve; the trading fee is zero, so the treasury has nothing.
+    s.ret(s.op("withdraw_keeper"), "250")
+    s.ret(s.op("withdraw_treasury"), "0")
+    return s
+
+
+SCENARIOS = [
+    direct_5x_entry,
+    index_rise_close_profit,
+    maker_remainder_and_cancel_all,
+    wind_down_schedule,
+    liquidation_cascade_thin_book,
+    halt_payout_chunks_claim_once,
+    invalid_outcome_settlement,
+    fast_startup,
+    fee_escrow_and_keeper_fees,
+]
 
 
 def main(argv: list[str]) -> int:

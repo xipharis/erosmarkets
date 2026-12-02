@@ -62,7 +62,10 @@ OPS = {
     "withdraw_treasury": lambda s: [h.WITHDRAW_TREASURY],
     "withdraw_keeper": lambda s: [h.WITHDRAW_KEEPER],
     "activate_market": lambda s: [h.ACTIVATE_MARKET],
+    "withdraw": lambda s: [WITHDRAW, s["who"], s["atoms"]],
 }
+# Steps the CP04 harness has no code for, added to the generated parity harness only.
+WITHDRAW = 31
 
 
 def scenarios() -> list[dict]:
@@ -90,7 +93,14 @@ def harness(scs: list[dict]) -> str:
                 .replace("CP04g differential sample", "CP06 parity scenarios")
                 .replace("sample_solidity_engine.py", "parity.py")
                 .replace("function _setUp() internal {", "function _setUp(uint64 horizon) internal {")
-                .replace("L.scheduledT = T;", "L.scheduledT = T0 + horizon;"))
+                .replace("L.scheduledT = T;", "L.scheduledT = T0 + horizon;")
+                .replace("        _drain();\n    }\n\n    function _final()",
+                         "        else if (k == 31) {\n"
+                         "            vm.prank(_who(r[1]));\n"
+                         "            try vault.withdraw(r[2]) { _ok(i, \"0\"); } catch (bytes memory err) { _rev(i, err); }\n"
+                         "        }\n"
+                         "        _drain();\n    }\n\n    function _final()"))
+    assert "k == 31" in body, "withdraw step not inserted"
     parts = [body]
     for n, sc in enumerate(scs):
         rs = rows(sc)
@@ -151,11 +161,12 @@ def main() -> int:
     scs = scenarios()
     OUT.mkdir(parents=True, exist_ok=True)
     evm = run_evm(scs)
+    for sc in scs:
+        (OUT / f"{sc['name']}.evm.txt").write_text("\n".join(evm[sc["name"]]) + "\n")
     run_solana()
     bad = 0
     for sc in scs:
         name = sc["name"]
-        (OUT / f"{name}.evm.txt").write_text("\n".join(evm[name]) + "\n")
         sol = (OUT / f"{name}.solana.txt").read_text().splitlines()
         if sol == evm[name]:
             print(f"{name}: identical ({len(sol)} lines)")
