@@ -1,0 +1,4 @@
+local-sim:
+  rpcs:
+    - chain-name: solana-devnet
+      url: http://127.0.0.1:18999

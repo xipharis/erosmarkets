@@ -1,0 +1,2622 @@
+{
+ "name": "raised_work_bounds",
+ "about": "The approved CP06 bounds: an eight-maker sweep; a five-cancel/three-place batch using 3+3+2 halvings and six fills; then a conservative profile and hazard increase at rollover make opposite leveraged accounts deficient, allowing a 400,000-lot pair followed by three book examinations.",
+ "listing": {
+  "scheduled_t_secs": 864000
+ },
+ "steps": [
+  {
+   "op": "deposit",
+   "who": 100,
+   "atoms": 100000000000
+  },
+  {
+   "op": "allocate",
+   "who": 100,
+   "atoms": 100000000000,
+   "reserve": 1
+  },
+  {
+   "op": "activate_market"
+  },
+  {
+   "op": "deposit",
+   "who": 1,
+   "atoms": 1000000000
+  },
+  {
+   "op": "allocate",
+   "who": 1,
+   "atoms": 1000000000,
+   "reserve": 0
+  },
+  {
+   "op": "deposit",
+   "who": 2,
+   "atoms": 100000000
+  },
+  {
+   "op": "allocate",
+   "who": 2,
+   "atoms": 100000000,
+   "reserve": 0
+  },
+  {
+   "op": "deposit",
+   "who": 3,
+   "atoms": 1000000000000
+  },
+  {
+   "op": "allocate",
+   "who": 3,
+   "atoms": 1000000000000,
+   "reserve": 0
+  },
+  {
+   "op": "deposit",
+   "who": 4,
+   "atoms": 1000000000
+  },
+  {
+   "op": "allocate",
+   "who": 4,
+   "atoms": 1000000000,
+   "reserve": 0
+  },
+  {
+   "op": "deposit",
+   "who": 5,
+   "atoms": 1000000000
+  },
+  {
+   "op": "allocate",
+   "who": 5,
+   "atoms": 1000000000,
+   "reserve": 0
+  },
+  {
+   "op": "deposit",
+   "who": 6,
+   "atoms": 1000000000
+  },
+  {
+   "op": "allocate",
+   "who": 6,
+   "atoms": 1000000000,
+   "reserve": 0
+  },
+  {
+   "op": "deposit",
+   "who": 7,
+   "atoms": 1000000000
+  },
+  {
+   "op": "allocate",
+   "who": 7,
+   "atoms": 1000000000,
+   "reserve": 0
+  },
+  {
+   "op": "deposit",
+   "who": 8,
+   "atoms": 1000000000
+  },
+  {
+   "op": "allocate",
+   "who": 8,
+   "atoms": 1000000000,
+   "reserve": 0
+  },
+  {
+   "op": "deposit",
+   "who": 9,
+   "atoms": 1000000000
+  },
+  {
+   "op": "allocate",
+   "who": 9,
+   "atoms": 1000000000,
+   "reserve": 0
+  },
+  {
+   "op": "deposit",
+   "who": 10,
+   "atoms": 1000000000
+  },
+  {
+   "op": "allocate",
+   "who": 10,
+   "atoms": 1000000000,
+   "reserve": 0
+  },
+  {
+   "op": "deposit",
+   "who": 11,
+   "atoms": 1000000000
+  },
+  {
+   "op": "allocate",
+   "who": 11,
+   "atoms": 1000000000,
+   "reserve": 0
+  },
+  {
+   "op": "deposit",
+   "who": 12,
+   "atoms": 1000000000
+  },
+  {
+   "op": "allocate",
+   "who": 12,
+   "atoms": 1000000000,
+   "reserve": 0
+  },
+  {
+   "op": "deposit",
+   "who": 13,
+   "atoms": 1000000000
+  },
+  {
+   "op": "allocate",
+   "who": 13,
+   "atoms": 1000000000,
+   "reserve": 0
+  },
+  {
+   "op": "deposit",
+   "who": 50,
+   "atoms": 1000000000000
+  },
+  {
+   "op": "allocate",
+   "who": 50,
+   "atoms": 1000000000000,
+   "reserve": 0
+  },
+  {
+   "op": "warp",
+   "t": 0,
+   "slot": 2
+  },
+  {
+   "op": "feed",
+   "price": 500
+  },
+  {
+   "op": "warp",
+   "t": 0,
+   "slot": 3
+  },
+  {
+   "op": "sample"
+  },
+  {
+   "op": "place",
+   "who": 50,
+   "kind": 2,
+   "buy": 1,
+   "reduce": 0,
+   "tick": 490,
+   "size": 5000000,
+   "max_fills": 4,
+   "expiry": 0
+  },
+  {
+   "op": "place",
+   "who": 50,
+   "kind": 2,
+   "buy": 0,
+   "reduce": 0,
+   "tick": 510,
+   "size": 5000000,
+   "max_fills": 4,
+   "expiry": 0
+  },
+  {
+   "op": "warp",
+   "t": 10,
+   "slot": 4
+  },
+  {
+   "op": "feed",
+   "price": 500
+  },
+  {
+   "op": "warp",
+   "t": 10,
+   "slot": 5
+  },
+  {
+   "op": "sample"
+  },
+  {
+   "op": "activate_pricing"
+  },
+  {
+   "op": "warp",
+   "t": 20,
+   "slot": 6
+  },
+  {
+   "op": "feed",
+   "price": 500
+  },
+  {
+   "op": "warp",
+   "t": 20,
+   "slot": 7
+  },
+  {
+   "op": "sample"
+  },
+  {
+   "op": "activate_pricing"
+  },
+  {
+   "op": "warp",
+   "t": 30,
+   "slot": 8
+  },
+  {
+   "op": "feed",
+   "price": 500
+  },
+  {
+   "op": "warp",
+   "t": 30,
+   "slot": 9
+  },
+  {
+   "op": "sample"
+  },
+  {
+   "op": "activate_pricing"
+  },
+  {
+   "op": "warp",
+   "t": 40,
+   "slot": 10
+  },
+  {
+   "op": "feed",
+   "price": 500
+  },
+  {
+   "op": "warp",
+   "t": 40,
+   "slot": 11
+  },
+  {
+   "op": "sample"
+  },
+  {
+   "op": "activate_pricing"
+  },
+  {
+   "op": "warp",
+   "t": 50,
+   "slot": 12
+  },
+  {
+   "op": "feed",
+   "price": 500
+  },
+  {
+   "op": "warp",
+   "t": 50,
+   "slot": 13
+  },
+  {
+   "op": "sample"
+  },
+  {
+   "op": "activate_pricing"
+  },
+  {
+   "op": "warp",
+   "t": 60,
+   "slot": 14
+  },
+  {
+   "op": "feed",
+   "price": 500
+  },
+  {
+   "op": "warp",
+   "t": 60,
+   "slot": 15
+  },
+  {
+   "op": "sample"
+  },
+  {
+   "op": "activate_pricing"
+  },
+  {
+   "op": "warp",
+   "t": 70,
+   "slot": 16
+  },
+  {
+   "op": "feed",
+   "price": 500
+  },
+  {
+   "op": "warp",
+   "t": 70,
+   "slot": 17
+  },
+  {
+   "op": "sample"
+  },
+  {
+   "op": "activate_pricing"
+  },
+  {
+   "op": "warp",
+   "t": 80,
+   "slot": 18
+  },
+  {
+   "op": "feed",
+   "price": 500
+  },
+  {
+   "op": "warp",
+   "t": 80,
+   "slot": 19
+  },
+  {
+   "op": "sample"
+  },
+  {
+   "op": "activate_pricing"
+  },
+  {
+   "op": "warp",
+   "t": 90,
+   "slot": 20
+  },
+  {
+   "op": "feed",
+   "price": 500
+  },
+  {
+   "op": "warp",
+   "t": 90,
+   "slot": 21
+  },
+  {
+   "op": "sample"
+  },
+  {
+   "op": "activate_pricing"
+  },
+  {
+   "op": "warp",
+   "t": 100,
+   "slot": 22
+  },
+  {
+   "op": "feed",
+   "price": 500
+  },
+  {
+   "op": "warp",
+   "t": 100,
+   "slot": 23
+  },
+  {
+   "op": "sample"
+  },
+  {
+   "op": "activate_pricing"
+  },
+  {
+   "op": "warp",
+   "t": 110,
+   "slot": 24
+  },
+  {
+   "op": "feed",
+   "price": 500
+  },
+  {
+   "op": "warp",
+   "t": 110,
+   "slot": 25
+  },
+  {
+   "op": "sample"
+  },
+  {
+   "op": "activate_pricing"
+  },
+  {
+   "op": "warp",
+   "t": 120,
+   "slot": 26
+  },
+  {
+   "op": "feed",
+   "price": 500
+  },
+  {
+   "op": "warp",
+   "t": 120,
+   "slot": 27
+  },
+  {
+   "op": "sample"
+  },
+  {
+   "op": "activate_pricing"
+  },
+  {
+   "op": "stage_profile"
+  },
+  {
+   "op": "warp",
+   "t": 130,
+   "slot": 28
+  },
+  {
+   "op": "feed",
+   "price": 500
+  },
+  {
+   "op": "warp",
+   "t": 130,
+   "slot": 29
+  },
+  {
+   "op": "sample"
+  },
+  {
+   "op": "warp",
+   "t": 140,
+   "slot": 30
+  },
+  {
+   "op": "feed",
+   "price": 500
+  },
+  {
+   "op": "warp",
+   "t": 140,
+   "slot": 31
+  },
+  {
+   "op": "sample"
+  },
+  {
+   "op": "warp",
+   "t": 150,
+   "slot": 32
+  },
+  {
+   "op": "feed",
+   "price": 500
+  },
+  {
+   "op": "warp",
+   "t": 150,
+   "slot": 33
+  },
+  {
+   "op": "sample"
+  },
+  {
+   "op": "warp",
+   "t": 160,
+   "slot": 34
+  },
+  {
+   "op": "feed",
+   "price": 500
+  },
+  {
+   "op": "warp",
+   "t": 160,
+   "slot": 35
+  },
+  {
+   "op": "sample"
+  },
+  {
+   "op": "warp",
+   "t": 170,
+   "slot": 36
+  },
+  {
+   "op": "feed",
+   "price": 500
+  },
+  {
+   "op": "warp",
+   "t": 170,
+   "slot": 37
+  },
+  {
+   "op": "sample"
+  },
+  {
+   "op": "warp",
+   "t": 180,
+   "slot": 38
+  },
+  {
+   "op": "feed",
+   "price": 500
+  },
+  {
+   "op": "warp",
+   "t": 180,
+   "slot": 39
+  },
+  {
+   "op": "sample"
+  },
+  {
+   "op": "warp",
+   "t": 190,
+   "slot": 40
+  },
+  {
+   "op": "feed",
+   "price": 500
+  },
+  {
+   "op": "warp",
+   "t": 190,
+   "slot": 41
+  },
+  {
+   "op": "sample"
+  },
+  {
+   "op": "warp",
+   "t": 200,
+   "slot": 42
+  },
+  {
+   "op": "feed",
+   "price": 500
+  },
+  {
+   "op": "warp",
+   "t": 200,
+   "slot": 43
+  },
+  {
+   "op": "sample"
+  },
+  {
+   "op": "warp",
+   "t": 210,
+   "slot": 44
+  },
+  {
+   "op": "feed",
+   "price": 500
+  },
+  {
+   "op": "warp",
+   "t": 210,
+   "slot": 45
+  },
+  {
+   "op": "sample"
+  },
+  {
+   "op": "warp",
+   "t": 220,
+   "slot": 46
+  },
+  {
+   "op": "feed",
+   "price": 500
+  },
+  {
+   "op": "warp",
+   "t": 220,
+   "slot": 47
+  },
+  {
+   "op": "sample"
+  },
+  {
+   "op": "warp",
+   "t": 230,
+   "slot": 48
+  },
+  {
+   "op": "feed",
+   "price": 500
+  },
+  {
+   "op": "warp",
+   "t": 230,
+   "slot": 49
+  },
+  {
+   "op": "sample"
+  },
+  {
+   "op": "warp",
+   "t": 240,
+   "slot": 50
+  },
+  {
+   "op": "feed",
+   "price": 500
+  },
+  {
+   "op": "warp",
+   "t": 240,
+   "slot": 51
+  },
+  {
+   "op": "sample"
+  },
+  {
+   "op": "warp",
+   "t": 250,
+   "slot": 52
+  },
+  {
+   "op": "feed",
+   "price": 500
+  },
+  {
+   "op": "warp",
+   "t": 250,
+   "slot": 53
+  },
+  {
+   "op": "sample"
+  },
+  {
+   "op": "warp",
+   "t": 260,
+   "slot": 54
+  },
+  {
+   "op": "feed",
+   "price": 500
+  },
+  {
+   "op": "warp",
+   "t": 260,
+   "slot": 55
+  },
+  {
+   "op": "sample"
+  },
+  {
+   "op": "warp",
+   "t": 270,
+   "slot": 56
+  },
+  {
+   "op": "feed",
+   "price": 500
+  },
+  {
+   "op": "warp",
+   "t": 270,
+   "slot": 57
+  },
+  {
+   "op": "sample"
+  },
+  {
+   "op": "warp",
+   "t": 280,
+   "slot": 58
+  },
+  {
+   "op": "feed",
+   "price": 500
+  },
+  {
+   "op": "warp",
+   "t": 280,
+   "slot": 59
+  },
+  {
+   "op": "sample"
+  },
+  {
+   "op": "warp",
+   "t": 290,
+   "slot": 60
+  },
+  {
+   "op": "feed",
+   "price": 500
+  },
+  {
+   "op": "warp",
+   "t": 290,
+   "slot": 61
+  },
+  {
+   "op": "sample"
+  },
+  {
+   "op": "warp",
+   "t": 300,
+   "slot": 62
+  },
+  {
+   "op": "feed",
+   "price": 500
+  },
+  {
+   "op": "warp",
+   "t": 300,
+   "slot": 63
+  },
+  {
+   "op": "sample"
+  },
+  {
+   "op": "warp",
+   "t": 310,
+   "slot": 64
+  },
+  {
+   "op": "feed",
+   "price": 500
+  },
+  {
+   "op": "warp",
+   "t": 310,
+   "slot": 65
+  },
+  {
+   "op": "sample"
+  },
+  {
+   "op": "warp",
+   "t": 320,
+   "slot": 66
+  },
+  {
+   "op": "feed",
+   "price": 500
+  },
+  {
+   "op": "warp",
+   "t": 320,
+   "slot": 67
+  },
+  {
+   "op": "sample"
+  },
+  {
+   "op": "warp",
+   "t": 330,
+   "slot": 68
+  },
+  {
+   "op": "feed",
+   "price": 500
+  },
+  {
+   "op": "warp",
+   "t": 330,
+   "slot": 69
+  },
+  {
+   "op": "sample"
+  },
+  {
+   "op": "warp",
+   "t": 340,
+   "slot": 70
+  },
+  {
+   "op": "feed",
+   "price": 500
+  },
+  {
+   "op": "warp",
+   "t": 340,
+   "slot": 71
+  },
+  {
+   "op": "sample"
+  },
+  {
+   "op": "warp",
+   "t": 350,
+   "slot": 72
+  },
+  {
+   "op": "feed",
+   "price": 500
+  },
+  {
+   "op": "warp",
+   "t": 350,
+   "slot": 73
+  },
+  {
+   "op": "sample"
+  },
+  {
+   "op": "warp",
+   "t": 360,
+   "slot": 74
+  },
+  {
+   "op": "feed",
+   "price": 500
+  },
+  {
+   "op": "warp",
+   "t": 360,
+   "slot": 75
+  },
+  {
+   "op": "sample"
+  },
+  {
+   "op": "warp",
+   "t": 370,
+   "slot": 76
+  },
+  {
+   "op": "feed",
+   "price": 500
+  },
+  {
+   "op": "warp",
+   "t": 370,
+   "slot": 77
+  },
+  {
+   "op": "sample"
+  },
+  {
+   "op": "warp",
+   "t": 380,
+   "slot": 78
+  },
+  {
+   "op": "feed",
+   "price": 500
+  },
+  {
+   "op": "warp",
+   "t": 380,
+   "slot": 79
+  },
+  {
+   "op": "sample"
+  },
+  {
+   "op": "warp",
+   "t": 390,
+   "slot": 80
+  },
+  {
+   "op": "feed",
+   "price": 500
+  },
+  {
+   "op": "warp",
+   "t": 390,
+   "slot": 81
+  },
+  {
+   "op": "sample"
+  },
+  {
+   "op": "warp",
+   "t": 400,
+   "slot": 82
+  },
+  {
+   "op": "feed",
+   "price": 500
+  },
+  {
+   "op": "warp",
+   "t": 400,
+   "slot": 83
+  },
+  {
+   "op": "sample"
+  },
+  {
+   "op": "warp",
+   "t": 410,
+   "slot": 84
+  },
+  {
+   "op": "feed",
+   "price": 500
+  },
+  {
+   "op": "warp",
+   "t": 410,
+   "slot": 85
+  },
+  {
+   "op": "sample"
+  },
+  {
+   "op": "warp",
+   "t": 420,
+   "slot": 86
+  },
+  {
+   "op": "feed",
+   "price": 500
+  },
+  {
+   "op": "warp",
+   "t": 420,
+   "slot": 87
+  },
+  {
+   "op": "sample"
+  },
+  {
+   "op": "warp",
+   "t": 430,
+   "slot": 88
+  },
+  {
+   "op": "feed",
+   "price": 500
+  },
+  {
+   "op": "warp",
+   "t": 430,
+   "slot": 89
+  },
+  {
+   "op": "sample"
+  },
+  {
+   "op": "warp",
+   "t": 440,
+   "slot": 90
+  },
+  {
+   "op": "feed",
+   "price": 500
+  },
+  {
+   "op": "warp",
+   "t": 440,
+   "slot": 91
+  },
+  {
+   "op": "sample"
+  },
+  {
+   "op": "warp",
+   "t": 450,
+   "slot": 92
+  },
+  {
+   "op": "feed",
+   "price": 500
+  },
+  {
+   "op": "warp",
+   "t": 450,
+   "slot": 93
+  },
+  {
+   "op": "sample"
+  },
+  {
+   "op": "warp",
+   "t": 460,
+   "slot": 94
+  },
+  {
+   "op": "feed",
+   "price": 500
+  },
+  {
+   "op": "warp",
+   "t": 460,
+   "slot": 95
+  },
+  {
+   "op": "sample"
+  },
+  {
+   "op": "warp",
+   "t": 470,
+   "slot": 96
+  },
+  {
+   "op": "feed",
+   "price": 500
+  },
+  {
+   "op": "warp",
+   "t": 470,
+   "slot": 97
+  },
+  {
+   "op": "sample"
+  },
+  {
+   "op": "warp",
+   "t": 480,
+   "slot": 98
+  },
+  {
+   "op": "feed",
+   "price": 500
+  },
+  {
+   "op": "warp",
+   "t": 480,
+   "slot": 99
+  },
+  {
+   "op": "sample"
+  },
+  {
+   "op": "warp",
+   "t": 490,
+   "slot": 100
+  },
+  {
+   "op": "feed",
+   "price": 500
+  },
+  {
+   "op": "warp",
+   "t": 490,
+   "slot": 101
+  },
+  {
+   "op": "sample"
+  },
+  {
+   "op": "warp",
+   "t": 500,
+   "slot": 102
+  },
+  {
+   "op": "feed",
+   "price": 500
+  },
+  {
+   "op": "warp",
+   "t": 500,
+   "slot": 103
+  },
+  {
+   "op": "sample"
+  },
+  {
+   "op": "warp",
+   "t": 510,
+   "slot": 104
+  },
+  {
+   "op": "feed",
+   "price": 500
+  },
+  {
+   "op": "warp",
+   "t": 510,
+   "slot": 105
+  },
+  {
+   "op": "sample"
+  },
+  {
+   "op": "warp",
+   "t": 520,
+   "slot": 106
+  },
+  {
+   "op": "feed",
+   "price": 500
+  },
+  {
+   "op": "warp",
+   "t": 520,
+   "slot": 107
+  },
+  {
+   "op": "sample"
+  },
+  {
+   "op": "warp",
+   "t": 530,
+   "slot": 108
+  },
+  {
+   "op": "feed",
+   "price": 500
+  },
+  {
+   "op": "warp",
+   "t": 530,
+   "slot": 109
+  },
+  {
+   "op": "sample"
+  },
+  {
+   "op": "warp",
+   "t": 540,
+   "slot": 110
+  },
+  {
+   "op": "feed",
+   "price": 500
+  },
+  {
+   "op": "warp",
+   "t": 540,
+   "slot": 111
+  },
+  {
+   "op": "sample"
+  },
+  {
+   "op": "warp",
+   "t": 550,
+   "slot": 112
+  },
+  {
+   "op": "feed",
+   "price": 500
+  },
+  {
+   "op": "warp",
+   "t": 550,
+   "slot": 113
+  },
+  {
+   "op": "sample"
+  },
+  {
+   "op": "warp",
+   "t": 560,
+   "slot": 114
+  },
+  {
+   "op": "feed",
+   "price": 500
+  },
+  {
+   "op": "warp",
+   "t": 560,
+   "slot": 115
+  },
+  {
+   "op": "sample"
+  },
+  {
+   "op": "warp",
+   "t": 570,
+   "slot": 116
+  },
+  {
+   "op": "feed",
+   "price": 500
+  },
+  {
+   "op": "warp",
+   "t": 570,
+   "slot": 117
+  },
+  {
+   "op": "sample"
+  },
+  {
+   "op": "warp",
+   "t": 580,
+   "slot": 118
+  },
+  {
+   "op": "feed",
+   "price": 500
+  },
+  {
+   "op": "warp",
+   "t": 580,
+   "slot": 119
+  },
+  {
+   "op": "sample"
+  },
+  {
+   "op": "warp",
+   "t": 590,
+   "slot": 120
+  },
+  {
+   "op": "feed",
+   "price": 500
+  },
+  {
+   "op": "warp",
+   "t": 590,
+   "slot": 121
+  },
+  {
+   "op": "sample"
+  },
+  {
+   "op": "warp",
+   "t": 600,
+   "slot": 122
+  },
+  {
+   "op": "feed",
+   "price": 500
+  },
+  {
+   "op": "warp",
+   "t": 600,
+   "slot": 123
+  },
+  {
+   "op": "sample"
+  },
+  {
+   "op": "warp",
+   "t": 610,
+   "slot": 124
+  },
+  {
+   "op": "feed",
+   "price": 500
+  },
+  {
+   "op": "warp",
+   "t": 610,
+   "slot": 125
+  },
+  {
+   "op": "sample"
+  },
+  {
+   "op": "warp",
+   "t": 620,
+   "slot": 126
+  },
+  {
+   "op": "feed",
+   "price": 500
+  },
+  {
+   "op": "warp",
+   "t": 620,
+   "slot": 127
+  },
+  {
+   "op": "sample"
+  },
+  {
+   "op": "warp",
+   "t": 630,
+   "slot": 128
+  },
+  {
+   "op": "feed",
+   "price": 500
+  },
+  {
+   "op": "warp",
+   "t": 630,
+   "slot": 129
+  },
+  {
+   "op": "sample"
+  },
+  {
+   "op": "warp",
+   "t": 640,
+   "slot": 130
+  },
+  {
+   "op": "feed",
+   "price": 500
+  },
+  {
+   "op": "warp",
+   "t": 640,
+   "slot": 131
+  },
+  {
+   "op": "sample"
+  },
+  {
+   "op": "warp",
+   "t": 650,
+   "slot": 132
+  },
+  {
+   "op": "feed",
+   "price": 500
+  },
+  {
+   "op": "warp",
+   "t": 650,
+   "slot": 133
+  },
+  {
+   "op": "sample"
+  },
+  {
+   "op": "warp",
+   "t": 660,
+   "slot": 134
+  },
+  {
+   "op": "feed",
+   "price": 500
+  },
+  {
+   "op": "warp",
+   "t": 660,
+   "slot": 135
+  },
+  {
+   "op": "sample"
+  },
+  {
+   "op": "warp",
+   "t": 670,
+   "slot": 136
+  },
+  {
+   "op": "feed",
+   "price": 500
+  },
+  {
+   "op": "warp",
+   "t": 670,
+   "slot": 137
+  },
+  {
+   "op": "sample"
+  },
+  {
+   "op": "warp",
+   "t": 680,
+   "slot": 138
+  },
+  {
+   "op": "feed",
+   "price": 500
+  },
+  {
+   "op": "warp",
+   "t": 680,
+   "slot": 139
+  },
+  {
+   "op": "sample"
+  },
+  {
+   "op": "warp",
+   "t": 690,
+   "slot": 140
+  },
+  {
+   "op": "feed",
+   "price": 500
+  },
+  {
+   "op": "warp",
+   "t": 690,
+   "slot": 141
+  },
+  {
+   "op": "sample"
+  },
+  {
+   "op": "warp",
+   "t": 700,
+   "slot": 142
+  },
+  {
+   "op": "feed",
+   "price": 500
+  },
+  {
+   "op": "warp",
+   "t": 700,
+   "slot": 143
+  },
+  {
+   "op": "sample"
+  },
+  {
+   "op": "warp",
+   "t": 710,
+   "slot": 144
+  },
+  {
+   "op": "feed",
+   "price": 500
+  },
+  {
+   "op": "warp",
+   "t": 710,
+   "slot": 145
+  },
+  {
+   "op": "sample"
+  },
+  {
+   "op": "warp",
+   "t": 720,
+   "slot": 146
+  },
+  {
+   "op": "feed",
+   "price": 500
+  },
+  {
+   "op": "warp",
+   "t": 720,
+   "slot": 147
+  },
+  {
+   "op": "sample"
+  },
+  {
+   "op": "warp",
+   "t": 730,
+   "slot": 148
+  },
+  {
+   "op": "feed",
+   "price": 500
+  },
+  {
+   "op": "warp",
+   "t": 730,
+   "slot": 149
+  },
+  {
+   "op": "sample"
+  },
+  {
+   "op": "warp",
+   "t": 740,
+   "slot": 150
+  },
+  {
+   "op": "feed",
+   "price": 500
+  },
+  {
+   "op": "warp",
+   "t": 740,
+   "slot": 151
+  },
+  {
+   "op": "sample"
+  },
+  {
+   "op": "warp",
+   "t": 750,
+   "slot": 152
+  },
+  {
+   "op": "feed",
+   "price": 500
+  },
+  {
+   "op": "warp",
+   "t": 750,
+   "slot": 153
+  },
+  {
+   "op": "sample"
+  },
+  {
+   "op": "warp",
+   "t": 760,
+   "slot": 154
+  },
+  {
+   "op": "feed",
+   "price": 500
+  },
+  {
+   "op": "warp",
+   "t": 760,
+   "slot": 155
+  },
+  {
+   "op": "sample"
+  },
+  {
+   "op": "warp",
+   "t": 770,
+   "slot": 156
+  },
+  {
+   "op": "feed",
+   "price": 500
+  },
+  {
+   "op": "warp",
+   "t": 770,
+   "slot": 157
+  },
+  {
+   "op": "sample"
+  },
+  {
+   "op": "warp",
+   "t": 780,
+   "slot": 158
+  },
+  {
+   "op": "feed",
+   "price": 500
+  },
+  {
+   "op": "warp",
+   "t": 780,
+   "slot": 159
+  },
+  {
+   "op": "sample"
+  },
+  {
+   "op": "warp",
+   "t": 790,
+   "slot": 160
+  },
+  {
+   "op": "feed",
+   "price": 500
+  },
+  {
+   "op": "warp",
+   "t": 790,
+   "slot": 161
+  },
+  {
+   "op": "sample"
+  },
+  {
+   "op": "cancel",
+   "who": 50,
+   "order": 0
+  },
+  {
+   "op": "cancel",
+   "who": 50,
+   "order": 1
+  },
+  {
+   "op": "warp",
+   "t": 800,
+   "slot": 162
+  },
+  {
+   "op": "feed",
+   "price": 500
+  },
+  {
+   "op": "warp",
+   "t": 800,
+   "slot": 163
+  },
+  {
+   "op": "sample"
+  },
+  {
+   "op": "begin_roll"
+  },
+  {
+   "op": "roll_page",
+   "max": 32
+  },
+  {
+   "op": "finish_roll"
+  },
+  {
+   "op": "place",
+   "who": 50,
+   "kind": 2,
+   "buy": 1,
+   "reduce": 0,
+   "tick": 490,
+   "size": 5000000,
+   "max_fills": 4,
+   "expiry": 0
+  },
+  {
+   "op": "place",
+   "who": 50,
+   "kind": 2,
+   "buy": 0,
+   "reduce": 0,
+   "tick": 510,
+   "size": 5000000,
+   "max_fills": 4,
+   "expiry": 0
+  },
+  {
+   "op": "warp",
+   "t": 810,
+   "slot": 164
+  },
+  {
+   "op": "feed",
+   "price": 500
+  },
+  {
+   "op": "warp",
+   "t": 810,
+   "slot": 165
+  },
+  {
+   "op": "sample"
+  },
+  {
+   "op": "warp",
+   "t": 820,
+   "slot": 166
+  },
+  {
+   "op": "feed",
+   "price": 500
+  },
+  {
+   "op": "warp",
+   "t": 820,
+   "slot": 167
+  },
+  {
+   "op": "sample"
+  },
+  {
+   "op": "warp",
+   "t": 830,
+   "slot": 168
+  },
+  {
+   "op": "feed",
+   "price": 500
+  },
+  {
+   "op": "warp",
+   "t": 830,
+   "slot": 169
+  },
+  {
+   "op": "sample"
+  },
+  {
+   "op": "warp",
+   "t": 840,
+   "slot": 170
+  },
+  {
+   "op": "feed",
+   "price": 500
+  },
+  {
+   "op": "warp",
+   "t": 840,
+   "slot": 171
+  },
+  {
+   "op": "sample"
+  },
+  {
+   "op": "warp",
+   "t": 850,
+   "slot": 172
+  },
+  {
+   "op": "feed",
+   "price": 500
+  },
+  {
+   "op": "warp",
+   "t": 850,
+   "slot": 173
+  },
+  {
+   "op": "sample"
+  },
+  {
+   "op": "warp",
+   "t": 860,
+   "slot": 174
+  },
+  {
+   "op": "feed",
+   "price": 500
+  },
+  {
+   "op": "warp",
+   "t": 860,
+   "slot": 175
+  },
+  {
+   "op": "sample"
+  },
+  {
+   "op": "warp",
+   "t": 870,
+   "slot": 176
+  },
+  {
+   "op": "feed",
+   "price": 500
+  },
+  {
+   "op": "warp",
+   "t": 870,
+   "slot": 177
+  },
+  {
+   "op": "sample"
+  },
+  {
+   "op": "place",
+   "who": 4,
+   "kind": 2,
+   "buy": 0,
+   "reduce": 0,
+   "tick": 501,
+   "size": 100,
+   "max_fills": 4,
+   "expiry": 0
+  },
+  {
+   "op": "place",
+   "who": 5,
+   "kind": 2,
+   "buy": 0,
+   "reduce": 0,
+   "tick": 502,
+   "size": 100,
+   "max_fills": 4,
+   "expiry": 0
+  },
+  {
+   "op": "place",
+   "who": 6,
+   "kind": 2,
+   "buy": 0,
+   "reduce": 0,
+   "tick": 503,
+   "size": 100,
+   "max_fills": 4,
+   "expiry": 0
+  },
+  {
+   "op": "place",
+   "who": 7,
+   "kind": 2,
+   "buy": 0,
+   "reduce": 0,
+   "tick": 504,
+   "size": 100,
+   "max_fills": 4,
+   "expiry": 0
+  },
+  {
+   "op": "place",
+   "who": 8,
+   "kind": 2,
+   "buy": 0,
+   "reduce": 0,
+   "tick": 505,
+   "size": 100,
+   "max_fills": 4,
+   "expiry": 0
+  },
+  {
+   "op": "place",
+   "who": 9,
+   "kind": 2,
+   "buy": 0,
+   "reduce": 0,
+   "tick": 506,
+   "size": 100,
+   "max_fills": 4,
+   "expiry": 0
+  },
+  {
+   "op": "place",
+   "who": 10,
+   "kind": 2,
+   "buy": 0,
+   "reduce": 0,
+   "tick": 507,
+   "size": 100,
+   "max_fills": 4,
+   "expiry": 0
+  },
+  {
+   "op": "place",
+   "who": 11,
+   "kind": 2,
+   "buy": 0,
+   "reduce": 0,
+   "tick": 508,
+   "size": 100,
+   "max_fills": 4,
+   "expiry": 0
+  },
+  {
+   "op": "place",
+   "who": 12,
+   "kind": 1,
+   "buy": 1,
+   "reduce": 0,
+   "tick": 508,
+   "size": 800,
+   "max_fills": 8,
+   "expiry": 0
+  },
+  {
+   "op": "place",
+   "who": 4,
+   "kind": 2,
+   "buy": 0,
+   "reduce": 0,
+   "tick": 501,
+   "size": 200000,
+   "max_fills": 4,
+   "expiry": 0
+  },
+  {
+   "op": "place",
+   "who": 5,
+   "kind": 2,
+   "buy": 0,
+   "reduce": 0,
+   "tick": 501,
+   "size": 200000,
+   "max_fills": 4,
+   "expiry": 0
+  },
+  {
+   "op": "place",
+   "who": 6,
+   "kind": 2,
+   "buy": 0,
+   "reduce": 0,
+   "tick": 502,
+   "size": 200000,
+   "max_fills": 4,
+   "expiry": 0
+  },
+  {
+   "op": "place",
+   "who": 7,
+   "kind": 2,
+   "buy": 0,
+   "reduce": 0,
+   "tick": 502,
+   "size": 200000,
+   "max_fills": 4,
+   "expiry": 0
+  },
+  {
+   "op": "place",
+   "who": 8,
+   "kind": 2,
+   "buy": 0,
+   "reduce": 0,
+   "tick": 503,
+   "size": 200000,
+   "max_fills": 4,
+   "expiry": 0
+  },
+  {
+   "op": "place",
+   "who": 9,
+   "kind": 2,
+   "buy": 0,
+   "reduce": 0,
+   "tick": 503,
+   "size": 200000,
+   "max_fills": 4,
+   "expiry": 0
+  },
+  {
+   "op": "warp",
+   "t": 880,
+   "slot": 178
+  },
+  {
+   "op": "feed",
+   "price": 500
+  },
+  {
+   "op": "warp",
+   "t": 880,
+   "slot": 179
+  },
+  {
+   "op": "sample"
+  },
+  {
+   "op": "warp",
+   "t": 890,
+   "slot": 180
+  },
+  {
+   "op": "feed",
+   "price": 500
+  },
+  {
+   "op": "warp",
+   "t": 890,
+   "slot": 181
+  },
+  {
+   "op": "sample"
+  },
+  {
+   "op": "place",
+   "who": 13,
+   "kind": 2,
+   "buy": 1,
+   "reduce": 0,
+   "tick": 400,
+   "size": 1,
+   "max_fills": 4,
+   "expiry": 0
+  },
+  {
+   "op": "place",
+   "who": 13,
+   "kind": 2,
+   "buy": 1,
+   "reduce": 0,
+   "tick": 401,
+   "size": 1,
+   "max_fills": 4,
+   "expiry": 0
+  },
+  {
+   "op": "place",
+   "who": 13,
+   "kind": 2,
+   "buy": 1,
+   "reduce": 0,
+   "tick": 402,
+   "size": 1,
+   "max_fills": 4,
+   "expiry": 0
+  },
+  {
+   "op": "place",
+   "who": 13,
+   "kind": 2,
+   "buy": 1,
+   "reduce": 0,
+   "tick": 403,
+   "size": 1,
+   "max_fills": 4,
+   "expiry": 0
+  },
+  {
+   "op": "place",
+   "who": 13,
+   "kind": 2,
+   "buy": 1,
+   "reduce": 0,
+   "tick": 404,
+   "size": 1,
+   "max_fills": 4,
+   "expiry": 0
+  },
+  {
+   "op": "batch",
+   "who": 13,
+   "cancels": [
+    18,
+    19,
+    20,
+    21,
+    22
+   ],
+   "places": [
+    {
+     "kind": 1,
+     "buy": 1,
+     "reduce": 0,
+     "tick": 501,
+     "size": 32800000,
+     "max_fills": 2,
+     "expiry": 0
+    },
+    {
+     "kind": 1,
+     "buy": 1,
+     "reduce": 0,
+     "tick": 502,
+     "size": 24000000,
+     "max_fills": 2,
+     "expiry": 0
+    },
+    {
+     "kind": 1,
+     "buy": 1,
+     "reduce": 0,
+     "tick": 503,
+     "size": 12000000,
+     "max_fills": 2,
+     "expiry": 0
+    }
+   ]
+  },
+  {
+   "op": "place",
+   "who": 3,
+   "kind": 2,
+   "buy": 0,
+   "reduce": 0,
+   "tick": 500,
+   "size": 20000000,
+   "max_fills": 4,
+   "expiry": 0
+  },
+  {
+   "op": "warp",
+   "t": 900,
+   "slot": 182
+  },
+  {
+   "op": "feed",
+   "price": 500
+  },
+  {
+   "op": "warp",
+   "t": 900,
+   "slot": 183
+  },
+  {
+   "op": "sample"
+  },
+  {
+   "op": "warp",
+   "t": 910,
+   "slot": 184
+  },
+  {
+   "op": "feed",
+   "price": 500
+  },
+  {
+   "op": "warp",
+   "t": 910,
+   "slot": 185
+  },
+  {
+   "op": "sample"
+  },
+  {
+   "op": "warp",
+   "t": 920,
+   "slot": 186
+  },
+  {
+   "op": "feed",
+   "price": 500
+  },
+  {
+   "op": "warp",
+   "t": 920,
+   "slot": 187
+  },
+  {
+   "op": "sample"
+  },
+  {
+   "op": "warp",
+   "t": 930,
+   "slot": 188
+  },
+  {
+   "op": "feed",
+   "price": 500
+  },
+  {
+   "op": "warp",
+   "t": 930,
+   "slot": 189
+  },
+  {
+   "op": "sample"
+  },
+  {
+   "op": "warp",
+   "t": 940,
+   "slot": 190
+  },
+  {
+   "op": "feed",
+   "price": 500
+  },
+  {
+   "op": "warp",
+   "t": 940,
+   "slot": 191
+  },
+  {
+   "op": "sample"
+  },
+  {
+   "op": "warp",
+   "t": 950,
+   "slot": 192
+  },
+  {
+   "op": "feed",
+   "price": 500
+  },
+  {
+   "op": "warp",
+   "t": 950,
+   "slot": 193
+  },
+  {
+   "op": "sample"
+  },
+  {
+   "op": "warp",
+   "t": 960,
+   "slot": 194
+  },
+  {
+   "op": "feed",
+   "price": 500
+  },
+  {
+   "op": "warp",
+   "t": 960,
+   "slot": 195
+  },
+  {
+   "op": "sample"
+  },
+  {
+   "op": "warp",
+   "t": 970,
+   "slot": 196
+  },
+  {
+   "op": "feed",
+   "price": 500
+  },
+  {
+   "op": "warp",
+   "t": 970,
+   "slot": 197
+  },
+  {
+   "op": "sample"
+  },
+  {
+   "op": "place",
+   "who": 1,
+   "kind": 1,
+   "buy": 1,
+   "reduce": 0,
+   "tick": 500,
+   "size": 4000000,
+   "max_fills": 4,
+   "expiry": 0
+  },
+  {
+   "op": "cancel",
+   "who": 3,
+   "order": 23
+  },
+  {
+   "op": "place",
+   "who": 3,
+   "kind": 2,
+   "buy": 1,
+   "reduce": 0,
+   "tick": 500,
+   "size": 400000,
+   "max_fills": 4,
+   "expiry": 0
+  },
+  {
+   "op": "place",
+   "who": 2,
+   "kind": 1,
+   "buy": 0,
+   "reduce": 0,
+   "tick": 500,
+   "size": 400000,
+   "max_fills": 4,
+   "expiry": 0
+  },
+  {
+   "op": "stage_profile",
+   "h0_secs": 86400
+  },
+  {
+   "op": "raise_hazards",
+   "h0": 10000000,
+   "h1": 10000000
+  },
+  {
+   "op": "warp",
+   "t": 4330,
+   "slot": 198
+  },
+  {
+   "op": "feed",
+   "price": 500
+  },
+  {
+   "op": "warp",
+   "t": 4330,
+   "slot": 199
+  },
+  {
+   "op": "sample"
+  },
+  {
+   "op": "warp",
+   "t": 4340,
+   "slot": 200
+  },
+  {
+   "op": "feed",
+   "price": 500
+  },
+  {
+   "op": "warp",
+   "t": 4340,
+   "slot": 201
+  },
+  {
+   "op": "sample"
+  },
+  {
+   "op": "warp",
+   "t": 4350,
+   "slot": 202
+  },
+  {
+   "op": "feed",
+   "price": 500
+  },
+  {
+   "op": "warp",
+   "t": 4350,
+   "slot": 203
+  },
+  {
+   "op": "sample"
+  },
+  {
+   "op": "warp",
+   "t": 4360,
+   "slot": 204
+  },
+  {
+   "op": "feed",
+   "price": 500
+  },
+  {
+   "op": "warp",
+   "t": 4360,
+   "slot": 205
+  },
+  {
+   "op": "sample"
+  },
+  {
+   "op": "warp",
+   "t": 4370,
+   "slot": 206
+  },
+  {
+   "op": "feed",
+   "price": 500
+  },
+  {
+   "op": "warp",
+   "t": 4370,
+   "slot": 207
+  },
+  {
+   "op": "sample"
+  },
+  {
+   "op": "warp",
+   "t": 4380,
+   "slot": 208
+  },
+  {
+   "op": "feed",
+   "price": 500
+  },
+  {
+   "op": "warp",
+   "t": 4380,
+   "slot": 209
+  },
+  {
+   "op": "sample"
+  },
+  {
+   "op": "warp",
+   "t": 4390,
+   "slot": 210
+  },
+  {
+   "op": "feed",
+   "price": 500
+  },
+  {
+   "op": "warp",
+   "t": 4390,
+   "slot": 211
+  },
+  {
+   "op": "sample"
+  },
+  {
+   "op": "cancel",
+   "who": 50,
+   "order": 2
+  },
+  {
+   "op": "cancel",
+   "who": 50,
+   "order": 3
+  },
+  {
+   "op": "warp",
+   "t": 4400,
+   "slot": 212
+  },
+  {
+   "op": "feed",
+   "price": 500
+  },
+  {
+   "op": "warp",
+   "t": 4400,
+   "slot": 213
+  },
+  {
+   "op": "sample"
+  },
+  {
+   "op": "warp",
+   "t": 4400,
+   "slot": 214
+  },
+  {
+   "op": "begin_roll"
+  },
+  {
+   "op": "roll_page",
+   "max": 32
+  },
+  {
+   "op": "finish_roll"
+  },
+  {
+   "op": "clear_reduce_only"
+  },
+  {
+   "op": "place",
+   "who": 50,
+   "kind": 2,
+   "buy": 1,
+   "reduce": 0,
+   "tick": 490,
+   "size": 500,
+   "max_fills": 4,
+   "expiry": 0
+  },
+  {
+   "op": "place",
+   "who": 50,
+   "kind": 2,
+   "buy": 0,
+   "reduce": 0,
+   "tick": 510,
+   "size": 500,
+   "max_fills": 4,
+   "expiry": 0
+  },
+  {
+   "op": "warp",
+   "t": 4410,
+   "slot": 215
+  },
+  {
+   "op": "feed",
+   "price": 500
+  },
+  {
+   "op": "warp",
+   "t": 4410,
+   "slot": 216
+  },
+  {
+   "op": "sample"
+  },
+  {
+   "op": "warp",
+   "t": 4420,
+   "slot": 217
+  },
+  {
+   "op": "feed",
+   "price": 500
+  },
+  {
+   "op": "warp",
+   "t": 4420,
+   "slot": 218
+  },
+  {
+   "op": "sample"
+  },
+  {
+   "op": "warp",
+   "t": 4430,
+   "slot": 219
+  },
+  {
+   "op": "feed",
+   "price": 500
+  },
+  {
+   "op": "warp",
+   "t": 4430,
+   "slot": 220
+  },
+  {
+   "op": "sample"
+  },
+  {
+   "op": "warp",
+   "t": 4440,
+   "slot": 221
+  },
+  {
+   "op": "feed",
+   "price": 500
+  },
+  {
+   "op": "warp",
+   "t": 4440,
+   "slot": 222
+  },
+  {
+   "op": "sample"
+  },
+  {
+   "op": "warp",
+   "t": 4450,
+   "slot": 223
+  },
+  {
+   "op": "feed",
+   "price": 500
+  },
+  {
+   "op": "warp",
+   "t": 4450,
+   "slot": 224
+  },
+  {
+   "op": "sample"
+  },
+  {
+   "op": "warp",
+   "t": 4460,
+   "slot": 225
+  },
+  {
+   "op": "feed",
+   "price": 500
+  },
+  {
+   "op": "warp",
+   "t": 4460,
+   "slot": 226
+  },
+  {
+   "op": "sample"
+  },
+  {
+   "op": "warp",
+   "t": 4470,
+   "slot": 227
+  },
+  {
+   "op": "feed",
+   "price": 500
+  },
+  {
+   "op": "warp",
+   "t": 4470,
+   "slot": 228
+  },
+  {
+   "op": "sample"
+  },
+  {
+   "op": "place",
+   "who": 3,
+   "kind": 2,
+   "buy": 1,
+   "reduce": 0,
+   "tick": 490,
+   "size": 1000,
+   "max_fills": 4,
+   "expiry": 0
+  },
+  {
+   "op": "place",
+   "who": 4,
+   "kind": 2,
+   "buy": 1,
+   "reduce": 0,
+   "tick": 490,
+   "size": 1000,
+   "max_fills": 4,
+   "expiry": 0
+  },
+  {
+   "op": "liquidate",
+   "trader": 1,
+   "max_lots": 4611686018427387904,
+   "max_exam": 3,
+   "partner": 2
+  }
+ ],
+ "expect": [
+  {
+   "step": 413,
+   "ret": "0"
+  },
+  {
+   "acct": 12,
+   "lots": "800",
+   "cash_q": "999596400000000000000000000"
+  },
+  {
+   "step": 433,
+   "ret": "0,0,0"
+  },
+  {
+   "acct": 13,
+   "lots": "1200000",
+   "cash_q": "397600000000000000000000000"
+  },
+  {
+   "step": 544,
+   "ret": "2,400000,2500"
+  }
+ ]
+}

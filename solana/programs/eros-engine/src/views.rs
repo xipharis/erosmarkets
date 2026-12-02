@@ -145,6 +145,8 @@ pub struct EventBuf {
     bytes: Vec<u8>,
     /// (start offset, event count) of each batch.
     chunks: Vec<(usize, u32)>,
+    /// Reused by both mid-instruction flushes and the final emit.
+    cpi: Vec<u8>,
     pub overflow: bool,
 }
 
@@ -154,6 +156,7 @@ impl Default for EventBuf {
         Self {
             bytes: Vec::new(),
             chunks: Vec::new(),
+            cpi: Vec::new(),
             overflow: false,
         }
     }
@@ -168,6 +171,7 @@ impl EventBuf {
         Self {
             bytes: Vec::with_capacity(CHUNK_BYTES.saturating_add(320)),
             chunks,
+            cpi: Vec::with_capacity(cpi_capacity()),
             overflow: false,
         }
     }
@@ -197,7 +201,7 @@ impl EventBuf {
     /// Emit every batch as an `EngineEvents { market, events }` event through the event-CPI
     /// mechanism.
     pub fn emit<'info>(
-        &self,
+        &mut self,
         event_authority: &AccountInfo<'info>,
         program: &AccountInfo<'info>,
         market: Pubkey,
@@ -206,7 +210,6 @@ impl EventBuf {
         if self.overflow {
             return err!(EngineError::EventBufferFull);
         }
-        let mut data: Vec<u8> = Vec::with_capacity(cpi_capacity());
         for (k, (start, n)) in self.chunks.iter().enumerate() {
             let end = self
                 .chunks
@@ -217,7 +220,7 @@ impl EventBuf {
                 market,
                 *n,
                 &self.bytes[*start..end],
-                &mut data,
+                &mut self.cpi,
             )?;
         }
         Ok(())
@@ -229,7 +232,6 @@ impl EventBuf {
         &mut self,
         event_authority: &AccountInfo<'info>,
         market: Pubkey,
-        data: &mut Vec<u8>,
     ) -> Result<()> {
         if self.chunks.len() < 2 {
             return Ok(());
@@ -239,7 +241,13 @@ impl EventBuf {
         for k in 0..last {
             let (start, n) = self.chunks[k];
             let end = self.chunks[k.saturating_add(1)].0;
-            event_cpi(event_authority, market, n, &self.bytes[start..end], data)?;
+            event_cpi(
+                event_authority,
+                market,
+                n,
+                &self.bytes[start..end],
+                &mut self.cpi,
+            )?;
         }
         let tail = self.chunks[last].1;
         self.bytes.drain(..keep_from);
@@ -297,7 +305,7 @@ pub fn emit_events<'info>(
     event_authority: &AccountInfo<'info>,
     program: &AccountInfo<'info>,
     market: Pubkey,
-    events: &EventBuf,
+    events: &mut EventBuf,
 ) -> Result<()> {
     events.emit(event_authority, program, market)
 }

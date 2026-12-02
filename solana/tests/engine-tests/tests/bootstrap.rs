@@ -286,7 +286,8 @@ fn the_large_accounts_are_checked_then_the_engine_and_book_open() {
         ),
         (k.id, k.market, vault_pda(), hash)
     );
-    // `_initBook(8)`.
+    // `_initBook(8)`: the EVM value, which fits a transaction after the CP06 CU optimisation
+    // (SD-03b).
     let ev = engine_events(&meta);
     assert!(
         ev.contains(&EngineEvent::MaxFillsSet { max_fills: 8 }),
@@ -309,7 +310,10 @@ fn the_large_accounts_are_checked_then_the_engine_and_book_open() {
     assert_eq!(e.cfg.listing_hash, hash);
     assert_eq!(e.cfg.market_key, k.market.to_bytes());
     assert_eq!(e.price.profile, 1, "FastTestnet (SD-19)");
-    assert_eq!(e.cfg.max_halvings, MAX_HALVINGS);
+    assert_eq!(
+        e.cfg.max_halvings, 8,
+        "the measured halving cap (SD-03a, owner 2026-11-30)"
+    );
     assert_eq!(e.acct.active, 0, "activation is a separate step");
     for (acct, want) in [
         (&k.book, k.market),
@@ -358,4 +362,86 @@ fn keys(k: &MarketKeys) -> Vec<Keypair> {
 
 fn refs(v: &[Keypair]) -> Vec<&Keypair> {
     v.iter().collect()
+}
+
+#[test]
+fn a_created_market_can_be_closed_and_recreated_but_a_live_market_cannot() {
+    let mut env = Env::new();
+    env.init_global();
+    let k = Env::new_market_keys(19);
+    let reg = env.registry.insecure_clone();
+    let gov = env.governance.insecure_clone();
+    let creator = env.payer.pubkey();
+    let listing = env.listing(k.id);
+    let hash = listing_hash(&listing);
+    let create = env.ix_create_market(&reg.pubkey(), &k.market, listing, hash, 64);
+    env.ok("create_market", std::slice::from_ref(&create), &[&reg]);
+    // Client-created accounts are still uninitialized and can be reused after the reset.
+    let signers = keys(&k);
+    let accounts = env.ix_create_market_accounts(&k, 64);
+    env.ok("create large accounts", &accounts, &refs(&signers));
+    let close = |authority, rent_receiver| {
+        ix(
+            eros_engine::accounts::CloseCreatedMarket {
+                authority,
+                global: global_pda(),
+                market: k.market,
+                rent_receiver,
+            },
+            eros_engine::instruction::CloseCreatedMarket {},
+        )
+    };
+    let (stranger, _) = env.wallet(1);
+    env.fails(
+        "close_created_market",
+        &[close(stranger.pubkey(), creator)],
+        &[&stranger],
+        "Unauthorized",
+    );
+    env.fails(
+        "close_created_market",
+        &[close(gov.pubkey(), creator)],
+        &[&gov],
+        "Unauthorized",
+    );
+    env.fails(
+        "close_created_market",
+        &[close(reg.pubkey(), reg.pubkey())],
+        &[&reg],
+        "Unauthorized",
+    );
+    let mut unsigned = close(reg.pubkey(), creator);
+    unsigned.accounts[0].is_signer = false;
+    env.fails("close_created_market", &[unsigned], &[], "AccountNotSigner");
+
+    // Only the registry recovers a CREATED market; its rent goes to the original payer.
+    // Use a separate fee payer so the rent assertion does not include transaction fees.
+    let held = env.svm.get_account(&k.market).unwrap().lamports;
+    let before = env.svm.get_account(&creator).unwrap().lamports;
+    let payer = core::mem::replace(&mut env.payer, stranger.insecure_clone());
+    env.ok(
+        "close_created_market",
+        &[close(reg.pubkey(), creator)],
+        &[&reg],
+    );
+    env.payer = payer;
+    assert_eq!(env.svm.get_account(&k.market).map_or(0, |a| a.lamports), 0);
+    assert_eq!(
+        env.svm.get_account(&creator).unwrap().lamports,
+        before + held
+    );
+    assert!(held > 0);
+    env.next_slot();
+    env.ok("create_market", &[create], &[&reg]);
+    assert_eq!(env.zc::<MarketAccount>(&k.market).status, STATUS_CREATED);
+    // The recreated market can complete normal initialization.
+    let init = env.ix_init_market_accounts(&k);
+    env.ok("init_market_accounts", &[init], &[]);
+    env.fails(
+        "close_created_market",
+        &[close(reg.pubkey(), creator)],
+        &[&reg],
+        "MarketExists",
+    );
+    assert_eq!(env.zc::<MarketAccount>(&k.market).status, STATUS_LIVE);
 }

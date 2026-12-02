@@ -10,10 +10,12 @@
     clippy::needless_borrow
 )]
 
-pub mod ops;
+pub mod leverage;
 pub mod tour;
 
-use anchor_lang::{AnchorDeserialize, Discriminator, InstructionData, ToAccountMetas};
+use anchor_lang::{
+    AnchorDeserialize, AnchorSerialize, Discriminator, InstructionData, ToAccountMetas,
+};
 use anchor_spl::token::spl_token;
 use eros_engine::generated::EngineEvent;
 use eros_engine::{GlobalArgs, ListingArgs};
@@ -26,7 +28,7 @@ use solana_message::Message;
 use solana_program_pack::Pack;
 use solana_signer::Signer;
 use solana_transaction::Transaction;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
 
 pub type Pk = Address;
@@ -117,6 +119,8 @@ pub struct Env {
     pub mint: Pk,
     /// Highest CU seen per instruction name.
     pub cu: BTreeMap<String, u64>,
+    /// EngineEvent variant discriminants observed in successful workflow transactions.
+    pub events: BTreeSet<u8>,
     /// SD-08 cluster tag this deployment's `Global` is initialised with.
     pub cluster_tag: [u8; 32],
     /// Account-substitution mode (see `substitution.rs`).
@@ -141,7 +145,11 @@ pub struct Attack {
 }
 
 fn so_path() -> PathBuf {
-    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../target/deploy/eros_engine.so")
+    std::env::var_os("EROS_MEMO_SBF")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| {
+            PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../target/deploy/eros_engine.so")
+        })
 }
 
 /// The committed IDL (solana/idl/eros_engine.json; R7 checks it equals `anchor build`'s).
@@ -160,6 +168,19 @@ impl Env {
             )
         });
         let mut svm = LiteSVM::new();
+        if std::env::var_os("EROS_MEMO_SBF").is_some() {
+            // Recomputing every memo hit is instrumentation cost. Release workflows and
+            // their snapshot still enforce the real 1.4M limit without this override.
+            let marker = b"pricing memo is stale";
+            assert!(bytes.windows(marker.len()).any(|w| w == marker));
+            let mut budget =
+                solana_compute_budget::compute_budget::ComputeBudget::new_with_defaults(
+                    LiteSVM::mainnet_feature_set()
+                        .is_active(&agave_feature_set::raise_cpi_nesting_limit_to_8::ID),
+                );
+            budget.compute_unit_limit = 4 * u64::from(CU_LIMIT);
+            svm = svm.with_compute_budget(budget);
+        }
         svm.add_program(id(), &bytes).expect("load eros_engine.so");
         KEY_SEED.with(|c| c.set(0));
         let mut env = Env {
@@ -175,6 +196,7 @@ impl Env {
             mint_auth: kp(),
             mint: Pk::default(),
             cu: BTreeMap::new(),
+            events: BTreeSet::new(),
             cluster_tag: CLUSTER_A,
             attack: None,
         };
@@ -275,6 +297,13 @@ impl Env {
         }
         let tx = Transaction::new(&keys, msg, self.svm.latest_blockhash());
         let out = self.svm.send_transaction(tx);
+        if let Ok(meta) = &out {
+            self.events.extend(engine_events(meta).iter().map(|e| {
+                let mut bytes = Vec::new();
+                e.serialize(&mut bytes).unwrap();
+                bytes[0]
+            }));
+        }
         self.svm.expire_blockhash();
         out
     }
@@ -424,6 +453,23 @@ impl Env {
             self.substitute(ixs, signers, base);
         }
         self.send(name, ixs, signers)
+    }
+
+    /// Simulate `ixs` (nothing is committed) and return the transaction metadata: compute units,
+    /// return data, inner instructions (events) and logs.
+    pub fn sim(&mut self, ixs: &[Instruction], signers: &[&Keypair]) -> TxResult {
+        let mut all = vec![compute_budget(CU_LIMIT)];
+        all.extend_from_slice(ixs);
+        let msg = Message::new(&all, Some(&self.payer.pubkey()));
+        let need = &msg.account_keys[..usize::from(msg.header.num_required_signatures)];
+        let mut keys: Vec<&Keypair> = vec![&self.payer];
+        for s in signers {
+            if need.contains(&s.pubkey()) && !keys.iter().any(|k| k.pubkey() == s.pubkey()) {
+                keys.push(s);
+            }
+        }
+        let tx = Transaction::new(&keys, msg, self.svm.latest_blockhash());
+        self.svm.simulate_transaction(tx).map(|s| s.meta)
     }
 
     /// The outcome of `ixs` without committing it ("success" or the error name).
@@ -1136,6 +1182,34 @@ impl Env {
         )
     }
 
+    pub fn read_core(k: &MarketKeys) -> eros_engine::accounts::ReadCore {
+        eros_engine::accounts::ReadCore {
+            market: k.market,
+            traders: k.traders.pubkey(),
+            observations: k.observations.pubkey(),
+            reserve: k.reserve.pubkey(),
+        }
+    }
+
+    pub fn ix_read(&self, k: &MarketKeys, data: impl InstructionData) -> Instruction {
+        ix(
+            eros_engine::accounts::Read {
+                core: Self::read_core(k),
+            },
+            data,
+        )
+    }
+
+    pub fn ix_read_book(&self, k: &MarketKeys, data: impl InstructionData) -> Instruction {
+        ix(
+            eros_engine::accounts::ReadBook {
+                core: Self::read_core(k),
+                book: k.book.pubkey(),
+            },
+            data,
+        )
+    }
+
     pub fn ix_sample_perp(&self, k: &MarketKeys) -> Instruction {
         ix(
             eros_engine::accounts::KeepBook {
@@ -1190,7 +1264,6 @@ impl Env {
         );
         let submit = ix(
             eros_engine::accounts::SubmitObservation {
-                global: global_pda(),
                 core: Self::core(k),
                 instructions: solana_sdk_ids::sysvar::instructions::ID,
                 event_authority: event_authority(),
@@ -1256,7 +1329,7 @@ pub fn place(kind: u8, buy: bool, tick: u16, size: u64) -> eros_engine::PlaceArg
         reduce_only: false,
         tick,
         size,
-        max_fills: 8,
+        max_fills: eros_engine::state::DEFAULT_MAX_FILLS,
         expiry_slot: 0,
     }
 }
@@ -1341,6 +1414,122 @@ impl Env {
             },
             data,
         )
+    }
+
+    /// `backstop_fund`: `allocator` earmarks `atoms` from `from` to market `k`.
+    pub fn ix_backstop_fund(
+        &self,
+        allocator: &Pk,
+        from: &Pk,
+        k: &MarketKeys,
+        atoms: u64,
+    ) -> Instruction {
+        ix(
+            eros_engine::accounts::BackstopFund {
+                allocator: *allocator,
+                global: global_pda(),
+                market: k.market,
+                ledger: pda(&[eros_engine::state::BACKSTOP_SEED, k.market.as_ref()]),
+                backstop: pda(&[eros_engine::state::BACKSTOP_SEED]),
+                backstop_token: pda(&[
+                    eros_engine::state::BACKSTOP_SEED,
+                    eros_engine::state::VAULT_TOKEN_SEED,
+                ]),
+                from: *from,
+                mint: self.mint,
+                token_program: anchor_spl::token::spl_token::ID,
+                system_program: solana_sdk_ids::system_program::id(),
+                event_authority: event_authority(),
+                program: id(),
+            },
+            eros_engine::instruction::BackstopFund { atoms },
+        )
+    }
+
+    /// `roll_pages` with the caller's expected (epoch, work, cursor).
+    pub fn ix_roll_pages(
+        k: &MarketKeys,
+        epoch: u64,
+        work: u8,
+        cursor: u64,
+        max_pages: u8,
+    ) -> Instruction {
+        ix(
+            eros_engine::accounts::Keep {
+                core: Env::core(k),
+                event_authority: event_authority(),
+                program: id(),
+            },
+            eros_engine::instruction::RollPages {
+                expected_epoch: epoch,
+                expected_work: work,
+                expected_cursor: cursor,
+                max_pages,
+            },
+        )
+    }
+
+    /// `grow_book`: `payer` adds `additional` order slots to `book` (normally `k.book`).
+    pub fn ix_grow_book(
+        &self,
+        payer: &Pk,
+        k: &MarketKeys,
+        book: Pk,
+        additional: u32,
+    ) -> Instruction {
+        ix(
+            eros_engine::accounts::GrowBook {
+                payer: *payer,
+                market: k.market,
+                book,
+                system_program: solana_sdk_ids::system_program::id(),
+                event_authority: event_authority(),
+                program: id(),
+            },
+            eros_engine::instruction::GrowBook { additional },
+        )
+    }
+
+    /// A seeded (10,000 USDC), activated 1x market with a book of `cap` slots and `n` funded
+    /// traders (1,000 USDC each, allocated), the index fed for a minute.
+    pub fn trading_market(&mut self, n: usize, cap: u32) -> (MarketKeys, Vec<Keypair>) {
+        self.init_global();
+        let k = self.new_market(1, cap);
+        let (lp, lp_t) = self.wallet(10_000);
+        let ixs = [
+            self.ix_deposit(&lp.pubkey(), &lp_t, 10_000 * USDC),
+            self.ix_allocate_reserve(&lp.pubkey(), &k, 10_000 * USDC),
+        ];
+        self.ok("deposit+allocate_reserve", &ixs, &[&lp]);
+        let gov = self.governance.insecure_clone();
+        let i = self.ix_activate_market(&gov.pubkey(), &k);
+        self.ok("activate_market", &[i], &[&gov]);
+        let mut ws = Vec::new();
+        for _ in 0..n {
+            let (w, t) = self.fast_wallet(1_000);
+            let ixs = [
+                self.ix_deposit(&w.pubkey(), &t, 1_000 * USDC),
+                self.ix_allocate(&w.pubkey(), &k, 1_000 * USDC),
+            ];
+            self.ok("deposit+allocate", &ixs, &[&w]);
+            ws.push(w);
+        }
+        let t0 = self.now();
+        self.feed(&k, t0, t0 + 60, Q / 2);
+        (k, ws)
+    }
+
+    /// Finish a rollover already begun: pages until done, then finish.
+    pub fn roll_rest(&mut self, k: &MarketKeys) {
+        loop {
+            let i = self.ix_keep(k, eros_engine::instruction::RollPage { maximum: 32 });
+            let m = self.ok("roll_page", &[i], &[]);
+            if returned(&m) == [1] {
+                break;
+            }
+        }
+        let i = self.ix_keep(k, eros_engine::instruction::FinishRollover {});
+        self.ok("finish_rollover", &[i], &[]);
     }
 
     /// One complete rollover: begin, pages until done, finish.

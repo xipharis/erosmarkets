@@ -55,7 +55,7 @@ Sizes are from `core::mem::size_of` of the Pod structs. Rent is `(bytes + 128) �
 | `Global`, `CollateralVault`, `BackstopPool` | < 1 KiB each | PDAs |
 | `VaultAccount` per user | < 200 B | rent ≈ 0.002 SOL, paid by the user on first deposit |
 | `TraderIndex` per (market, user) | < 100 B | rent ≈ 0.0016 SOL, paid on first `allocate` |
-| `MarketText` per market (oracle) | up to ≈ 40 KB | claim templates may be up to `MAX_CLAIM_BYTES = 32,768`; current packs are 3.6–4.4 KB. Staged in chunks (SD-15). |
+| `MarketText` per market (oracle) | staged payload at most 64 KiB, plus account header | claim templates may be up to `MAX_CLAIM_BYTES = 32,768`; current packs are 3.6–4.4 KB. Tests stage 768-byte chunks within the transaction packet limit (SD-15). |
 | Program data | **unmeasured.** The EVM engine runtime is 122,737 B; SBF binaries are usually several times larger | a deploy also needs a temporary buffer account of the same size, so budget about 2× program size × 6.96 SOL/MB during deploys (CP14) |
 
 ## 3a. Measured kernel compute units (CP02)
@@ -64,24 +64,24 @@ Measured by `cargo test -p eros-math-bench --test cu -- --nocapture` after `carg
 
 | # | Workload | CU |
 |---|---|---|
-| 1 | `mul_div` on the 512-bit path | 3,790 |
-| 2 | `sqrt_up` of a 255-bit value | 14,983 |
-| 3 | `side_margin`, leveraged (10^6 lots, q = 0.6, 29 days) | 43,946 |
-| 4 | `side_margin`, 2^40 lots (full-backing path) | 11,051 |
-| 5 | `tail` (ε′, Cantelli k) | 11,605 |
-| 6 | premium `cumulative`, 3,600 s across a funding stop and a surcharge boundary | 61,010 |
-| 7 | array `twap` over 64 samples | 163,966 |
-| 8 | `admit`, 3-order book (two side margins + `e_min`) | 89,169 |
-| 9 | `safe_taker_cap`, 11 halvings all rejected | 519,032 |
-| 10 | fill + both deficits + reserve slacks | 12,183 |
-| 11 | liquidation size estimate + bankruptcy tick | 23,302 |
-| 12 | `safe_taker_cap`, 41 halvings | **> 1,400,000 (fails)**, see SD-03a |
+| 0 | baseline (entrypoint only) | 218 |
+| 1 | mul_div, 512-bit path | 3786 |
+| 2 | sqrt_up of a 255-bit value | 21644 |
+| 3 | side_margin, leveraged path (1e6 lots, q=0.6, 29 days) | 28385 |
+| 4 | side_margin, 2^40 lots | 8994 |
+| 5 | tail (eps', Cantelli k) | 7612 |
+| 6 | premium cumulative, 3600 s across stop + surcharge | 41610 |
+| 7 | twap over 64 samples | 28103 |
+| 8 | admit: 3-order book (two side margins + e_min) | 55977 |
+| 9 | safe_taker_cap: 2^10 request, 11 halvings all rejected | 330419 |
+| 10 | fill + both deficits + reserve slacks | 5051 |
+| 11 | liquidation: size estimate + bankruptcy tick | 19511 |
+| 12 | safe_taker_cap: 2^40 request, 41 halvings (over 1.4M CU before the CP06 fast paths) | 1210893 |
+| 13 | safe_taker_cap: 64 halvings with a resting ask (over 1.4M CU) | >1400000 |
 
-What this means for CP05:
-- A taker examining the default 8 makers, each with an admission check, costs roughly 8 × 90k ≈ 720k CU, so it fits.
-- The EVM's 64-maker worst case (≈ 5.8M CU) and the full taker-cap halving search don't fit. SD-03 and SD-03a decide the on-chain bounds.
-- The engine must compute TWAPs with the O(1) cumulative form (`twap_from_cum`), never the array scan (#7).
-- Build-time finding: the SBF linker reports stack-frame overflows as "Error:" lines but `cargo-build-sbf` still **exits 0**. The bench originally overflowed its 4 KiB frame (4,608 bytes) and failed at runtime with "Access violation in stack frame". CI now fails the SBF job on those messages.
+The CP06 arithmetic fast paths bring the 41-halving case below 1.4M CU. The 64-halving case with a resting ask still exhausts the budget (SD-03a). These are isolated kernel workloads; full instructions also pay for account checks, matching and events. The engine keeps the approved 8-halving bound.
+
+SBF builds must also be scanned for stack-frame overflow: `cargo-build-sbf` can report it while exiting 0. The engine uses cumulative TWAPs; case 7 benchmarks the separate array scan.
 
 ## 3b. Measured engine program (CP05, `eros-engine` on LiteSVM 0.15.2 / Agave 4.1.2)
 
@@ -96,62 +96,133 @@ Account sizes as built (discriminator and 40-byte header included; rent at 6,960
 | `ObservationStore` | 344,352 | 2.40 |
 | `ReserveVault` (256 holders) | 45,152 | 0.315 |
 
-Program size: 1,473,856 bytes (`anchor build`). Compute units are per transaction (one program instruction plus a compute-budget instruction), from `solana/snapshots/engine-cu.json` (`cargo test -p eros-engine-tests --test cu`; keys are deterministic so the numbers repeat exactly). The limit is 1,400,000; CI fails on growth above 5%.
+Historical CP05 program size: 1,734,944 bytes. The audit handoff corrected the later baseline to **1,777,224 bytes**; the fresh deep-audit build is **1,723,520 bytes** (`anchor build`). Compute units are per transaction (one program instruction plus a compute-budget instruction), from `solana/snapshots/engine-cu.json` (`cargo test -p eros-engine-tests --test cu`; keys are deterministic so the numbers repeat exactly). The limit is 1,400,000; CI fails on growth above 5%. The worst cases include the leveraged shapes and the 32-account sweeps; the bounds they set are SD-03a–SD-03d.
+
+### Current deep-audit snapshot (2026-12-01)
+
+| Case | CU |
+|---|---|
+| 5 cancels + 3 leveraged places, 6 fills and 8 shared halvings | 1,242,890 |
+| Leveraged order, 8 fills + 8 halvings | 1,227,904 |
+| Liquidation, pair skipped + 3 book examinations | 1,175,835 |
+| Liquidation, successful pair + 3 book examinations | 756,506 |
+| Floor sweep, 32 actual takeovers | 371,100 |
+| Rollover, 4 pages of 32 positions | 1,124,684 |
+
+The 103 measured instruction/scenario entries in `engine-cu.json` cover all 78 instructions. The maximum leaves **11.22% headroom**; the guard requires at least 10% as well as no increase above snapshot +5%. The assertion-instrumented SBF run is separate and is not used for these measurements.
+
+### Historical CP05 measurements (before the CP06 optimisation)
 
 | Instruction (scenario) | CU |
 |---|---|
-| `place_order (worst: 8 fills)` | 1,231,572 |
-| `place_order (worst: 2 self + 3 expired + 3 fills)` | 634,369 |
-| `place_order` | 209,985 |
-| `floor_sweep` | 93,564 |
-| `place_order (rest)` | 76,741 |
-| `deposit+allocate` | 62,994 |
-| `batch` | 58,720 |
-| `cancel` | 58,375 |
-| `release` | 54,897 |
-| `initialize_global` | 52,471 |
-| `roll_page` | 40,580 |
-| `liquidate` | 39,999 |
-| `deposit+allocate_reserve` | 38,085 |
-| `cancel_all` | 37,932 |
-| `allocate` | 34,109 |
-| `finish_rollover` | 31,873 |
-| `sample_perp` | 26,333 |
-| `prepare_snapshot_chunk` | 26,268 |
-| `prepare_payout_chunk` | 24,115 |
-| `begin_rollover` | 23,107 |
-| `deposit` | 22,760 |
-| `init_market_accounts` | 20,918 |
-| `claim` | 20,619 |
-| `claim_trader` | 20,504 |
-| `withdraw_keeper` | 19,950 |
-| `materialize_scheduled_halt` | 18,140 |
-| `submit_observation` | 16,718 |
-| `create_market` | 16,276 |
-| `activate_market` | 16,041 |
-| `withdraw` | 14,923 |
-| `allocate_reserve` | 13,976 |
-| `halt` | 13,133 |
-| `finish_preparation` | 11,274 |
-| `settle` | 10,256 |
-| `settle_invalid` | 10,244 |
-| `raise_hazards` | 8,938 |
-| `stage_risk_params` | 8,858 |
-| `redeem_reserve` | 8,850 |
-| `write_params` | 8,646 |
-| `capture_invalid_price` | 8,427 |
-| `withdraw_fees` | 8,357 |
-| `clear_reduce_only` | 7,825 |
-| `request_reduce_only` | 7,825 |
-| `withdraw_treasury` | 6,300 |
-| `reserve_notice` | 5,940 |
+| `place_order (leveraged: 4 fills + 1 halving)` | 1,334,025 |
+| `liquidate (leveraged: pair skipped + 1 book examination)` | 1,318,434 |
+| `floor_sweep (32 accounts)` | 838,286 |
+| `place_order (worst: 4 fills)` | 635,631 |
+| `view_preview_account` | 570,014 |
+| `prepare_snapshot_chunk (32 accounts)` | 489,733 |
+| `roll_page` | 488,824 |
+| `roll_page (32 accounts)` | 488,792 |
+| `place_order (take)` | 436,682 |
+| `place_order (leveraged: 1 self + 3 expired)` | 429,904 |
+| `place_order (worst: 1 self + 1 expired + 2 fills)` | 409,636 |
+| `prepare_payout_chunk (32 accounts)` | 233,986 |
+| `place_order (quote)` | 219,094 |
+| `place_order` | 205,633 |
+| `place_order (rest)` | 169,108 |
+| `cancel` | 113,910 |
+| `floor_sweep` | 91,194 |
+| `roll_pages` | 83,518 |
+| `sample_perp` | 82,161 |
+| `deposit+allocate` | 68,833 |
+| `batch` | 56,439 |
+| `release` | 54,097 |
+| `initialize_global` | 52,424 |
+| `prepare_snapshot_chunk` | 41,271 |
+| `finish_rollover` | 39,290 |
+| `liquidate` | 38,815 |
+| `deposit+allocate_reserve` | 38,044 |
+| `cancel_all` | 36,751 |
+| `view_preview_order` | 34,483 |
+| `allocate` | 34,062 |
+| `begin_rollover` | 31,661 |
+| `backstop_fund` | 31,563 |
+| `view_preview_release` | 30,015 |
+| `prepare_payout_chunk` | 24,100 |
+| `deposit` | 22,722 |
+| `init_market_accounts` | 20,900 |
+| `claim` | 20,576 |
+| `claim_trader` | 20,465 |
+| `withdraw_keeper` | 19,925 |
+| `activate_pricing` | 18,395 |
+| `materialize_scheduled_halt` | 17,759 |
+| `submit_observation` | 16,951 |
+| `create_market` | 16,252 |
+| `activate_market` | 15,623 |
+| `withdraw` | 14,889 |
+| `view_account_risk` | 14,266 |
+| `allocate_reserve` | 13,973 |
+| `halt` | 12,914 |
+| `view_book_depth` | 12,253 |
+| `finish_preparation` | 11,271 |
+| `view_market_risk` | 10,674 |
+| `view_risk_context` | 10,529 |
+| `view_leverage_caps` | 10,471 |
+| `view_warmup_index` | 10,412 |
+| `view_current_stage` | 10,305 |
+| `settle` | 10,250 |
+| `settle_invalid` | 10,240 |
+| `stage_risk_params` | 9,159 |
+| `raise_hazards` | 8,928 |
+| `redeem_reserve` | 8,843 |
+| `grow_book` | 8,819 |
+| `write_params` | 8,625 |
+| `capture_invalid_price` | 8,424 |
+| `view_index_twap` | 8,421 |
+| `withdraw_fees` | 8,335 |
+| `view_coverage_slacks` | 8,286 |
+| `clear_reduce_only` | 7,815 |
+| `request_reduce_only` | 7,813 |
+| `view_perp_twap` | 6,400 |
+| `view_basis_twap` | 6,390 |
+| `withdraw_treasury` | 6,293 |
+| `reserve_notice` | 5,924 |
+| `view_settlement_status` | 5,858 |
+| `view_claimable_atoms` | 5,819 |
 | `view_claim_atoms` | 5,760 |
-| `view_status` | 5,560 |
+| `view_halt_snapshot` | 5,655 |
+| `view_max_redeem` | 5,628 |
+| `view_grace_state` | 5,615 |
+| `view_status` | 5,556 |
+| `view_active_profile` | 5,548 |
+| `view_floor_progress` | 5,534 |
+| `view_invalid_window` | 5,525 |
+| `view_liquidation_slot_budget` | 5,520 |
+| `view_freshness` | 5,515 |
+| `view_accounting_ready` | 5,509 |
+| `view_price_ready` | 5,509 |
+| `view_claims_status` | 5,506 |
+| `view_all_trader_claims_paid` | 5,499 |
+| `view_conversion_eligibility` | 5,498 |
 
 Findings:
 - **Worst-case taker:** eight filled makers cost 1,231,572 CU, about 150k per fill, leaving ~12% under the 1.4M transaction limit. It fits (no `maxFills` delta proposed), but the per-fill cost should come down before mainnet is discussed. The mixed shape (2 self-trades and 3 expired makers ahead of 3 fills) costs 633,216.
 - **Events:** that trade emits 150 engine events (as on EVM). They are batched into ~6 KB event CPIs flushed mid-instruction (SD-18), so the 32 KiB heap is never at risk whatever the event volume.
-- **Liquidation (open, SD-03):** a liquidation that closes into the book costs 1,188,375 CU at one examination and exceeds the 1.4M limit at two or more, on a clean book. Keepers can liquidate one examination per transaction (the call is resumable); the per-close cost, or `MAX_EXAMINED`, needs an owner decision.
+- **Bounded work on a leveraged market (CP05, 2026-11-30; `cu.rs`):** one leveraged fill ≈ 268k CU (1x ≈ 150k), one taker-cap halving ≈ 54k CU when IM binds.
+
+  | Worst case | CU | Bound |
+  |---|---|---|
+  | `place_order`, 4 leveraged fills + 1 halving | 1,344,534 | `maxFills` = 4 (SD-03b), halvings = 1 (SD-03a) |
+  | `place_order`, own order + 3 expired makers (leveraged) | 434,366 | |
+  | `place_order`, 4 fills (1x) | 646,026 | |
+  | `liquidate`, pair skipped + 1 book examination (leveraged) | 1,324,654 | 1 examination (SD-03c) |
+  | `place_order`, 2 halvings needed → rejected | 186,137 | |
+  | `floor_sweep`, 32 accounts (1x, no takeover) | 840,240 | page 32 |
+  | `prepare_snapshot_chunk`, 32 accounts | 489,473 | page 32 |
+  | `roll_page`, 32 accounts | 488,530 | page 32 |
+  | `prepare_payout_chunk`, 32 accounts | 233,978 | page 32 |
+
+  The owner's option (c) (2026-11-30): these bounds now, the per-fill and per-close cost optimised in CP06 to raise them.
 - **Registration:** the 1,024th trader's first allocation (deposit + allocate in one transaction, full owner scan) costs 82,620 CU.
 
 ## 3. Compute budget (SD-03): EVM gas as a guide (superseded for the kernel by §3a)
@@ -172,7 +243,7 @@ Solana caps a transaction at **1,400,000 CU**. Gas and CU don't convert, so the 
 | `submit_observation` | not snapshotted | one ed25519 check by introspection + ring update | low |
 | oracle `on_report` | 113,254 gas (`oracle/deployments/gas.json`) | constant + registry reads | low |
 | oracle `finalize_market` | per `gas.json` | CPI into the engine `settle` | low–medium |
-| `finalize_many` (keeper batch of 4, `FINALIZE_BATCH_MAX`) | per `gas.json` | 4 × finalize + CPIs | **medium**: CP07 |
+| `finalize_many` (keeper client) | per `gas.json` | one confirmed transaction per market | CP07: independent per-item failure, no on-chain batch cap (SD-14) |
 
 Other runtime limits to design for: 32 KiB default heap (up to 256 KiB on request), 4 KiB stack frames (avoid large values on the stack; zero-copy and `Box`), and a CPI depth of 4 (engine ← oracle ← CRE forwarder is depth 2–3).
 
@@ -185,9 +256,23 @@ Rough byte budgets, assuming one signature (64 B), a 32-byte blockhash and 32 B 
 | `place_order` (~10 accounts, ~32 B args, compute-budget ixs) | ≈ 500 B | fits |
 | `batch` at `maxBatchActions` | ≈ 500 B + ~24 B per action | fits for the current maximum; enforce on-chain |
 | `create_market` with the listing inline | 3.6–4.4 KB listing pack (up to ~32 KB claim template) | **does not fit** → staged text (SD-15) |
-| `submit_reviewed_proposal`, threshold 2 (devnet params) | payload ~200 B + URI ≤ 256 B (`MAX_EVIDENCE_URI_BYTES`) + 2 × ~144 B Ed25519 entries + ~10 accounts | **tight (≈ 1.1 KB)**: needs an address lookup table; the Ed25519 entries should point at the digest in the main instruction instead of copying it |
-| `finalize_many` × 4 (`FINALIZE_BATCH_MAX = 4`) | ~6 accounts per market | fits only with a lookup table; CP07 measures |
-| `on_report` (CPI from the forwarder; report 256 B v1 + metadata) | built by CRE | CRE decides; the receiver's accounts must be minimal |
+| `submit_reviewed_proposal`, threshold 2 | 1,175 bytes, including a 23-byte evidence URI and compute budget | fits a signed legacy transaction; 3 signatures need 1,285 bytes (SD-14) |
+| `submit_reviewed_proposal`, threshold 6 | 1,232 bytes with a 69-byte URI, shared digest and one address lookup table | signed v0 transaction executes at the exact packet limit; 7 signatures do not fit even with a 1-byte URI. Thresholds above 6 are rejected (SD-30). |
+| `finalize_many` (client) | one transaction per id; largest keeper-journey packet 1,013 bytes | each item confirms independently; a failed CPI cannot undo another market (SD-14) |
+| `on_report` (CPI from the forwarder; 114-byte Borsh payload) | 259-byte raw report: 109-byte CRE header/metadata + 32-byte account hash + four-byte length + payload | real CRE CLI local broadcast passes the 265-byte report limit with default limits enabled; official mock-forwarder journeys enforce 1,232-byte signed packets (SD-10) |
+
+Reviewed-proposal URI budgets for the measured account set are below. Each extra signature adds 110 bytes (14 offset bytes, a 32-byte key and a 64-byte signature); all signatures share one digest. Sizes include the payer signature, compute budget and complete transaction encoding. The v0 column uses a per-market address lookup table containing the static instruction accounts, as in `threshold_packet_bound_with_lookup_table`.
+
+| Threshold | Maximum URI bytes, legacy | Maximum URI bytes, v0 with lookup table |
+|---|---:|---:|
+| 1 | 190 | 256 |
+| 2 | 80 | 256 |
+| 3 | does not fit | 256 |
+| 4 | does not fit | 256 |
+| 5 | does not fit | 179 |
+| 6 | does not fit | 69 |
+
+The 256-byte on-chain URI cap is unchanged (SD-30). Clients need a lookup table above two signatures, and also for longer URIs below that threshold. Changes to the account list or transaction composition require remeasuring the signed packet.
 
 ## 5. Funding devnet
 

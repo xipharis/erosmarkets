@@ -944,7 +944,7 @@ pub enum EngineError {
     InvalidBounds,
     #[msg("the expected epoch, work or cursor is not the market's")]
     StaleSnapshot,
-    #[msg("a batched step did not advance as expected")]
+    #[msg("the batch did not progress as the sweep requires")]
     InvalidProgress,
     #[msg("an engine error with no program error code (a generator bug)")]
     Unknown,
@@ -1197,5 +1197,393 @@ pub fn by_name(name: &str) -> EngineError {
         "Overflow" => EngineError::Overflow,
         "DivisionByZero" => EngineError::DivisionByZero,
         _ => EngineError::Unknown,
+    }
+}
+
+// ---------------------------------------------------------------- view results
+
+/// `eros_math::admission::OrderSums`: wide integers 32-byte little-endian, enums as their u8 discriminant.
+#[derive(AnchorSerialize, AnchorDeserialize, Clone, Debug, PartialEq, Eq)]
+pub struct OrderSums {
+    pub bid_lots: u128,
+    pub bid_value_q: [u8; 32],
+    pub ask_lots: u128,
+    pub ask_value_q: [u8; 32],
+    pub fee_cap_q: [u8; 32],
+    pub max_bid_tick: u16,
+    pub min_ask_tick: u16,
+}
+
+impl From<&eros_math::admission::OrderSums> for OrderSums {
+    fn from(v: &eros_math::admission::OrderSums) -> Self {
+        Self {
+            bid_lots: v.bid_lots,
+            bid_value_q: v.bid_value_q.to_le_bytes(),
+            ask_lots: v.ask_lots,
+            ask_value_q: v.ask_value_q.to_le_bytes(),
+            fee_cap_q: v.fee_cap_q.to_le_bytes(),
+            max_bid_tick: v.max_bid_tick,
+            min_ask_tick: v.min_ask_tick,
+        }
+    }
+}
+
+/// `eros_math::lifecycle::GraceState`: wide integers 32-byte little-endian, enums as their u8 discriminant.
+#[derive(AnchorSerialize, AnchorDeserialize, Clone, Debug, PartialEq, Eq)]
+pub struct GraceState {
+    pub active: bool,
+    pub anchor: u64,
+}
+
+impl From<&eros_math::lifecycle::GraceState> for GraceState {
+    fn from(v: &eros_math::lifecycle::GraceState) -> Self {
+        Self {
+            active: v.active,
+            anchor: v.anchor,
+        }
+    }
+}
+
+/// `eros_math::pricing::Twap`: wide integers 32-byte little-endian, enums as their u8 discriminant.
+#[derive(AnchorSerialize, AnchorDeserialize, Clone, Debug, PartialEq, Eq)]
+pub struct Twap {
+    pub available: bool,
+    pub twap_wad: [u8; 32],
+    pub covered_secs: [u8; 32],
+    pub integral: [u8; 32],
+}
+
+impl From<&eros_math::pricing::Twap> for Twap {
+    fn from(v: &eros_math::pricing::Twap) -> Self {
+        Self {
+            available: v.available,
+            twap_wad: v.twap_wad.to_le_bytes(),
+            covered_secs: v.covered_secs.to_le_bytes(),
+            integral: v.integral.to_le_bytes(),
+        }
+    }
+}
+
+/// `eros_risk::previews::PreviewIdentity`: wide integers 32-byte little-endian, enums as their u8 discriminant.
+#[derive(AnchorSerialize, AnchorDeserialize, Clone, Debug, PartialEq, Eq)]
+pub struct PreviewIdentity {
+    pub as_of_time: u64,
+    pub risk_version: u64,
+    pub profile_hash: [u8; 32],
+    pub market_order_epoch: u64,
+    pub stage: u8,
+    pub pricing_mode: u8,
+    pub accounting_state: u8,
+    pub index_available: bool,
+    pub index_wad: [u8; 32],
+    pub mark_available: bool,
+    pub mark_wad: [u8; 32],
+}
+
+impl From<&eros_risk::previews::PreviewIdentity> for PreviewIdentity {
+    fn from(v: &eros_risk::previews::PreviewIdentity) -> Self {
+        Self {
+            as_of_time: v.as_of_time,
+            risk_version: v.risk_version,
+            profile_hash: v.profile_hash,
+            market_order_epoch: v.market_order_epoch,
+            stage: v.stage as u8,
+            pricing_mode: v.pricing_mode as u8,
+            accounting_state: v.accounting_state as u8,
+            index_available: v.index_available,
+            index_wad: v.index_wad.to_le_bytes(),
+            mark_available: v.mark_available,
+            mark_wad: v.mark_wad.to_le_bytes(),
+        }
+    }
+}
+
+/// `eros_risk::previews::OrderPreview`: wide integers 32-byte little-endian, enums as their u8 discriminant.
+#[derive(AnchorSerialize, AnchorDeserialize, Clone, Debug, PartialEq, Eq)]
+pub struct OrderPreview {
+    pub id: PreviewIdentity,
+    pub rejection: u8,
+    pub accepted_cap_lots: u64,
+    pub fee_cap_q: [u8; 32],
+    pub mode: u8,
+    pub full_backing_required: bool,
+    pub e_min_q: [u8; 32],
+    pub required_im_q: [u8; 32],
+    pub d0_after_q: [u8; 32],
+    pub d1_after_q: [u8; 32],
+    pub market_coverage_after: bool,
+    pub halving_steps: u64,
+}
+
+impl From<&eros_risk::previews::OrderPreview> for OrderPreview {
+    fn from(v: &eros_risk::previews::OrderPreview) -> Self {
+        Self {
+            id: (&v.id).into(),
+            rejection: v.rejection as u8,
+            accepted_cap_lots: v.accepted_cap_lots,
+            fee_cap_q: v.fee_cap_q.to_le_bytes(),
+            mode: v.mode as u8,
+            full_backing_required: v.full_backing_required,
+            e_min_q: v.e_min_q.to_le_bytes(),
+            required_im_q: v.required_im_q.to_le_bytes(),
+            d0_after_q: v.d0_after_q.to_le_bytes(),
+            d1_after_q: v.d1_after_q.to_le_bytes(),
+            market_coverage_after: v.market_coverage_after,
+            halving_steps: v.halving_steps,
+        }
+    }
+}
+
+/// `eros_risk::previews::AccountPreview`: wide integers 32-byte little-endian, enums as their u8 discriminant.
+#[derive(AnchorSerialize, AnchorDeserialize, Clone, Debug, PartialEq, Eq)]
+pub struct AccountPreview {
+    pub id: PreviewIdentity,
+    pub cash_q: [u8; 32],
+    pub position_lots: [u8; 32],
+    pub projected_funding_q: [u8; 32],
+    pub projected_premium_q: [u8; 32],
+    pub projections_are_estimates: bool,
+    pub e0_q: [u8; 32],
+    pub e1_q: [u8; 32],
+    pub mark_equity_q: [u8; 32],
+    pub mm_q: [u8; 32],
+    pub im_q: [u8; 32],
+    pub full_backing_required: bool,
+    pub status: u8,
+    pub orders: OrderSums,
+    pub usable_release_atoms: [u8; 32],
+}
+
+impl From<&eros_risk::previews::AccountPreview> for AccountPreview {
+    fn from(v: &eros_risk::previews::AccountPreview) -> Self {
+        Self {
+            id: (&v.id).into(),
+            cash_q: v.cash_q.to_le_bytes(),
+            position_lots: v.position_lots.to_le_bytes(),
+            projected_funding_q: v.projected_funding_q.to_le_bytes(),
+            projected_premium_q: v.projected_premium_q.to_le_bytes(),
+            projections_are_estimates: v.projections_are_estimates,
+            e0_q: v.e0_q.to_le_bytes(),
+            e1_q: v.e1_q.to_le_bytes(),
+            mark_equity_q: v.mark_equity_q.to_le_bytes(),
+            mm_q: v.mm_q.to_le_bytes(),
+            im_q: v.im_q.to_le_bytes(),
+            full_backing_required: v.full_backing_required,
+            status: v.status as u8,
+            orders: (&v.orders).into(),
+            usable_release_atoms: v.usable_release_atoms.to_le_bytes(),
+        }
+    }
+}
+
+/// `eros_risk::views::AccountRiskView`: wide integers 32-byte little-endian, enums as their u8 discriminant.
+#[derive(AnchorSerialize, AnchorDeserialize, Clone, Debug, PartialEq, Eq)]
+pub struct AccountRiskView {
+    pub trader: u32,
+    pub as_of_time: u64,
+    pub stage: u8,
+    pub cash_q: [u8; 32],
+    pub position_lots: [u8; 32],
+    pub e0_q: [u8; 32],
+    pub e1_q: [u8; 32],
+    pub mark_available: bool,
+    pub mark_equity_q: [u8; 32],
+    pub mm_q: [u8; 32],
+    pub im_q: [u8; 32],
+    pub status: u8,
+    pub grace_active: bool,
+    pub grace_ends_at: u64,
+    pub liquidation_mode: u8,
+    pub takeover_predicate: u8,
+    pub orders: OrderSums,
+}
+
+impl From<&eros_risk::views::AccountRiskView> for AccountRiskView {
+    fn from(v: &eros_risk::views::AccountRiskView) -> Self {
+        Self {
+            trader: v.trader,
+            as_of_time: v.as_of_time,
+            stage: v.stage as u8,
+            cash_q: v.cash_q.to_le_bytes(),
+            position_lots: v.position_lots.to_le_bytes(),
+            e0_q: v.e0_q.to_le_bytes(),
+            e1_q: v.e1_q.to_le_bytes(),
+            mark_available: v.mark_available,
+            mark_equity_q: v.mark_equity_q.to_le_bytes(),
+            mm_q: v.mm_q.to_le_bytes(),
+            im_q: v.im_q.to_le_bytes(),
+            status: v.status as u8,
+            grace_active: v.grace_active,
+            grace_ends_at: v.grace_ends_at,
+            liquidation_mode: v.liquidation_mode as u8,
+            takeover_predicate: v.takeover_predicate,
+            orders: (&v.orders).into(),
+        }
+    }
+}
+
+/// `eros_risk::views::MarketRiskView`: wide integers 32-byte little-endian, enums as their u8 discriminant.
+#[derive(AnchorSerialize, AnchorDeserialize, Clone, Debug, PartialEq, Eq)]
+pub struct MarketRiskView {
+    pub as_of_time: u64,
+    pub stage: u8,
+    pub pricing_mode: u8,
+    pub accounting_state: u8,
+    pub index_available: bool,
+    pub index_wad: [u8; 32],
+    pub mark_available: bool,
+    pub mark_wad: [u8; 32],
+    pub risk_version: u64,
+    pub profile_hash: [u8; 32],
+    pub secs_to_t: u64,
+    pub monitor_restricted: bool,
+    pub funding_fresh_through: u64,
+    pub floor_status: u8,
+    pub floor_cursor: u64,
+    pub floor_count: u64,
+    pub liquidation_cap_lots: u64,
+    pub liquidation_remaining_lots: u64,
+    pub pending_work: u8,
+}
+
+impl From<&eros_risk::views::MarketRiskView> for MarketRiskView {
+    fn from(v: &eros_risk::views::MarketRiskView) -> Self {
+        Self {
+            as_of_time: v.as_of_time,
+            stage: v.stage as u8,
+            pricing_mode: v.pricing_mode as u8,
+            accounting_state: v.accounting_state as u8,
+            index_available: v.index_available,
+            index_wad: v.index_wad.to_le_bytes(),
+            mark_available: v.mark_available,
+            mark_wad: v.mark_wad.to_le_bytes(),
+            risk_version: v.risk_version,
+            profile_hash: v.profile_hash,
+            secs_to_t: v.secs_to_t,
+            monitor_restricted: v.monitor_restricted,
+            funding_fresh_through: v.funding_fresh_through,
+            floor_status: v.floor_status,
+            floor_cursor: v.floor_cursor,
+            floor_count: v.floor_count,
+            liquidation_cap_lots: v.liquidation_cap_lots,
+            liquidation_remaining_lots: v.liquidation_remaining_lots,
+            pending_work: v.pending_work,
+        }
+    }
+}
+
+/// `eros_risk::settlement::SettlementView`: wide integers 32-byte little-endian, enums as their u8 discriminant.
+#[derive(AnchorSerialize, AnchorDeserialize, Clone, Debug, PartialEq, Eq)]
+pub struct SettlementView {
+    pub phase: u8,
+    pub halted: bool,
+    pub final_outcome: u8,
+    pub oracle_finality_accepted: bool,
+    pub invalid_price_ready: bool,
+    pub settlement_price_e18: [u8; 32],
+    pub snapshot_id: [u8; 32],
+    pub snapshot_cursor: u64,
+    pub payout_cursor: u64,
+    pub account_count: u64,
+    pub total_trader_payout_atoms: [u8; 32],
+    pub total_deficit_q: [u8; 32],
+    pub claims_enabled: bool,
+    pub accounting_complete: bool,
+    pub recovery_required: bool,
+}
+
+impl From<&eros_risk::settlement::SettlementView> for SettlementView {
+    fn from(v: &eros_risk::settlement::SettlementView) -> Self {
+        Self {
+            phase: v.phase as u8,
+            halted: v.halted,
+            final_outcome: v.final_outcome as u8,
+            oracle_finality_accepted: v.oracle_finality_accepted,
+            invalid_price_ready: v.invalid_price_ready,
+            settlement_price_e18: v.settlement_price_e18.to_le_bytes(),
+            snapshot_id: v.snapshot_id,
+            snapshot_cursor: v.snapshot_cursor,
+            payout_cursor: v.payout_cursor,
+            account_count: v.account_count,
+            total_trader_payout_atoms: v.total_trader_payout_atoms.to_le_bytes(),
+            total_deficit_q: v.total_deficit_q.to_le_bytes(),
+            claims_enabled: v.claims_enabled,
+            accounting_complete: v.accounting_complete,
+            recovery_required: v.recovery_required,
+        }
+    }
+}
+
+/// `eros_risk::sampler::DepthQuote`: wide integers 32-byte little-endian, enums as their u8 discriminant.
+#[derive(AnchorSerialize, AnchorDeserialize, Clone, Debug, PartialEq, Eq)]
+pub struct DepthQuote {
+    pub bid_wad: [u8; 32],
+    pub ask_wad: [u8; 32],
+    pub bid_depth_lots: [u8; 32],
+    pub ask_depth_lots: [u8; 32],
+    pub examined: u16,
+    pub fingerprint: [u8; 32],
+}
+
+impl From<&eros_risk::sampler::DepthQuote> for DepthQuote {
+    fn from(v: &eros_risk::sampler::DepthQuote) -> Self {
+        Self {
+            bid_wad: v.bid_wad.to_le_bytes(),
+            ask_wad: v.ask_wad.to_le_bytes(),
+            bid_depth_lots: v.bid_depth_lots.to_le_bytes(),
+            ask_depth_lots: v.ask_depth_lots.to_le_bytes(),
+            examined: v.examined,
+            fingerprint: v.fingerprint,
+        }
+    }
+}
+
+/// `eros_risk::context::RiskContext`: wide integers 32-byte little-endian, enums as their u8 discriminant.
+#[derive(AnchorSerialize, AnchorDeserialize, Clone, Debug, PartialEq, Eq)]
+pub struct RiskContext {
+    pub economic_time: u64,
+    pub scheduled_t: u64,
+    pub listed_at: u64,
+    pub secs_to_t: u64,
+    pub stage: u8,
+    pub full_backing_by_time: bool,
+    pub funding_frozen: bool,
+    pub legacy_takeover_window: bool,
+    pub halted: bool,
+    pub pricing_mode: u8,
+    pub index_ok: bool,
+    pub index_wad: [u8; 32],
+    pub mark_ok: bool,
+    pub mark_wad: [u8; 32],
+    pub admission: u8,
+    pub risk_version: u64,
+    pub profile_hash: [u8; 32],
+    pub funding_fresh_through: u64,
+    pub monitor_restricted: bool,
+}
+
+impl From<&eros_risk::context::RiskContext> for RiskContext {
+    fn from(v: &eros_risk::context::RiskContext) -> Self {
+        Self {
+            economic_time: v.economic_time,
+            scheduled_t: v.scheduled_t,
+            listed_at: v.listed_at,
+            secs_to_t: v.secs_to_t,
+            stage: v.stage as u8,
+            full_backing_by_time: v.full_backing_by_time,
+            funding_frozen: v.funding_frozen,
+            legacy_takeover_window: v.legacy_takeover_window,
+            halted: v.halted,
+            pricing_mode: v.pricing_mode as u8,
+            index_ok: v.index_ok,
+            index_wad: v.index_wad.to_le_bytes(),
+            mark_ok: v.mark_ok,
+            mark_wad: v.mark_wad.to_le_bytes(),
+            admission: v.admission as u8,
+            risk_version: v.risk_version,
+            profile_hash: v.profile_hash,
+            funding_fresh_through: v.funding_fresh_through,
+            monitor_restricted: v.monitor_restricted,
+        }
     }
 }

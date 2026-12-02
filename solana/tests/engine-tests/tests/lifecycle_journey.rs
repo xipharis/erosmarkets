@@ -1,8 +1,8 @@
-//! CP05 lifecycle on the SBF build, for YES, NO and INVALID (the on-chain twin of the eros-risk
-//! `lifecycle` test): seed and activate a 1x market → two traders → a trade through the book →
+//! CP05 NO lifecycle on the SBF build (YES and INVALID are covered by parity):
+//! seed and activate a 1x market → two traders → a trade through the book →
 //! hourly rollovers → the wind-down stages → scheduled halt → snapshot chunks → resolution by the
 //! resolution authority only → payout chunks → SPL claims, each exactly once → the LP's reserve
-//! back after notice. Payouts are hand arithmetic: at YES one lot pays 1000 atoms. At the end
+//! back after notice. NO pays zero per lot, leaving each trader its cash. At the end
 //! every atom is back in a wallet and the vault holds nothing.
 mod support;
 
@@ -80,7 +80,7 @@ fn traded() -> Run {
 }
 
 /// Halt, prepare, resolve, claim; returns (trader 1, trader 2) payouts in atoms.
-fn settle(mut r: Run, outcome: Option<u8>) -> (u64, u64) {
+fn settle(mut r: Run) -> (u64, u64) {
     let (env, k) = (&mut r.env, &r.k);
     let i = env.ix_keep(k, eros_engine::instruction::MaterializeScheduledHalt {});
     env.fails(
@@ -118,35 +118,23 @@ fn settle(mut r: Run, outcome: Option<u8>) -> (u64, u64) {
     i.accounts[0].is_signer = false;
     env.fails("settle", &[i], &[], "AccountNotSigner");
     let res = env.resolution.insecure_clone();
-    match outcome {
-        Some(y) => {
-            let i = env.ix_resolve(
-                &res.pubkey(),
-                k,
-                eros_engine::instruction::Settle { outcome: y },
-            );
-            let m = env.ok("settle", &[i], &[&res]);
-            assert_eq!(returned(&m), [1]);
-            env.next_slot();
-            let i = env.ix_resolve(
-                &res.pubkey(),
-                k,
-                eros_engine::instruction::Settle { outcome: 1 - y },
-            );
-            assert!(
-                env.send("settle", &[i], &[&res]).is_err(),
-                "conflicting outcome"
-            );
-        }
-        None => {
-            let i = env.ix_resolve(&res.pubkey(), k, eros_engine::instruction::SettleInvalid {});
-            env.ok("settle_invalid", &[i], &[&res]);
-            env.set_time(r.t + 3_600);
-            let i = env.ix_keep(k, eros_engine::instruction::CaptureInvalidPrice {});
-            let m = env.ok("capture_invalid_price", &[i], &[]);
-            assert_eq!(returned(&m)[1], 1, "the listed 0.5 fallback is captured");
-        }
-    }
+    let i = env.ix_resolve(
+        &res.pubkey(),
+        k,
+        eros_engine::instruction::Settle { outcome: 0 },
+    );
+    let m = env.ok("settle", &[i], &[&res]);
+    assert_eq!(returned(&m), [1]);
+    env.next_slot();
+    let i = env.ix_resolve(
+        &res.pubkey(),
+        k,
+        eros_engine::instruction::Settle { outcome: 1 },
+    );
+    assert!(
+        env.send("settle", &[i], &[&res]).is_err(),
+        "conflicting outcome"
+    );
     loop {
         let i = env.ix_prepare_payout(k, 1);
         let m = env.ok("prepare_payout_chunk", &[i], &[]);
@@ -202,21 +190,7 @@ fn settle(mut r: Run, outcome: Option<u8>) -> (u64, u64) {
 }
 
 #[test]
-fn yes_pays_the_long_a_thousand_atoms_per_lot() {
-    // Trader 1 paid 540,000 atoms for 1000 lots that pay 1,000,000 at YES.
-    let (a, b) = settle(traded(), Some(1));
-    assert_eq!((a, b), (1000 * USDC + 460_000, 1000 * USDC - 460_000));
-}
-
-#[test]
 fn no_leaves_the_short_its_sale_proceeds() {
-    let (a, b) = settle(traded(), Some(0));
+    let (a, b) = settle(traded());
     assert_eq!((a, b), (1000 * USDC - 540_000, 1000 * USDC + 540_000));
-}
-
-#[test]
-fn invalid_settles_at_the_disclosed_fallback_price() {
-    // At 0.500 each lot is worth 500 atoms: trader 1 is down 40 atoms per lot.
-    let (a, b) = settle(traded(), None);
-    assert_eq!((a, b), (1000 * USDC - 40_000, 1000 * USDC + 40_000));
 }

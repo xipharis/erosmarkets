@@ -116,6 +116,7 @@ impl<H: Host> Engine<'_, H> {
         l: &ListingS,
         settings: &EngineSettings,
     ) -> R<()> {
+        self.thaw_pricing();
         check_engine_config(treasury, l)?;
         self.init_storage(treasury, l.scheduled_t, false, false)?;
         self.m.price.profile = settings.profile as u8;
@@ -134,6 +135,7 @@ impl<H: Host> Engine<'_, H> {
 
     /// `activateMarket` is in `bridge`; `activatePricing()` (permissionless, FastTestnet).
     pub fn activate_pricing(&mut self) -> R<()> {
+        self.thaw_pricing();
         if !on(self.m.acct.active) || self.acct_accounting_state() != AccountingState::Ready {
             return Err(RiskError::PricingActivationUnavailable);
         }
@@ -362,6 +364,7 @@ impl<H: Host> Engine<'_, H> {
     /// depended on changed, record unavailability if it can no longer be sealed, then capture
     /// the book now.
     pub fn sample_perp(&mut self, book: &Book<'_>) -> R<bool> {
+        self.thaw_pricing();
         let slot = self.slot();
         if on(self.m.sample.has_sampled) && self.m.sample.last_sampling_slot == slot {
             return Err(RiskError::SameBlockBookSample);
@@ -446,6 +449,7 @@ impl<H: Host> Engine<'_, H> {
 
     /// `delete _pendingBookSample` (the sampling clocks are separate storage on EVM).
     fn clear_pending(&mut self) {
+        self.thaw_pricing();
         let s = &mut self.m.sample;
         let (last_sampling, last_capture, sampled) =
             (s.last_sampling_slot, s.last_capture_time, s.has_sampled);

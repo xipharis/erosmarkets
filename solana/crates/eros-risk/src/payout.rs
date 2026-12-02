@@ -3,7 +3,7 @@
 //!
 //! Not ported: `RecoveryAccounting._bindBackstop`, `_applyBackstop` and `_enableListedRecovery`.
 //! Nothing in the EVM engine calls them, so `useRecovery` is always false there; the
-//! `useRecovery` branch below is kept for fidelity and stays unreachable.
+//! payouts therefore use the ordinary whole-atom allocation only.
 
 use crate::custody::ClaimSlot;
 use crate::engine::Engine;
@@ -97,7 +97,7 @@ impl<H: Host> Engine<'_, H> {
         if !on(st.payout_scan_complete)
             || maximum == 0
             || maximum > MAX_PAGE
-            || (on(st.recovery_required) && !on(st.use_recovery))
+            || on(st.recovery_required)
         {
             return Err(RiskError::BadState);
         }
@@ -111,16 +111,7 @@ impl<H: Host> Engine<'_, H> {
                 usize::try_from(self.m.settle.allocation_cursor).map_err(|_| RiskError::Arith)?;
             self.m.settle.allocation_cursor = self.m.settle.allocation_cursor.ck_add(1)?;
             let raw = self.rows[i].settle.raw_claim_q.get();
-            let st = &self.m.settle;
-            let atoms = if on(st.use_recovery) {
-                ledger::recovery_atoms(
-                    raw,
-                    st.total_raw_claim_q.get(),
-                    st.available_trader_q.get(),
-                )?
-            } else {
-                raw.ck_div(Q)?
-            };
+            let atoms = raw.ck_div(Q)?;
             self.rows[i].settle.trader_atoms.set(atoms);
             let st = &mut self.m.settle;
             if atoms != U256::ZERO {

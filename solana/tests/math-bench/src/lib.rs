@@ -23,12 +23,13 @@ pub const CASES: &[(u8, &str)] = &[
     (11, "liquidation: size estimate + bankruptcy tick"),
     (
         12,
-        "safe_taker_cap: 2^40 request, 41 halvings (EXPECTED to exceed 1.4M CU)",
+        "safe_taker_cap: 2^40 request, 41 halvings (over 1.4M CU before the CP06 fast paths)",
+    ),
+    (
+        13,
+        "safe_taker_cap: 64 halvings with a resting ask (over 1.4M CU)",
     ),
 ];
-
-/// Workloads that are expected NOT to fit in one transaction (pinned findings, see SD-03a).
-pub const OVER_BUDGET: &[u8] = &[12];
 
 const H: [u64; 1] = [1_000_000_000_000];
 const S: [U256; 1] = [U256::ZERO];
@@ -78,6 +79,7 @@ pub fn run_case(id: u8) -> Result<(), u32> {
         10 => case_10(),
         11 => case_11(),
         12 => case_12(),
+        13 => taker_cap_search(1 << 63),
         _ => Err(1),
     }
 }
@@ -219,6 +221,14 @@ fn case_12() -> Result<(), u32> {
 
 #[inline(never)]
 fn taker_cap_search(requested: u128) -> Result<(), u32> {
+    // A resting ask exercises both side margins in the 64-halving case. Coverage rejects
+    // candidates above the margin kernel's 2^40-lot domain before evaluating either margin.
+    let resting = if requested > 1 << 40 {
+        oa::add_order(oa::OrderSums::default(), false, U256::ONE, 600, num::Q)
+            .map_err(|_| 1009u32)?
+    } else {
+        oa::OrderSums::default()
+    };
     let req = oa::TakerRequest {
         requested_lots: U256::new(requested),
         is_bid: true,
@@ -252,21 +262,20 @@ fn taker_cap_search(requested: u128) -> Result<(), u32> {
         Ok(oa::CoverageInput {
             d0_q: d(e0),
             d1_q: d(e1),
-            deficit_cap_q: U256::MAX,
+            deficit_cap_q: if s.bid_lots > 1 << 40 {
+                U256::ZERO
+            } else {
+                U256::MAX
+            },
             market_ok: true,
         })
     };
-    black_box(
-        oa::safe_taker_cap(
-            black_box(&req),
-            &a,
-            &oa::OrderSums::default(),
-            &pricing,
-            &profile(),
-            cov,
-        )
-        .map_err(|_| 1009u32)?,
+    let (cap, steps, _) = black_box(
+        oa::safe_taker_cap(black_box(&req), &a, &resting, &pricing, &profile(), cov)
+            .map_err(|_| 1009u32)?,
     );
+    assert_eq!(cap, U256::ZERO);
+    assert_eq!(steps, requested.ilog2() + 1);
     Ok(())
 }
 

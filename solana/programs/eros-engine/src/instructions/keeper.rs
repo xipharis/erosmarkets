@@ -2,7 +2,6 @@
 //! controls, claims and reserve redemption, and read-only views.
 
 use super::common::*;
-use super::trade::open_keeper_ledger;
 use crate::generated::EngineError;
 use crate::host::ProgramHost;
 use crate::state::*;
@@ -14,15 +13,6 @@ use eros_math::U256;
 use eros_risk::pricing::Observation;
 use eros_risk::state::ParamsS;
 use eros_risk::RiskError;
-
-fn emit<'info>(
-    core: &MarketCore<'info>,
-    auth: &AccountInfo<'info>,
-    program: &AccountInfo<'info>,
-    host: &ProgramHost,
-) -> Result<()> {
-    emit_events(auth, program, core.market.key(), &host.events)
-}
 
 /// Any caller; the market's state alone gates the operation.
 #[event_cpi]
@@ -51,11 +41,11 @@ fn keep<T>(
     let ev_auth = a.event_authority.to_account_info();
     let mut host = ProgramHost::new()?.with_emitter(&ev_auth, a.core.market.key());
     let out = run(&a.core, None, &mut host, &[], |e, _| f(e))?;
-    emit(
-        &a.core,
+    emit_events(
         &a.event_authority.to_account_info(),
         &a.program.to_account_info(),
-        &host,
+        a.core.market.key(),
+        &mut host.events,
     )?;
     Ok(out)
 }
@@ -64,7 +54,10 @@ pub fn run_activate_pricing(ctx: Context<Keep>) -> Result<()> {
     keep(&ctx, |e| e.activate_pricing())
 }
 pub fn run_touch(ctx: Context<Keep>, trader: u32) -> Result<()> {
-    keep(&ctx, |e| e.touch(trader))
+    keep(&ctx, |e| {
+        e.risk_begin_action()?;
+        e.touch(trader)
+    })
 }
 pub fn run_begin_rollover(ctx: Context<Keep>) -> Result<()> {
     keep(&ctx, |e| e.begin_rollover())
@@ -77,98 +70,6 @@ pub fn run_roll_page(ctx: Context<Keep>, maximum: u8) -> Result<()> {
 }
 pub fn run_finish_rollover(ctx: Context<Keep>) -> Result<()> {
     keep(&ctx, |e| e.finish_rollover())
-}
-
-/// `RolloverBatcher.RolloverAdvanced`.
-#[event]
-pub struct RolloverAdvanced {
-    pub engine: Pubkey,
-    pub epoch: u64,
-    pub cursor: u64,
-    pub count: u64,
-    pub pages: u8,
-    pub completed: bool,
-}
-
-/// What `roll_pages` did, or the batcher error that stops it.
-enum Rolled {
-    Done(RolloverAdvanced),
-    Stale,
-    Progress,
-}
-
-/// `RolloverBatcher.rollover(engine, expectedEpoch, expectedWork, expectedCursor, maxPages)`:
-/// begin (when `expected_work` is 0), up to `max_pages` pages of 32 accounts, and finish when the
-/// sweep completes, with the batcher's snapshot and progress guards. Returns (pages, completed).
-pub fn run_roll_pages(
-    ctx: Context<Keep>,
-    expected_epoch: u64,
-    expected_work: u8,
-    expected_cursor: u64,
-    max_pages: u8,
-) -> Result<()> {
-    if max_pages == 0 || max_pages > MAX_ROLL_PAGES || expected_work > 1 {
-        return err!(EngineError::InvalidBounds);
-    }
-    let engine = ctx.accounts.core.market.key();
-    let rolled = keep(&ctx, |e| {
-        let s = &e.m.acct;
-        if s.epoch.id != expected_epoch || s.work != expected_work || s.cursor != expected_cursor {
-            return Ok(Rolled::Stale);
-        }
-        if expected_work == 0 {
-            e.begin_rollover()?;
-        }
-        let (mut next, count) = (e.m.acct.cursor, e.m.acct.sweep_count);
-        if e.m.acct.work != 1 || count > 1024 || next > count {
-            return Ok(Rolled::Progress);
-        }
-        let mut pages: u8 = 0;
-        while next < count && pages < max_pages {
-            let wanted = next.saturating_add(u64::from(ROLL_PAGE)).min(count);
-            let done = e.roll_page(ROLL_PAGE)?;
-            next = e.m.acct.cursor;
-            if next != wanted
-                || e.m.acct.sweep_count != count
-                || e.m.acct.work != 1
-                || done != (next == count)
-            {
-                return Ok(Rolled::Progress);
-            }
-            pages = pages.saturating_add(1);
-        }
-        let mut completed = false;
-        if next == count {
-            e.finish_rollover()?;
-            let s = &e.m.acct;
-            if Some(s.epoch.id) != expected_epoch.checked_add(1) || s.work != 0 || s.cursor != count
-            {
-                return Ok(Rolled::Progress);
-            }
-            completed = true;
-        }
-        Ok(Rolled::Done(RolloverAdvanced {
-            engine,
-            epoch: expected_epoch,
-            cursor: next,
-            count,
-            pages,
-            completed,
-        }))
-    })?;
-    let ev = match rolled {
-        Rolled::Done(ev) => ev,
-        Rolled::Stale => return err!(EngineError::StaleSnapshot),
-        Rolled::Progress => return err!(EngineError::InvalidProgress),
-    };
-    let (pages, completed) = (ev.pages, ev.completed);
-    emit_one(
-        &ctx.accounts.event_authority.to_account_info(),
-        &ctx.accounts.program.to_account_info(),
-        ev,
-    )?;
-    set_return_data(&[pages, u8::from(completed)]);
-    Ok(())
 }
 /// `floorSweep(maxAccounts)`; returns the sweep status.
 pub fn run_floor_sweep(ctx: Context<Keep>, max_accounts: u64) -> Result<()> {
@@ -205,6 +106,204 @@ pub fn run_withdraw_treasury(ctx: Context<Keep>) -> Result<()> {
     Ok(())
 }
 
+// ------------------------------------------------------------------------- roll_pages
+
+/// `RolloverBatcher.RolloverAdvanced`.
+#[event]
+pub struct RolloverAdvanced {
+    pub engine: Pubkey,
+    pub epoch: u64,
+    pub cursor: u64,
+    pub count: u64,
+    pub pages: u8,
+    pub completed: bool,
+}
+
+/// `RolloverBatcher.rollover(engine, expectedEpoch, expectedWork, expectedCursor, maxPages)`:
+/// begin (when `expected_work` is 0), up to `max_pages` pages of 32, and finish once the sweep is
+/// complete, guarded by the caller's snapshot. Returns (pages, completed).
+pub fn run_roll_pages(
+    ctx: Context<Keep>,
+    expected_epoch: u64,
+    expected_work: u8,
+    expected_cursor: u64,
+    max_pages: u8,
+) -> Result<()> {
+    if max_pages == 0 || max_pages > MAX_ROLL_PAGES || expected_work > 1 {
+        return err!(EngineError::InvalidBounds);
+    }
+    {
+        let mk = ctx.accounts.core.market.load()?;
+        let m: &eros_risk::Market =
+            bytemuck::try_from_bytes(&mk.engine).map_err(|_| EngineError::BadAccount)?;
+        let a = &m.acct;
+        if a.epoch.id != expected_epoch
+            || a.work() as u8 != expected_work
+            || a.cursor != expected_cursor
+        {
+            return err!(EngineError::StaleSnapshot);
+        }
+    }
+    const SWEEPING: u8 = eros_math::types::AccountingState::RolloverSweep as u8;
+    let (pages, completed, next, count, ok) = keep(&ctx, |e| {
+        if expected_work == 0 {
+            e.begin_rollover()?;
+        }
+        let (mut next, count) = (e.m.acct.cursor, e.m.acct.sweep_count);
+        if e.m.acct.work() as u8 != SWEEPING || count > 1024 || next > count {
+            return Ok((0, false, next, count, false));
+        }
+        let mut pages = 0u8;
+        while next < count && pages < max_pages {
+            let wanted = next.saturating_add(32).min(count);
+            let done = e.roll_page(32)?;
+            next = e.m.acct.cursor;
+            if next != wanted
+                || e.m.acct.sweep_count != count
+                || e.m.acct.work() as u8 != SWEEPING
+                || done != (next == count)
+            {
+                return Ok((pages, false, next, count, false));
+            }
+            pages = pages.saturating_add(1);
+        }
+        let mut completed = false;
+        if next == count {
+            e.finish_rollover()?;
+            let a = &e.m.acct;
+            if a.epoch.id != expected_epoch.saturating_add(1)
+                || a.work() as u8 != 0
+                || a.cursor != count
+            {
+                return Ok((pages, false, next, count, false));
+            }
+            completed = true;
+        }
+        Ok((pages, completed, next, count, true))
+    })?;
+    if !ok {
+        return err!(EngineError::InvalidProgress);
+    }
+    emit_one(
+        &ctx.accounts.event_authority.to_account_info(),
+        &ctx.accounts.program.to_account_info(),
+        RolloverAdvanced {
+            engine: ctx.accounts.core.market.key(),
+            epoch: expected_epoch,
+            cursor: next,
+            count,
+            pages,
+            completed,
+        },
+    )?;
+    set_return_data(&[pages, u8::from(completed)]);
+    Ok(())
+}
+
+// ------------------------------------------------------------------------- backstop_fund
+
+/// `BackstopPool.fund(engine, atoms)`: only `Global.backstop_allocator`.
+#[event_cpi]
+#[derive(Accounts)]
+pub struct BackstopFund<'info> {
+    #[account(mut)]
+    pub allocator: Signer<'info>,
+    #[account(
+        seeds = [GLOBAL_SEED],
+        bump = global.bump,
+        constraint = global.backstop_allocator == allocator.key() @ EngineError::Unauthorized,
+    )]
+    pub global: Box<Account<'info, Global>>,
+    #[account(
+        seeds = [MARKET_SEED, market.load()?.market_id.as_ref()],
+        bump = market.load()?.bump,
+        constraint = market.load()?.status == STATUS_LIVE @ EngineError::DeploymentFailed,
+    )]
+    pub market: AccountLoader<'info, MarketAccount>,
+    #[account(
+        init_if_needed,
+        payer = allocator,
+        space = BACKSTOP_LEDGER_SPACE,
+        seeds = [BACKSTOP_SEED, market.key().as_ref()],
+        bump,
+    )]
+    pub ledger: AccountLoader<'info, BackstopLedger>,
+    /// CHECK: the backstop authority PDA (no data; it only owns the backstop token account).
+    #[account(seeds = [BACKSTOP_SEED], bump)]
+    pub backstop: UncheckedAccount<'info>,
+    #[account(
+        init_if_needed,
+        payer = allocator,
+        seeds = [BACKSTOP_SEED, VAULT_TOKEN_SEED],
+        bump,
+        token::mint = mint,
+        token::authority = backstop,
+        token::token_program = token_program,
+    )]
+    pub backstop_token: Box<Account<'info, anchor_spl::token::TokenAccount>>,
+    #[account(mut, token::mint = mint, token::authority = allocator)]
+    pub from: Box<Account<'info, anchor_spl::token::TokenAccount>>,
+    #[account(address = global.mint @ EngineError::BadMint, mint::decimals = global.decimals)]
+    pub mint: Box<Account<'info, anchor_spl::token::Mint>>,
+    pub token_program: Program<'info, anchor_spl::token::Token>,
+    pub system_program: Program<'info, System>,
+}
+
+/// `BackstopFunded`: `atoms` earmarked to `market`.
+#[event]
+pub struct BackstopFunded {
+    pub market: Pubkey,
+    pub atoms: u64,
+    pub earmarked_atoms: u64,
+}
+
+pub fn run_backstop_fund(ctx: Context<BackstopFund>, atoms: u64) -> Result<()> {
+    let a = &ctx.accounts;
+    if atoms == 0 {
+        return err!(EngineError::BadArgument);
+    }
+    let market = a.market.key();
+    let earmarked = {
+        let fresh = a.ledger.as_ref().try_borrow_data()?[..8] == [0u8; 8];
+        let mut l = if fresh {
+            let mut l = a.ledger.load_init()?;
+            l.market = market;
+            l.bump = ctx.bumps.ledger;
+            l
+        } else {
+            a.ledger.load_mut()?
+        };
+        l.earmarked_atoms = l
+            .earmarked_atoms
+            .checked_add(atoms)
+            .ok_or(EngineError::BadArgument)?;
+        l.earmarked_atoms
+    };
+    // The exact amount arrives: SPL `transfer_checked` moves exactly `atoms` (no fee mints).
+    anchor_spl::token::transfer_checked(
+        CpiContext::new(
+            a.token_program.key(),
+            anchor_spl::token::TransferChecked {
+                from: a.from.to_account_info(),
+                mint: a.mint.to_account_info(),
+                to: a.backstop_token.to_account_info(),
+                authority: a.allocator.to_account_info(),
+            },
+        ),
+        atoms,
+        a.global.decimals,
+    )?;
+    emit_one(
+        &a.event_authority.to_account_info(),
+        &a.program.to_account_info(),
+        BackstopFunded {
+            market,
+            atoms,
+            earmarked_atoms: earmarked,
+        },
+    )
+}
+
 fn progress(p: &eros_risk::bridge::JobProgress) {
     let mut out = [0u8; 17];
     out[..8].copy_from_slice(&p.cursor.to_le_bytes());
@@ -221,11 +320,11 @@ pub fn run_sample_perp(ctx: Context<KeepBook>) -> Result<()> {
     let sealed = run(&a.core, Some(a.book.as_ref()), &mut host, &[], |e, b| {
         e.sample_perp(b.ok_or(RiskError::BadState)?)
     })?;
-    emit(
-        &a.core,
+    emit_events(
         &a.event_authority.to_account_info(),
         &a.program.to_account_info(),
-        &host,
+        a.core.market.key(),
+        &mut host.events,
     )?;
     set_return_data(&[u8::from(sealed)]);
     Ok(())
@@ -262,13 +361,13 @@ pub fn run_prepare_payout_chunk(ctx: Context<PreparePayout>, max_accounts: u64) 
     let p = run(&a.core, None, &mut host, &[], |e, _| {
         e.prepare_payout_chunk(max_accounts)
     })?;
-    let events = core::mem::take(&mut host.events);
+    let mut events = core::mem::take(&mut host.events);
     drop(host);
     emit_events(
         &a.event_authority.to_account_info(),
         &a.program.to_account_info(),
         a.core.market.key(),
-        &events,
+        &mut events,
     )?;
     progress(&p);
     Ok(())
@@ -311,17 +410,10 @@ impl ObservationArgs {
     }
 }
 
-/// The message the index source signs (SD-08): `sha256(domain || encoding)` with
-/// `domain = sha256("eros:" || "observation" || program_id || cluster_tag || version)`, the
-/// cluster tag read from `Global`. The engine refuses any other digest.
-pub fn observation_digest(cluster_tag: &[u8; 32], o: &Observation) -> [u8; 32] {
-    let domain = crate::host::observation_domain(cluster_tag);
-    eros_risk::pricing::observation_message(&crate::host::sha256, &domain, o)
-}
-
 /// The ed25519 precompile instruction just before this one verified one signature over
-/// `digest`; returns its public key. Every offset must point into that instruction itself.
-pub fn verified_signer(ix_sysvar: &AccountInfo, digest: &[u8; 32]) -> Result<Pubkey> {
+/// its 32-byte message; returns that message and the public key. The engine checks the
+/// message against the observation and its stored domain. Every offset points into this ix.
+pub fn verified_signer(ix_sysvar: &AccountInfo) -> Result<(Pubkey, [u8; 32])> {
     use solana_instructions_sysvar::{load_current_index_checked, load_instruction_at_checked};
     let bad = || error!(EngineError::BadSignatureInstruction);
     let cur = load_current_index_checked(ix_sysvar)?;
@@ -349,17 +441,16 @@ pub fn verified_signer(ix_sysvar: &AccountInfo, digest: &[u8; 32]) -> Result<Pub
     let get = |off: usize, n: usize| d.get(off..off.checked_add(n)?);
     get(sig, 64).ok_or_else(bad)?;
     let key = get(pk, 32).ok_or_else(bad)?;
-    if get(msg, 32).ok_or_else(bad)? != digest {
-        return Err(bad());
-    }
-    Pubkey::try_from(key).map_err(|_| bad())
+    let digest = get(msg, 32)
+        .ok_or_else(bad)?
+        .try_into()
+        .map_err(|_| bad())?;
+    Ok((Pubkey::try_from(key).map_err(|_| bad())?, digest))
 }
 
 #[event_cpi]
 #[derive(Accounts)]
 pub struct SubmitObservation<'info> {
-    #[account(seeds = [GLOBAL_SEED], bump = global.bump)]
-    pub global: Box<Account<'info, Global>>,
     pub core: MarketCore<'info>,
     /// CHECK: the instructions sysvar (address-checked).
     #[account(address = solana_sdk_ids::sysvar::instructions::ID @ EngineError::BadAccount)]
@@ -370,18 +461,17 @@ pub struct SubmitObservation<'info> {
 pub fn run_submit_observation(ctx: Context<SubmitObservation>, obs: ObservationArgs) -> Result<()> {
     let a = &ctx.accounts;
     let o = obs.to_observation();
-    let digest = observation_digest(&a.global.cluster_tag, &o);
-    let signer = verified_signer(&a.instructions.to_account_info(), &digest)?;
+    let (signer, digest) = verified_signer(&a.instructions.to_account_info())?;
     let ev_auth = a.event_authority.to_account_info();
     let mut host = ProgramHost::new()?.with_emitter(&ev_auth, a.core.market.key());
     run(&a.core, None, &mut host, &[], |e, _| {
         e.submit_observation(&o, &signer.to_bytes(), digest)
     })?;
-    emit(
-        &a.core,
+    emit_events(
         &a.event_authority.to_account_info(),
         &a.program.to_account_info(),
-        &host,
+        a.core.market.key(),
+        &mut host.events,
     )
 }
 
@@ -409,11 +499,11 @@ fn resolve<T>(
     let ev_auth = a.event_authority.to_account_info();
     let mut host = ProgramHost::new()?.with_emitter(&ev_auth, a.core.market.key());
     let out = run(&a.core, None, &mut host, &[], |e, _| f(e, &caller))?;
-    emit(
-        &a.core,
+    emit_events(
         &a.event_authority.to_account_info(),
         &a.program.to_account_info(),
-        &host,
+        a.core.market.key(),
+        &mut host.events,
     )?;
     Ok(out)
 }
@@ -455,11 +545,11 @@ fn monitor<T>(
     let ev_auth = a.event_authority.to_account_info();
     let mut host = ProgramHost::new()?.with_emitter(&ev_auth, a.core.market.key());
     let out = run(&a.core, None, &mut host, &[], |e, _| f(e, &caller))?;
-    emit(
-        &a.core,
+    emit_events(
         &a.event_authority.to_account_info(),
         &a.program.to_account_info(),
-        &host,
+        a.core.market.key(),
+        &mut host.events,
     )?;
     Ok(out)
 }
@@ -488,9 +578,8 @@ pub const PARAMS_SPACE: usize = PARAMS_HEADER + PARAMS_BYTES;
 #[repr(C)]
 pub struct ParamsBuffer {
     pub market: Pubkey,
-    pub written: u32,
     pub bump: u8,
-    pub _pad: [u8; 3],
+    pub _pad: [u8; 7],
 }
 
 #[derive(Accounts)]
@@ -572,11 +661,11 @@ pub fn run_stage_risk_params(ctx: Context<StageRiskParams>) -> Result<()> {
     run(&a.core, None, &mut host, &[], |e, _| {
         e.stage_risk_params(&gov, p)
     })?;
-    emit(
-        &a.core,
+    emit_events(
         &a.event_authority.to_account_info(),
         &a.program.to_account_info(),
-        &host,
+        a.core.market.key(),
+        &mut host.events,
     )
 }
 
@@ -612,7 +701,7 @@ pub fn run_claim(ctx: Context<Claim>, trader: bool) -> Result<()> {
             e.custody_claim(&owner.to_bytes())
         }
     })?;
-    let (events, sends) = (
+    let (mut events, sends) = (
         core::mem::take(&mut host.events),
         core::mem::take(&mut host.sends),
     );
@@ -630,7 +719,7 @@ pub fn run_claim(ctx: Context<Claim>, trader: bool) -> Result<()> {
         &a.event_authority.to_account_info(),
         &a.program.to_account_info(),
         a.core.market.key(),
-        &events,
+        &mut events,
     )?;
     set_return_data(&atoms.to_le_bytes());
     Ok(())
@@ -652,11 +741,11 @@ pub fn run_reserve_notice(ctx: Context<ReserveHolder>) -> Result<()> {
     let ev_auth = a.event_authority.to_account_info();
     let mut host = ProgramHost::new()?.with_emitter(&ev_auth, a.core.market.key());
     run(&a.core, None, &mut host, &[], |e, _| e.rv_notice(&owner))?;
-    emit(
-        &a.core,
+    emit_events(
         &a.event_authority.to_account_info(),
         &a.program.to_account_info(),
-        &host,
+        a.core.market.key(),
+        &mut host.events,
     )
 }
 
@@ -679,11 +768,11 @@ pub fn run_redeem_reserve(ctx: Context<RedeemReserve>) -> Result<()> {
     let atoms = run(&a.core, None, &mut host, &[], |e, _| {
         e.redeem_reserve(&owner)
     })?;
-    emit(
-        &a.core,
+    emit_events(
         &a.event_authority.to_account_info(),
         &a.program.to_account_info(),
-        &host,
+        a.core.market.key(),
+        &mut host.events,
     )?;
     set_return_data(&atoms.to_le_bytes());
     Ok(())
@@ -725,7 +814,7 @@ pub fn run_withdraw_keeper(ctx: Context<WithdrawKeeper>) -> Result<()> {
     let a = &ctx.accounts;
     let keeper = a.keeper.key();
     let market = a.core.market.key();
-    let mut ledger = open_keeper_ledger(&a.keeper_ledger, &market, &keeper, 0)?;
+    let mut ledger = a.keeper_ledger.load_mut()?;
     let mut kv =
         super::vault::open_vault_account(&a.keeper_vault, &keeper, ctx.bumps.keeper_vault)?;
     let mut cv = a.collateral_vault.load_mut()?;
@@ -739,42 +828,14 @@ pub fn run_withdraw_keeper(ctx: Context<WithdrawKeeper>) -> Result<()> {
     let atoms = run(&a.core, None, &mut host, &[], |e, _| {
         e.withdraw_keeper(&keeper.to_bytes())
     })?;
-    let events = core::mem::take(&mut host.events);
+    let mut events = core::mem::take(&mut host.events);
     drop(host);
     emit_events(
         &a.event_authority.to_account_info(),
         &a.program.to_account_info(),
         market,
-        &events,
+        &mut events,
     )?;
-    set_return_data(&atoms.to_le_bytes());
-    Ok(())
-}
-
-// ------------------------------------------------------------------------- views
-
-/// Read-only results through `set_return_data` (simulate the transaction to read them).
-pub fn run_view_status(ctx: Context<Keep>) -> Result<()> {
-    let a = &ctx.accounts;
-    check_program(&a.program.to_account_info())?;
-    let ev_auth = a.event_authority.to_account_info();
-    let mut host = ProgramHost::new()?.with_emitter(&ev_auth, a.core.market.key());
-    let out = run(&a.core, None, &mut host, &[], |e, _| {
-        Ok([e.phase() as u8, e.claims_status() as u8])
-    })?;
-    set_return_data(&out);
-    Ok(())
-}
-
-/// `claimAtoms(engine, owner)`.
-pub fn run_view_claim_atoms(ctx: Context<Keep>, owner: Pubkey) -> Result<()> {
-    let a = &ctx.accounts;
-    check_program(&a.program.to_account_info())?;
-    let ev_auth = a.event_authority.to_account_info();
-    let mut host = ProgramHost::new()?.with_emitter(&ev_auth, a.core.market.key());
-    let atoms = run(&a.core, None, &mut host, &[], |e, _| {
-        e.claim_atoms(&owner.to_bytes())
-    })?;
     set_return_data(&atoms.to_le_bytes());
     Ok(())
 }

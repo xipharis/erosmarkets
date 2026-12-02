@@ -1,8 +1,8 @@
-//! Compute units per eros-math workload, measured in LiteSVM 0.18.2 (Agave 4.3 runtime) against
+//! Compute units per eros-math workload, measured in LiteSVM 0.15.2 (Agave 4.1.2 runtime) against
 //! the SBF build of `eros-math-bench`. Build it first:
 //!     cargo-build-sbf --tools-version v1.57 --manifest-path tests/math-bench/Cargo.toml
 //! Prints a markdown table (copied into docs_port/CAPACITY.md) and fails if any workload errors
-//! or exceeds the 1.4M CU transaction cap.
+//! or violates its budget classification (case 12 fits; the 64-halving case still exceeds it).
 
 use litesvm::LiteSVM;
 use solana_address::Address;
@@ -14,6 +14,7 @@ use solana_transaction::Transaction;
 use std::path::PathBuf;
 
 const TX_CAP: u64 = 1_400_000;
+const OVER_BUDGET: &[u8] = &[13];
 
 #[test]
 fn every_kernel_workload_fits_and_reports_compute_units() {
@@ -41,15 +42,17 @@ fn every_kernel_workload_fits_and_reports_compute_units() {
         let msg = Message::new(&[budget, ix], Some(&payer.pubkey()));
         let tx = Transaction::new(&[&payer], msg, svm.latest_blockhash());
         let result = svm.send_transaction(tx);
-        if eros_math_bench::OVER_BUDGET.contains(&id) {
-            // Pinned finding (SD-03a): must run out of compute, not fail some other way.
-            let e = result.expect_err("expected to exceed the transaction compute budget");
+        if OVER_BUDGET.contains(&id) {
+            let err = result.expect_err("64 halvings must exceed the transaction cap");
+            assert_eq!(err.meta.compute_units_consumed, TX_CAP, "{err:?}");
             assert!(
-                e.meta.logs.iter().any(|l| l.contains("exceeded CUs meter")),
-                "case {id}: {:?}",
-                e.meta.logs
+                err.meta
+                    .logs
+                    .iter()
+                    .any(|line| line.contains("exceeded CUs meter")),
+                "{err:?}"
             );
-            println!("| {id} | {name} | > {TX_CAP} (exceeds) |");
+            println!("| {id} | {name} | >{TX_CAP} |");
             svm.expire_blockhash();
             continue;
         }

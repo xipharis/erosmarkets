@@ -280,10 +280,25 @@ impl<H: Host> Engine<'_, H> {
     }
 
     /// `_halve`: every returned cap passes the all-prefix predicate with the whole commitment
-    /// included. SD-03a: at most `max_halvings` halvings.
+    /// included. SD-03a/SD-03e: at most `max_halvings` halvings per instruction, shared by every
+    /// place of a batch (a single order gets all of them, as before).
     pub fn halve(&self, c: &RiskContext, t: &TakerInput, want: u64) -> R<(u64, u64, RejectCode)> {
         let min = self.m.cfg.listing.min_order_lots;
-        let max_halvings = self.m.cfg.max_halvings;
+        let used = self.halvings_used.get();
+        let max_halvings = self.m.cfg.max_halvings.saturating_sub(used);
+        let out = self.halve_within(c, t, want, min, max_halvings)?;
+        self.halvings_used.set(used.ck_add(out.1)?);
+        Ok(out)
+    }
+
+    fn halve_within(
+        &self,
+        c: &RiskContext,
+        t: &TakerInput,
+        want: u64,
+        min: u64,
+        max_halvings: u64,
+    ) -> R<(u64, u64, RejectCode)> {
         let (mut cap, mut steps) = (want, 0u64);
         let mut reason = RejectCode::BelowMinSize;
         while cap != 0 && cap >= min {

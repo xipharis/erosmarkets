@@ -79,7 +79,7 @@ pub fn run_deposit(ctx: Context<Deposit>, atoms: u64) -> Result<()> {
         &a.event_authority.to_account_info(),
         &a.program.to_account_info(),
         a.custody.collateral_vault.key(),
-        &events,
+        &mut events,
     )
 }
 
@@ -151,7 +151,7 @@ pub fn run_withdraw_fees(ctx: Context<WithdrawFees>) -> Result<()> {
         &a.event_authority.to_account_info(),
         &a.program.to_account_info(),
         a.collateral_vault.key(),
-        &events,
+        &mut events,
     )?;
     anchor_lang::solana_program::program::set_return_data(&atoms.to_le_bytes());
     Ok(())
@@ -226,8 +226,6 @@ pub fn run_allocate(ctx: Context<Allocate>, atoms: u64) -> Result<()> {
     let id = a.trader_index.id;
     if id == 0 {
         grow_table(&a.core.traders, &a.owner, &a.system_program)?;
-    } else if a.trader_index.owner != owner || a.trader_index.market != market {
-        return err!(EngineError::BadAccount);
     }
     let mut va = a.vault_account.load_mut()?;
     let ev_auth = a.event_authority.to_account_info();
@@ -238,7 +236,7 @@ pub fn run_allocate(ctx: Context<Allocate>, atoms: u64) -> Result<()> {
         e.vault_allocate(&owner.to_bytes(), U256::from(atoms), false)?;
         Ok(e.row_of(&owner.to_bytes()))
     })?;
-    let events = core::mem::take(&mut host.events);
+    let mut events = core::mem::take(&mut host.events);
     drop(host);
     drop(va);
     if id == 0 {
@@ -253,7 +251,7 @@ pub fn run_allocate(ctx: Context<Allocate>, atoms: u64) -> Result<()> {
         &ctx.accounts.event_authority.to_account_info(),
         &ctx.accounts.program.to_account_info(),
         market,
-        &events,
+        &mut events,
     )
 }
 
@@ -285,14 +283,14 @@ pub fn run_allocate_reserve(ctx: Context<AllocateReserve>, atoms: u64) -> Result
     run(&a.core, None, &mut host, &[], |e, _| {
         e.vault_allocate(&owner.to_bytes(), U256::from(atoms), true)
     })?;
-    let events = core::mem::take(&mut host.events);
+    let mut events = core::mem::take(&mut host.events);
     drop(host);
     drop(va);
     emit_events(
         &a.event_authority.to_account_info(),
         &a.program.to_account_info(),
         a.core.market.key(),
-        &events,
+        &mut events,
     )
 }
 
@@ -332,97 +330,13 @@ pub fn run_release(ctx: Context<Release>, atoms: u64) -> Result<()> {
         &[(owner, a.trader_index.id)],
         |e, _| e.release(&owner.to_bytes(), U256::from(atoms)),
     )?;
-    let events = core::mem::take(&mut host.events);
+    let mut events = core::mem::take(&mut host.events);
     drop(host);
     drop(va);
     emit_events(
         &a.event_authority.to_account_info(),
         &a.program.to_account_info(),
         a.core.market.key(),
-        &events,
+        &mut events,
     )
-}
-
-// ------------------------------------------------------------------------- backstop_fund
-
-/// `BackstopPool.fund(engine, atoms)`: only the backstop allocator; the atoms are earmarked to
-/// one market irrevocably. They are not recognized cover (nothing in the engine draws them:
-/// `RecoveryAccounting` is unreachable on EVM too, see `eros-risk::payout`).
-#[derive(Accounts)]
-pub struct BackstopFund<'info> {
-    #[account(mut)]
-    pub allocator: Signer<'info>,
-    #[account(
-        seeds = [GLOBAL_SEED],
-        bump = global.bump,
-        constraint = global.backstop_allocator == allocator.key() @ EngineError::Unauthorized,
-    )]
-    pub global: Box<Account<'info, Global>>,
-    #[account(seeds = [MARKET_SEED, market.load()?.market_id.as_ref()], bump = market.load()?.bump)]
-    pub market: AccountLoader<'info, MarketAccount>,
-    #[account(
-        init_if_needed,
-        payer = allocator,
-        space = BACKSTOP_LEDGER_SPACE,
-        seeds = [BACKSTOP_SEED, market.key().as_ref()],
-        bump,
-    )]
-    pub backstop_ledger: AccountLoader<'info, BackstopLedger>,
-    /// The pool's token authority (`address(this)` of `BackstopPool`); holds no data.
-    /// CHECK: only its PDA address is used, as the token account's authority.
-    #[account(seeds = [BACKSTOP_SEED], bump)]
-    pub backstop: UncheckedAccount<'info>,
-    #[account(
-        init_if_needed,
-        payer = allocator,
-        seeds = [BACKSTOP_SEED, VAULT_TOKEN_SEED],
-        bump,
-        token::mint = mint,
-        token::authority = backstop,
-        token::token_program = token_program,
-    )]
-    pub backstop_token: Box<Account<'info, TokenAccount>>,
-    #[account(mut, token::mint = global.mint, token::authority = allocator)]
-    pub allocator_token: Box<Account<'info, TokenAccount>>,
-    #[account(address = global.mint @ EngineError::BadMint, mint::decimals = global.decimals)]
-    pub mint: Box<Account<'info, anchor_spl::token::Mint>>,
-    pub token_program: Program<'info, anchor_spl::token::Token>,
-    pub system_program: Program<'info, System>,
-}
-
-pub fn run_backstop_fund(mut ctx: Context<BackstopFund>, atoms: u64) -> Result<()> {
-    let bump = ctx.bumps.backstop_ledger;
-    let a = &mut ctx.accounts;
-    let before = a.backstop_token.amount;
-    anchor_spl::token::transfer_checked(
-        CpiContext::new(
-            a.token_program.key(),
-            anchor_spl::token::TransferChecked {
-                from: a.allocator_token.to_account_info(),
-                mint: a.mint.to_account_info(),
-                to: a.backstop_token.to_account_info(),
-                authority: a.allocator.to_account_info(),
-            },
-        ),
-        atoms,
-        a.global.decimals,
-    )?;
-    a.backstop_token.reload()?;
-    if a.backstop_token.amount.checked_sub(before) != Some(atoms) {
-        return err!(EngineError::TransferFailed);
-    }
-    let fresh = a.backstop_ledger.as_ref().try_borrow_data()?[..8] == [0u8; 8];
-    let mut l = if fresh {
-        let mut l = a.backstop_ledger.load_init()?;
-        l.market = a.market.key();
-        l.bump = bump;
-        l
-    } else {
-        a.backstop_ledger.load_mut()?
-    };
-    let earmarked = U256::from_le_bytes(bytemuck::cast(l.earmarked_atoms))
-        .checked_add(U256::from(atoms))
-        .ok_or_else(|| risk(eros_risk::RiskError::Arith))?;
-    l.earmarked_atoms = bytemuck::cast(earmarked.to_le_bytes());
-    Ok(())
 }

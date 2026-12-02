@@ -29,6 +29,6 @@ pub fn run_activate_market(ctx: Context<ActivateMarket>) -> Result<()> {
         &a.event_authority.to_account_info(),
         &a.program.to_account_info(),
         a.core.market.key(),
-        &host.events,
+        &mut host.events,
     )
 }

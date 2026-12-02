@@ -13,7 +13,7 @@ eros-book = { path = "../../crates/eros-book" }
 eros-math = { path = "../../crates/eros-math" }
 eros-risk = { path = "../../crates/eros-risk" }
 anchor-lang.workspace = true
-anchor-spl = { workspace = true, features = ["token"] }
+anchor-spl = { workspace = true, features = ["token", "token_2022"] }
 bytemuck.workspace = true
 serde_json.workspace = true
 # An independent sha256 for expected identifier digests (not the program's syscall path).

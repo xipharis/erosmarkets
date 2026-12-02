@@ -18,6 +18,27 @@ fn pair(atk: &mut Attack, a: Pk, b: Pk) {
 
 pub fn tour(env: &mut Env) {
     env.init_global();
+    let abandoned = Env::new_market_keys(3);
+    let listing = env.listing(abandoned.id);
+    let registry = env.registry.insecure_clone();
+    let i = env.ix_create_market(
+        &registry.pubkey(),
+        &abandoned.market,
+        listing.clone(),
+        listing_hash(&listing),
+        64,
+    );
+    env.ok("create_market", &[i], &[&registry]);
+    let i = ix(
+        eros_engine::accounts::CloseCreatedMarket {
+            authority: registry.pubkey(),
+            global: global_pda(),
+            market: abandoned.market,
+            rent_receiver: env.payer.pubkey(),
+        },
+        ixn::CloseCreatedMarket {},
+    );
+    env.ok("close_created_market", &[i], &[&registry]);
     let t0 = env.now();
     let t = t0 + DAY;
     let short = |l: &mut eros_engine::ListingArgs| {
@@ -57,6 +78,16 @@ pub fn tour(env: &mut Env) {
         }
     }
 
+    // SD-05: anyone grows a book (the payer pays the rent).
+    let i = env.ix_grow_book(&lp.pubkey(), &k, k.book.pubkey(), 16);
+    env.ok("grow_book", &[i], &[&lp]);
+    // The backstop allocator (the test governance key) earmarks atoms to `k`.
+    let gov_k = env.governance.insecure_clone();
+    let mint = env.mint;
+    let gov_t = env.token_account(&mint, &gov_k.pubkey(), 100 * USDC);
+    let i = env.ix_backstop_fund(&gov_k.pubkey(), &gov_t, &k, 100 * USDC);
+    env.ok("backstop_fund", &[i], &[&gov_k]);
+
     // Money in; both markets seeded, with the same traders registered in each.
     let i = env.ix_deposit(&lp.pubkey(), &lp_t, 20_000 * USDC);
     env.ok("deposit", &[i], &[&lp]);
@@ -76,21 +107,6 @@ pub fn tour(env: &mut Env) {
         let i = env.ix_activate_market(&gov.pubkey(), m);
         env.ok("activate_market", &[i], &[&gov]);
     }
-    // SD-05 growth and the backstop earmark (governance is the test deployment's allocator).
-    let i = env.ix_grow_book(&b.pubkey(), &k, 8);
-    env.ok("grow_book", &[i], &[&b]);
-    let gov_t = env.token_account(&mint, &gov.pubkey(), 100 * USDC);
-    {
-        let mut none = Attack::default();
-        let atk = env.attack.as_mut().unwrap_or(&mut none);
-        pair(
-            atk,
-            super::ops::backstop_ledger_pda(&k.market),
-            super::ops::backstop_ledger_pda(&d.market),
-        );
-    }
-    let i = env.ix_backstop_fund(&gov.pubkey(), &gov_t, &k, 100 * USDC);
-    env.ok("backstop_fund", &[i], &[&gov]);
     env.feed(&k, t0, t0 + 60, Q / 2);
     let i = env.ix_withdraw(&a.pubkey(), &a_t, USDC);
     env.ok("withdraw", &[i], &[&a]);
@@ -127,11 +143,10 @@ pub fn tour(env: &mut Env) {
     let i = env.ix_trade(&b.pubkey(), &k, ixn::CancelAll {});
     env.ok("cancel_all", &[i], &[&b]);
     let i = env.ix_keep(&k, ixn::Touch { trader: 1 });
-    let base = env.probe_or_ok("touch", &[i], &[]);
-    println!("touch: {base}");
-    let i = env.ix_keep(&k, ixn::ViewStatus {});
+    env.ok("touch", &[i], &[]);
+    let i = env.ix_read(&k, ixn::ViewStatus {});
     env.ok("view_status", &[i], &[]);
-    let i = env.ix_keep(&k, ixn::ViewClaimAtoms { owner: a.pubkey() });
+    let i = env.ix_read(&k, ixn::ViewClaimAtoms { owner: a.pubkey() });
     env.ok("view_claim_atoms", &[i], &[]);
     let i = env.ix_release(&a.pubkey(), &k, 10 * USDC);
     env.ok("release", &[i], &[&a]);
@@ -150,12 +165,112 @@ pub fn tour(env: &mut Env) {
         ixn::Liquidate {
             trader: 1,
             max_lots: 10,
-            max_examinations: 8,
+            max_examinations: eros_engine::state::MAX_LIQ_EXAMINATIONS,
             partner: 0,
         },
     );
     let base = env.probe_or_ok("liquidate", &[i], &[&lp]);
     println!("liquidate base: {base}");
+
+    // Computed views, read by simulation (attacked first, like every instruction).
+    let views: Vec<(&str, Vec<u8>)> = vec![
+        (
+            "view_account_risk",
+            ixn::ViewAccountRisk { trader: 1 }.data(),
+        ),
+        ("view_accounting_ready", ixn::ViewAccountingReady {}.data()),
+        ("view_active_profile", ixn::ViewActiveProfile {}.data()),
+        (
+            "view_all_trader_claims_paid",
+            ixn::ViewAllTraderClaimsPaid {}.data(),
+        ),
+        (
+            "view_basis_twap",
+            ixn::ViewBasisTwap {
+                end: env.now() as u64,
+            }
+            .data(),
+        ),
+        (
+            "view_claimable_atoms",
+            ixn::ViewClaimableAtoms { owner: a.pubkey() }.data(),
+        ),
+        ("view_claims_status", ixn::ViewClaimsStatus {}.data()),
+        (
+            "view_conversion_eligibility",
+            ixn::ViewConversionEligibility {}.data(),
+        ),
+        ("view_coverage_slacks", ixn::ViewCoverageSlacks {}.data()),
+        ("view_current_stage", ixn::ViewCurrentStage {}.data()),
+        ("view_floor_progress", ixn::ViewFloorProgress {}.data()),
+        ("view_freshness", ixn::ViewFreshness {}.data()),
+        ("view_halt_snapshot", ixn::ViewHaltSnapshot {}.data()),
+        (
+            "view_settlement_status",
+            ixn::ViewSettlementStatus {}.data(),
+        ),
+        ("view_grace_state", ixn::ViewGraceState { trader: 1 }.data()),
+        (
+            "view_index_twap",
+            ixn::ViewIndexTwap {
+                end: env.now() as u64,
+            }
+            .data(),
+        ),
+        ("view_invalid_window", ixn::ViewInvalidWindow {}.data()),
+        ("view_leverage_caps", ixn::ViewLeverageCaps {}.data()),
+        (
+            "view_liquidation_slot_budget",
+            ixn::ViewLiquidationSlotBudget {}.data(),
+        ),
+        ("view_market_risk", ixn::ViewMarketRisk {}.data()),
+        (
+            "view_perp_twap",
+            ixn::ViewPerpTwap {
+                end: env.now() as u64,
+            }
+            .data(),
+        ),
+        (
+            "view_preview_account",
+            ixn::ViewPreviewAccount { trader: 1 }.data(),
+        ),
+        (
+            "view_preview_order",
+            ixn::ViewPreviewOrder {
+                trader: 1,
+                side: 0,
+                limit_tick: 520,
+                lots: 10,
+                reduce_only: false,
+            }
+            .data(),
+        ),
+        (
+            "view_preview_release",
+            ixn::ViewPreviewRelease {
+                trader: 1,
+                atoms: 1,
+            }
+            .data(),
+        ),
+        ("view_price_ready", ixn::ViewPriceReady {}.data()),
+        ("view_risk_context", ixn::ViewRiskContext {}.data()),
+        ("view_warmup_index", ixn::ViewWarmupIndex {}.data()),
+        (
+            "view_max_redeem",
+            ixn::ViewMaxRedeem { owner: lp.pubkey() }.data(),
+        ),
+    ];
+    for (name, data) in views {
+        let mut i = env.ix_read(&k, ixn::ViewStatus {});
+        i.data = data;
+        let base = env.probe_or_ok(name, &[i], &[]);
+        assert_eq!(base, "success", "{name}");
+    }
+    let i = env.ix_read_book(&k, ixn::ViewBookDepth {});
+    let base = env.probe_or_ok("view_book_depth", &[i], &[]);
+    assert_eq!(base, "success", "view_book_depth");
 
     // Monitor and governance.
     let mon = env.monitor.insecure_clone();
@@ -238,10 +353,16 @@ pub fn tour(env: &mut Env) {
         println!("{name}: {base}");
     }
 
-    // A whole rollover in one batched call (`RolloverBatcher.rollover`).
-    let end = env.engine(&k.market).acct.epoch.end as i64;
-    env.set_time(end);
-    let i = env.ix_roll_pages_now(&k, 32);
+    // A batched rollover at the epoch end (`RolloverBatcher.rollover`).
+    let e = env.engine(&k.market);
+    env.set_time(e.acct.epoch.end as i64);
+    let i = Env::ix_roll_pages(
+        &k,
+        e.acct.epoch.id,
+        e.acct.work() as u8,
+        e.acct.cursor,
+        eros_engine::state::MAX_ROLL_PAGES,
+    );
     env.ok("roll_pages", &[i], &[]);
 
     // Wind-down, halt, resolution, payout and claims on `k`.

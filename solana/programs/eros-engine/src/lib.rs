@@ -12,6 +12,7 @@ pub mod instructions;
 pub mod state;
 pub mod views;
 
+use generated as g;
 pub use instructions::*;
 
 declare_id!("H2GrtAMYgZvZGFdK6N5j12f4eAGGegmzb6Z3cxF5fofZ");
@@ -35,15 +36,21 @@ pub mod eros_engine {
         instructions::factory::run_create_market(ctx, listing, listing_hash, book_capacity)
     }
 
+    /// Close an uninitialized market and refund its creator, so the registry can retry.
+    pub fn close_created_market(ctx: Context<CloseCreatedMarket>) -> Result<()> {
+        instructions::factory::run_close_created_market(ctx)
+    }
+
     /// The engine constructor and `_initBook(8)` over the client-created large accounts.
     pub fn init_market_accounts(ctx: Context<InitMarketAccounts>) -> Result<()> {
         views::check_program(&ctx.accounts.program.to_account_info())?;
         instructions::factory::run_init_market_accounts(ctx)
     }
 
-    /// SD-05: grow a market's order slab by `slots` (permissionless; the payer pays the rent).
-    pub fn grow_book(ctx: Context<GrowBook>, slots: u32) -> Result<()> {
-        instructions::factory::run_grow_book(ctx, slots)
+    /// SD-05: append `additional` empty order slots (anyone; the payer pays the rent).
+    pub fn grow_book(ctx: Context<GrowBook>, additional: u32) -> Result<()> {
+        views::check_program(&ctx.accounts.program.to_account_info())?;
+        instructions::factory::run_grow_book(ctx, additional)
     }
 
     // ---------------------------------------------------------------- CollateralVault
@@ -81,11 +88,6 @@ pub mod eros_engine {
     pub fn release(ctx: Context<Release>, atoms: u64) -> Result<()> {
         views::check_program(&ctx.accounts.program.to_account_info())?;
         instructions::vault::run_release(ctx, atoms)
-    }
-
-    /// `BackstopPool.fund(engine, atoms)` (backstop allocator only).
-    pub fn backstop_fund(ctx: Context<BackstopFund>, atoms: u64) -> Result<()> {
-        instructions::vault::run_backstop_fund(ctx, atoms)
     }
 
     // ---------------------------------------------------------------- lifecycle
@@ -152,11 +154,7 @@ pub mod eros_engine {
         views::check_program(&ctx.accounts.program.to_account_info())?;
         instructions::keeper::run_roll_page(ctx, maximum)
     }
-    pub fn finish_rollover(ctx: Context<Keep>) -> Result<()> {
-        views::check_program(&ctx.accounts.program.to_account_info())?;
-        instructions::keeper::run_finish_rollover(ctx)
-    }
-    /// `RolloverBatcher.rollover`; returns (pages, completed).
+    /// `RolloverBatcher.rollover`: begin, up to `max_pages` pages, finish (SD-03d bounds pages).
     pub fn roll_pages(
         ctx: Context<Keep>,
         expected_epoch: u64,
@@ -172,6 +170,10 @@ pub mod eros_engine {
             expected_cursor,
             max_pages,
         )
+    }
+    pub fn finish_rollover(ctx: Context<Keep>) -> Result<()> {
+        views::check_program(&ctx.accounts.program.to_account_info())?;
+        instructions::keeper::run_finish_rollover(ctx)
     }
     pub fn floor_sweep(ctx: Context<Keep>, max_accounts: u64) -> Result<()> {
         views::check_program(&ctx.accounts.program.to_account_info())?;
@@ -213,6 +215,12 @@ pub mod eros_engine {
     pub fn submit_observation(ctx: Context<SubmitObservation>, obs: ObservationArgs) -> Result<()> {
         views::check_program(&ctx.accounts.program.to_account_info())?;
         instructions::keeper::run_submit_observation(ctx, obs)
+    }
+
+    /// `BackstopPool.fund(engine, atoms)` (`Global.backstop_allocator` only).
+    pub fn backstop_fund(ctx: Context<BackstopFund>, atoms: u64) -> Result<()> {
+        views::check_program(&ctx.accounts.program.to_account_info())?;
+        instructions::keeper::run_backstop_fund(ctx, atoms)
     }
 
     // ---------------------------------------------------------------- resolution (oracle only)
@@ -282,13 +290,138 @@ pub mod eros_engine {
     // ---------------------------------------------------------------- views
 
     /// (`phase`, `claimsStatus`).
-    pub fn view_status(ctx: Context<Keep>) -> Result<()> {
-        views::check_program(&ctx.accounts.program.to_account_info())?;
-        instructions::keeper::run_view_status(ctx)
+    pub fn view_status(ctx: Context<Read>) -> Result<[u8; 2]> {
+        instructions::view::status(ctx)
+    }
+    /// `accountRiskView(trader)`.
+    pub fn view_account_risk(ctx: Context<Read>, trader: u32) -> Result<g::AccountRiskView> {
+        instructions::view::account_risk(ctx, trader)
+    }
+    /// `accountingReady()`.
+    pub fn view_accounting_ready(ctx: Context<Read>) -> Result<bool> {
+        instructions::view::accounting_ready(ctx)
+    }
+    /// `activeProfile() (time-derived)`.
+    pub fn view_active_profile(ctx: Context<Read>) -> Result<view::ProfileVersion> {
+        instructions::view::active_profile(ctx)
+    }
+    /// `allTraderClaimsPaid()`.
+    pub fn view_all_trader_claims_paid(ctx: Context<Read>) -> Result<bool> {
+        instructions::view::all_trader_claims_paid(ctx)
+    }
+    /// `basisTwap900(end): the configured BASIS window`.
+    pub fn view_basis_twap(ctx: Context<Read>, end: u64) -> Result<g::Twap> {
+        instructions::view::basis_twap(ctx, end)
+    }
+    /// `claimableAtoms(owner)`.
+    pub fn view_claimable_atoms(ctx: Context<Read>, owner: Pubkey) -> Result<[u8; 32]> {
+        instructions::view::claimable_atoms(ctx, owner)
+    }
+    /// `claimsStatus()`.
+    pub fn view_claims_status(ctx: Context<Read>) -> Result<u8> {
+        instructions::view::claims_status(ctx)
+    }
+    /// `conversionEligibility()`.
+    pub fn view_conversion_eligibility(ctx: Context<Read>) -> Result<u8> {
+        instructions::view::conversion_eligibility(ctx)
+    }
+    /// `coverageSlacks(): (s0, s1)`.
+    pub fn view_coverage_slacks(ctx: Context<Read>) -> Result<view::Pair> {
+        instructions::view::coverage_slacks(ctx)
+    }
+    /// `currentStage() (time-derived)`.
+    pub fn view_current_stage(ctx: Context<Read>) -> Result<u8> {
+        instructions::view::current_stage(ctx)
+    }
+    /// `floorProgress()`.
+    pub fn view_floor_progress(ctx: Context<Read>) -> Result<view::FloorProgress> {
+        instructions::view::floor_progress(ctx)
+    }
+    /// `freshness() (time-derived)`.
+    pub fn view_freshness(ctx: Context<Read>) -> Result<view::Freshness> {
+        instructions::view::freshness(ctx)
+    }
+    /// `getHaltSnapshot()`.
+    pub fn view_halt_snapshot(ctx: Context<Read>) -> Result<view::HaltView> {
+        instructions::view::halt_snapshot(ctx)
+    }
+    /// `getSettlementStatus()`.
+    pub fn view_settlement_status(ctx: Context<Read>) -> Result<g::SettlementView> {
+        instructions::view::settlement_status(ctx)
+    }
+    /// `graceState(trader)`.
+    pub fn view_grace_state(ctx: Context<Read>, trader: u32) -> Result<g::GraceState> {
+        instructions::view::grace_state(ctx, trader)
+    }
+    /// `indexTwap300(end): the configured INDEX window`.
+    pub fn view_index_twap(ctx: Context<Read>, end: u64) -> Result<g::Twap> {
+        instructions::view::index_twap(ctx, end)
+    }
+    /// `invalidWindow() (time-derived)`.
+    pub fn view_invalid_window(ctx: Context<Read>) -> Result<view::InvalidWindow> {
+        instructions::view::invalid_window(ctx)
+    }
+    /// `leverageCaps(): (long, short)`.
+    pub fn view_leverage_caps(ctx: Context<Read>) -> Result<view::Pair> {
+        instructions::view::leverage_caps(ctx)
+    }
+    /// `liquidationBlockBudget() (SD-01: per slot)`.
+    pub fn view_liquidation_slot_budget(ctx: Context<Read>) -> Result<view::SlotBudget> {
+        instructions::view::liquidation_slot_budget(ctx)
+    }
+    /// `marketRiskView()`.
+    pub fn view_market_risk(ctx: Context<Read>) -> Result<g::MarketRiskView> {
+        instructions::view::market_risk(ctx)
+    }
+    /// `perpTwap60(end)`.
+    pub fn view_perp_twap(ctx: Context<Read>, end: u64) -> Result<g::Twap> {
+        instructions::view::perp_twap(ctx, end)
+    }
+    /// `previewAccount(trader)`.
+    pub fn view_preview_account(ctx: Context<Read>, trader: u32) -> Result<g::AccountPreview> {
+        instructions::view::preview_account(ctx, trader)
+    }
+    /// `previewOrder(trader, side, limitTick, lots, reduceOnly)`.
+    pub fn view_preview_order(
+        ctx: Context<Read>,
+        trader: u32,
+        side: u8,
+        limit_tick: u16,
+        lots: u64,
+        reduce_only: bool,
+    ) -> Result<g::OrderPreview> {
+        instructions::view::preview_order(ctx, trader, side, limit_tick, lots, reduce_only)
+    }
+    /// `previewRelease(trader, atoms)`.
+    pub fn view_preview_release(
+        ctx: Context<Read>,
+        trader: u32,
+        atoms: u64,
+    ) -> Result<view::ReleasePreview> {
+        instructions::view::preview_release(ctx, trader, atoms)
+    }
+    /// `priceReady()`.
+    pub fn view_price_ready(ctx: Context<Read>) -> Result<bool> {
+        instructions::view::price_ready(ctx)
+    }
+    /// `riskContext()`.
+    pub fn view_risk_context(ctx: Context<Read>) -> Result<g::RiskContext> {
+        instructions::view::risk_context(ctx)
+    }
+    /// `warmupIndex()`.
+    pub fn view_warmup_index(ctx: Context<Read>) -> Result<view::WarmupIndex> {
+        instructions::view::warmup_index(ctx)
+    }
+    /// `ReserveVault.maxRedeem(owner)`.
+    pub fn view_max_redeem(ctx: Context<Read>, owner: Pubkey) -> Result<[u8; 32]> {
+        instructions::view::max_redeem(ctx, owner)
+    }
+    /// `bookDepth()`.
+    pub fn view_book_depth(ctx: Context<ReadBook>) -> Result<g::DepthQuote> {
+        instructions::view::book_depth(ctx)
     }
     /// `claimAtoms(engine, owner)`.
-    pub fn view_claim_atoms(ctx: Context<Keep>, owner: Pubkey) -> Result<()> {
-        views::check_program(&ctx.accounts.program.to_account_info())?;
-        instructions::keeper::run_view_claim_atoms(ctx, owner)
+    pub fn view_claim_atoms(ctx: Context<Read>, owner: Pubkey) -> Result<[u8; 32]> {
+        instructions::view::claim_atoms(ctx, owner)
     }
 }

@@ -1,0 +1,341 @@
+{
+ "name": "halt_payout_chunks_claim_once",
+ "about": "Trader 1 buys 1,000 lots at 0.540 from trader 2 (fully backed); an early halt; snapshot and payout prepared one account per chunk; YES; each trader claims once, a second claim has no effect.",
+ "listing": {
+  "scheduled_t_secs": 86400
+ },
+ "steps": [
+  {
+   "op": "deposit",
+   "who": 100,
+   "atoms": 100000000000
+  },
+  {
+   "op": "allocate",
+   "who": 100,
+   "atoms": 100000000000,
+   "reserve": 1
+  },
+  {
+   "op": "activate_market"
+  },
+  {
+   "op": "deposit",
+   "who": 1,
+   "atoms": 1000000000
+  },
+  {
+   "op": "allocate",
+   "who": 1,
+   "atoms": 1000000000,
+   "reserve": 0
+  },
+  {
+   "op": "deposit",
+   "who": 2,
+   "atoms": 1000000000
+  },
+  {
+   "op": "allocate",
+   "who": 2,
+   "atoms": 1000000000,
+   "reserve": 0
+  },
+  {
+   "op": "deposit",
+   "who": 3,
+   "atoms": 1000000000
+  },
+  {
+   "op": "allocate",
+   "who": 3,
+   "atoms": 1000000000,
+   "reserve": 0
+  },
+  {
+   "op": "warp",
+   "t": 0,
+   "slot": 2
+  },
+  {
+   "op": "feed",
+   "price": 500
+  },
+  {
+   "op": "sample"
+  },
+  {
+   "op": "warp",
+   "t": 10,
+   "slot": 3
+  },
+  {
+   "op": "feed",
+   "price": 500
+  },
+  {
+   "op": "sample"
+  },
+  {
+   "op": "warp",
+   "t": 20,
+   "slot": 4
+  },
+  {
+   "op": "feed",
+   "price": 500
+  },
+  {
+   "op": "sample"
+  },
+  {
+   "op": "warp",
+   "t": 30,
+   "slot": 5
+  },
+  {
+   "op": "feed",
+   "price": 500
+  },
+  {
+   "op": "sample"
+  },
+  {
+   "op": "warp",
+   "t": 40,
+   "slot": 6
+  },
+  {
+   "op": "feed",
+   "price": 500
+  },
+  {
+   "op": "sample"
+  },
+  {
+   "op": "warp",
+   "t": 50,
+   "slot": 7
+  },
+  {
+   "op": "feed",
+   "price": 500
+  },
+  {
+   "op": "sample"
+  },
+  {
+   "op": "warp",
+   "t": 60,
+   "slot": 8
+  },
+  {
+   "op": "feed",
+   "price": 500
+  },
+  {
+   "op": "sample"
+  },
+  {
+   "op": "claim",
+   "who": 1
+  },
+  {
+   "op": "claim_trader",
+   "who": 1
+  },
+  {
+   "op": "place",
+   "who": 2,
+   "kind": 2,
+   "buy": 0,
+   "reduce": 0,
+   "tick": 540,
+   "size": 1000,
+   "max_fills": 4,
+   "expiry": 0
+  },
+  {
+   "op": "place",
+   "who": 1,
+   "kind": 1,
+   "buy": 1,
+   "reduce": 0,
+   "tick": 540,
+   "size": 1000,
+   "max_fills": 4,
+   "expiry": 0
+  },
+  {
+   "op": "place",
+   "who": 3,
+   "kind": 2,
+   "buy": 1,
+   "reduce": 0,
+   "tick": 480,
+   "size": 500,
+   "max_fills": 4,
+   "expiry": 0
+  },
+  {
+   "op": "warp",
+   "t": 120,
+   "slot": 9
+  },
+  {
+   "op": "oracle_halt"
+  },
+  {
+   "op": "snap",
+   "max": 1
+  },
+  {
+   "op": "snap",
+   "max": 1
+  },
+  {
+   "op": "snap",
+   "max": 1
+  },
+  {
+   "op": "settle",
+   "y": 1
+  },
+  {
+   "op": "pay",
+   "max": 1
+  },
+  {
+   "op": "pay",
+   "max": 1
+  },
+  {
+   "op": "pay",
+   "max": 1
+  },
+  {
+   "op": "pay",
+   "max": 1
+  },
+  {
+   "op": "pay",
+   "max": 1
+  },
+  {
+   "op": "pay",
+   "max": 1
+  },
+  {
+   "op": "pay",
+   "max": 1
+  },
+  {
+   "op": "pay",
+   "max": 1
+  },
+  {
+   "op": "finish_prep"
+  },
+  {
+   "op": "claim",
+   "who": 1
+  },
+  {
+   "op": "claim_trader",
+   "who": 2
+  },
+  {
+   "op": "claim",
+   "who": 3
+  },
+  {
+   "op": "claim",
+   "who": 1
+  },
+  {
+   "op": "claim_trader",
+   "who": 2
+  },
+  {
+   "op": "claim",
+   "who": 3
+  },
+  {
+   "op": "notice",
+   "who": 100
+  },
+  {
+   "op": "warp",
+   "t": 604920,
+   "slot": 10
+  },
+  {
+   "op": "redeem",
+   "who": 100
+  },
+  {
+   "op": "claim",
+   "who": 100
+  }
+ ],
+ "expect": [
+  {
+   "step": 30,
+   "revert": "Unauthorized"
+  },
+  {
+   "step": 31,
+   "revert": "BadState"
+  },
+  {
+   "step": 40,
+   "ret": "1"
+  },
+  {
+   "step": 49,
+   "ret": "1"
+  },
+  {
+   "step": 50,
+   "ret": "1000460000"
+  },
+  {
+   "step": 51,
+   "ret": "999540000"
+  },
+  {
+   "step": 52,
+   "ret": "1000000000"
+  },
+  {
+   "step": 53,
+   "revert": "BadUnits"
+  },
+  {
+   "step": 54,
+   "revert": "BadUnits"
+  },
+  {
+   "step": 55,
+   "revert": "BadUnits"
+  },
+  {
+   "step": 58,
+   "ret": "100000000000"
+  },
+  {
+   "step": 59,
+   "ret": "100000000000"
+  },
+  {
+   "acct": 1,
+   "lots": "1000",
+   "cash_q": "999460000000000000000000000"
+  },
+  {
+   "acct": 2,
+   "lots": "-1000",
+   "cash_q": "1000540000000000000000000000"
+  }
+ ]
+}

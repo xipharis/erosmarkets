@@ -64,6 +64,7 @@ impl<H: Host> Engine<'_, H> {
         bootstrap_band_wad: U256,
         profile_hash: [u8; 32],
     ) -> R<()> {
+        self.thaw_pricing();
         let r = &mut self.m.risk;
         r.listed_at = listed_at;
         r.bootstrap_band_wad.set(bootstrap_band_wad);
@@ -93,8 +94,32 @@ impl<H: Host> Engine<'_, H> {
 
     // ------------------------------------------------------------------ context
 
-    /// `_pricingContext`.
+    /// `_pricingContext`, through the per-instruction memo (see `Engine::pmemo`).
     pub fn pricing_context(&self) -> R<RiskContext> {
+        if let Some(c) = self.pmemo.get() {
+            debug_assert_eq!(
+                Ok(c),
+                self.pricing_context_fresh(),
+                "pricing memo is stale: a writer of a pricing input did not empty it"
+            );
+            return Ok(c);
+        }
+        self.pricing_context_fresh()
+    }
+
+    /// Fill the `_pricingContext` memo (end of `risk_begin_action`).
+    pub(crate) fn memo_pricing(&self, c: RiskContext) {
+        self.pmemo.set(Some(c));
+    }
+
+    /// Empty the memo: called first by every method that writes a pricing input.
+    #[inline(always)]
+    pub(crate) fn thaw_pricing(&self) {
+        self.pmemo.set(None);
+    }
+
+    /// `_pricingContext`, computed.
+    pub fn pricing_context_fresh(&self) -> R<RiskContext> {
         let now = self.clock();
         let t = self.m.acct.scheduled_t;
         let monitor = self.monitor_restricted();
@@ -224,12 +249,14 @@ impl<H: Host> Engine<'_, H> {
 
     /// `_stageRiskProfile`: activates only at the next completed epoch.
     pub fn stage_risk_profile(&mut self, profile_hash: [u8; 32]) {
+        self.thaw_pricing();
         self.m.risk.staged_profile_hash = profile_hash;
         self.m.risk.has_staged_profile = 1;
     }
 
     /// `_onEpochOpening`: apply a staged profile, then promote pricing if every window is valid.
     pub fn on_epoch_opening(&mut self) -> R<PricingMode> {
+        self.thaw_pricing();
         let now = self.clock();
         if on(self.m.risk.has_staged_profile) {
             let r = &mut self.m.risk;
@@ -250,6 +277,7 @@ impl<H: Host> Engine<'_, H> {
     /// `_activatePricing`: FastTestnet one-time BOOTSTRAP -> NORMAL as soon as every window is
     /// valid, without waiting for an epoch opening.
     pub fn activate_pricing_core(&mut self) -> R<()> {
+        self.thaw_pricing();
         let fast = self.profile().fast_startup();
         let (halted, changed) = self.promote_pricing(fast)?;
         if halted || !changed {
@@ -260,6 +288,7 @@ impl<H: Host> Engine<'_, H> {
 
     /// `_promotePricing`.
     fn promote_pricing(&mut self, promotion_point: bool) -> R<(bool, bool)> {
+        self.thaw_pricing();
         let now = self.clock();
         let m = self.mark_inputs(now)?;
         let t = self.m.acct.scheduled_t;
@@ -291,6 +320,7 @@ impl<H: Host> Engine<'_, H> {
 
     /// `_guardsOnEpochOpening`: reset the latch; an epoch opened stale gets no funding.
     pub fn guards_on_epoch_opening(&mut self, epoch_start: u64) {
+        self.thaw_pricing();
         let r = &mut self.m.risk;
         r.guard_epoch_start = epoch_start;
         r.epoch_fresh_stop = 0;
@@ -301,6 +331,7 @@ impl<H: Host> Engine<'_, H> {
 
     /// `_onIndexObservation` (MonitorPolicy → SourceGuards → ObservationStore).
     pub fn on_index_observation(&mut self, t: u64, mid_wad: U256, valid: bool) -> R<()> {
+        self.thaw_pricing();
         let old = self.m.risk.fresh_through;
         self.on_freshness_advance(old)?;
         if !valid {
@@ -326,6 +357,7 @@ impl<H: Host> Engine<'_, H> {
 
     /// `_latchGap`: once a gap opens inside a funding epoch, its freshness stop stays latched.
     fn latch_gap(&mut self, gap_start: u64, resumed_at: u64) {
+        self.thaw_pricing();
         let r = &mut self.m.risk;
         if gap_start >= r.guard_epoch_start && r.epoch_fresh_stop == 0 {
             r.epoch_fresh_stop = gap_start;
@@ -340,6 +372,7 @@ impl<H: Host> Engine<'_, H> {
 
     /// `_checkMovement`: a move of more than 0.10 within 300 s restricts to reduce-only.
     fn check_movement(&mut self, t: u64) -> R<()> {
+        self.thaw_pricing();
         if t < pricing::MOVE_LOOKBACK {
             return Ok(());
         }
@@ -393,6 +426,7 @@ impl<H: Host> Engine<'_, H> {
     /// `_onFreshnessAdvance`: accrue old-epoch funding against the previous freshness endpoint
     /// before a new observation moves it.
     pub fn on_freshness_advance(&mut self, old_fresh_through: u64) -> R<()> {
+        self.thaw_pricing();
         if self.live_for_accounting() && !on(self.m.acct.epoch.stopped) {
             let now = self.clock();
             self.advance_funding(now, old_fresh_through)?;

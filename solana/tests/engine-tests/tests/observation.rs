@@ -52,7 +52,13 @@ fn observation_signed_for_other_market_or_cluster_is_rejected() {
     // Signed under cluster A, submitted to the deployment on cluster B.
     let e = submit_signed(&mut b, &kb, o.clone(), observation_digest(&CLUSTER_A, &o))
         .expect_err("cluster A signature");
-    assert_eq!(err_name(&e), "BadSignatureInstruction");
+    assert_eq!(err_name(&e), "BadSignature");
+    // A valid signature over different observation bytes cannot authorize this payload.
+    let mut changed = o.clone();
+    changed.sequence = 2;
+    let e = submit_signed(&mut b, &kb, changed, observation_digest(&CLUSTER_B, &o))
+        .expect_err("signature over another sequence");
+    assert_eq!(err_name(&e), "BadSignature");
     // Another market's observation signed under B: its market id is not this market's.
     let mut other = o.clone();
     other.market_id = [9; 32];

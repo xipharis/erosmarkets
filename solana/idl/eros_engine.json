@@ -405,7 +405,7 @@
     {
       "name": "backstop_fund",
       "docs": [
-        "`BackstopPool.fund(engine, atoms)` (backstop allocator only)."
+        "`BackstopPool.fund(engine, atoms)` (`Global.backstop_allocator` only)."
       ],
       "discriminator": [
         221,
@@ -464,7 +464,7 @@
           }
         },
         {
-          "name": "backstop_ledger",
+          "name": "ledger",
           "writable": true,
           "pda": {
             "seeds": [
@@ -490,9 +490,6 @@
         },
         {
           "name": "backstop",
-          "docs": [
-            "The pool's token authority (`address(this)` of `BackstopPool`); holds no data."
-          ],
           "pda": {
             "seeds": [
               {
@@ -543,7 +540,7 @@
           }
         },
         {
-          "name": "allocator_token",
+          "name": "from",
           "writable": true
         },
         {
@@ -556,6 +553,12 @@
         {
           "name": "system_program",
           "address": "11111111111111111111111111111111"
+        },
+        {
+          "name": "event_authority"
+        },
+        {
+          "name": "program"
         }
       ],
       "args": [
@@ -1428,6 +1431,74 @@
       ]
     },
     {
+      "name": "close_created_market",
+      "docs": [
+        "Close an uninitialized market and refund its creator, so the registry can retry."
+      ],
+      "discriminator": [
+        217,
+        66,
+        165,
+        157,
+        202,
+        189,
+        187,
+        248
+      ],
+      "accounts": [
+        {
+          "name": "authority",
+          "signer": true
+        },
+        {
+          "name": "global",
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  103,
+                  108,
+                  111,
+                  98,
+                  97,
+                  108
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "name": "market",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  109,
+                  97,
+                  114,
+                  107,
+                  101,
+                  116
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "market"
+              }
+            ]
+          }
+        },
+        {
+          "name": "rent_receiver",
+          "writable": true
+        }
+      ],
+      "args": []
+    },
+    {
       "name": "create_market",
       "docs": [
         "`MarketFactory.deployMarket` (registry only; listing-hash check)."
@@ -1893,7 +1964,7 @@
     {
       "name": "grow_book",
       "docs": [
-        "SD-05: grow a market's order slab by `slots` (permissionless; the payer pays the rent)."
+        "SD-05: append `additional` empty order slots (anyone; the payer pays the rent)."
       ],
       "discriminator": [
         104,
@@ -1941,11 +2012,17 @@
         {
           "name": "system_program",
           "address": "11111111111111111111111111111111"
+        },
+        {
+          "name": "event_authority"
+        },
+        {
+          "name": "program"
         }
       ],
       "args": [
         {
-          "name": "slots",
+          "name": "additional",
           "type": "u32"
         }
       ]
@@ -3335,7 +3412,7 @@
     {
       "name": "roll_pages",
       "docs": [
-        "`RolloverBatcher.rollover`; returns (pages, completed)."
+        "`RolloverBatcher.rollover`: begin, up to `max_pages` pages, finish (SD-03d bounds pages)."
       ],
       "discriminator": [
         252,
@@ -3830,24 +3907,6 @@
       ],
       "accounts": [
         {
-          "name": "global",
-          "pda": {
-            "seeds": [
-              {
-                "kind": "const",
-                "value": [
-                  103,
-                  108,
-                  111,
-                  98,
-                  97,
-                  108
-                ]
-              }
-            ]
-          }
-        },
-        {
           "name": "core",
           "accounts": [
             {
@@ -3977,19 +4036,19 @@
       ]
     },
     {
-      "name": "view_claim_atoms",
+      "name": "view_account_risk",
       "docs": [
-        "`claimAtoms(engine, owner)`."
+        "`accountRiskView(trader)`."
       ],
       "discriminator": [
-        180,
-        213,
-        222,
-        194,
-        166,
-        14,
-        226,
-        134
+        221,
+        60,
+        117,
+        68,
+        20,
+        234,
+        82,
+        135
       ],
       "accounts": [
         {
@@ -3997,7 +4056,6 @@
           "accounts": [
             {
               "name": "market",
-              "writable": true,
               "pda": {
                 "seeds": [
                   {
@@ -4019,24 +4077,380 @@
               }
             },
             {
-              "name": "traders",
-              "writable": true
+              "name": "traders"
             },
             {
-              "name": "observations",
-              "writable": true
+              "name": "observations"
             },
             {
-              "name": "reserve",
-              "writable": true
+              "name": "reserve"
+            }
+          ]
+        }
+      ],
+      "args": [
+        {
+          "name": "trader",
+          "type": "u32"
+        }
+      ],
+      "returns": {
+        "defined": {
+          "name": "AccountRiskView"
+        }
+      }
+    },
+    {
+      "name": "view_accounting_ready",
+      "docs": [
+        "`accountingReady()`."
+      ],
+      "discriminator": [
+        170,
+        139,
+        63,
+        95,
+        235,
+        84,
+        208,
+        196
+      ],
+      "accounts": [
+        {
+          "name": "core",
+          "accounts": [
+            {
+              "name": "market",
+              "pda": {
+                "seeds": [
+                  {
+                    "kind": "const",
+                    "value": [
+                      109,
+                      97,
+                      114,
+                      107,
+                      101,
+                      116
+                    ]
+                  },
+                  {
+                    "kind": "account",
+                    "path": "market"
+                  }
+                ]
+              }
+            },
+            {
+              "name": "traders"
+            },
+            {
+              "name": "observations"
+            },
+            {
+              "name": "reserve"
+            }
+          ]
+        }
+      ],
+      "args": [],
+      "returns": "bool"
+    },
+    {
+      "name": "view_active_profile",
+      "docs": [
+        "`activeProfile() (time-derived)`."
+      ],
+      "discriminator": [
+        96,
+        125,
+        11,
+        40,
+        55,
+        241,
+        154,
+        161
+      ],
+      "accounts": [
+        {
+          "name": "core",
+          "accounts": [
+            {
+              "name": "market",
+              "pda": {
+                "seeds": [
+                  {
+                    "kind": "const",
+                    "value": [
+                      109,
+                      97,
+                      114,
+                      107,
+                      101,
+                      116
+                    ]
+                  },
+                  {
+                    "kind": "account",
+                    "path": "market"
+                  }
+                ]
+              }
+            },
+            {
+              "name": "traders"
+            },
+            {
+              "name": "observations"
+            },
+            {
+              "name": "reserve"
+            }
+          ]
+        }
+      ],
+      "args": [],
+      "returns": {
+        "defined": {
+          "name": "ProfileVersion"
+        }
+      }
+    },
+    {
+      "name": "view_all_trader_claims_paid",
+      "docs": [
+        "`allTraderClaimsPaid()`."
+      ],
+      "discriminator": [
+        84,
+        226,
+        172,
+        184,
+        164,
+        229,
+        28,
+        98
+      ],
+      "accounts": [
+        {
+          "name": "core",
+          "accounts": [
+            {
+              "name": "market",
+              "pda": {
+                "seeds": [
+                  {
+                    "kind": "const",
+                    "value": [
+                      109,
+                      97,
+                      114,
+                      107,
+                      101,
+                      116
+                    ]
+                  },
+                  {
+                    "kind": "account",
+                    "path": "market"
+                  }
+                ]
+              }
+            },
+            {
+              "name": "traders"
+            },
+            {
+              "name": "observations"
+            },
+            {
+              "name": "reserve"
+            }
+          ]
+        }
+      ],
+      "args": [],
+      "returns": "bool"
+    },
+    {
+      "name": "view_basis_twap",
+      "docs": [
+        "`basisTwap900(end): the configured BASIS window`."
+      ],
+      "discriminator": [
+        12,
+        177,
+        176,
+        101,
+        83,
+        250,
+        153,
+        111
+      ],
+      "accounts": [
+        {
+          "name": "core",
+          "accounts": [
+            {
+              "name": "market",
+              "pda": {
+                "seeds": [
+                  {
+                    "kind": "const",
+                    "value": [
+                      109,
+                      97,
+                      114,
+                      107,
+                      101,
+                      116
+                    ]
+                  },
+                  {
+                    "kind": "account",
+                    "path": "market"
+                  }
+                ]
+              }
+            },
+            {
+              "name": "traders"
+            },
+            {
+              "name": "observations"
+            },
+            {
+              "name": "reserve"
+            }
+          ]
+        }
+      ],
+      "args": [
+        {
+          "name": "end",
+          "type": "u64"
+        }
+      ],
+      "returns": {
+        "defined": {
+          "name": "Twap"
+        }
+      }
+    },
+    {
+      "name": "view_book_depth",
+      "docs": [
+        "`bookDepth()`."
+      ],
+      "discriminator": [
+        41,
+        128,
+        104,
+        121,
+        181,
+        4,
+        223,
+        187
+      ],
+      "accounts": [
+        {
+          "name": "core",
+          "accounts": [
+            {
+              "name": "market",
+              "pda": {
+                "seeds": [
+                  {
+                    "kind": "const",
+                    "value": [
+                      109,
+                      97,
+                      114,
+                      107,
+                      101,
+                      116
+                    ]
+                  },
+                  {
+                    "kind": "account",
+                    "path": "market"
+                  }
+                ]
+              }
+            },
+            {
+              "name": "traders"
+            },
+            {
+              "name": "observations"
+            },
+            {
+              "name": "reserve"
             }
           ]
         },
         {
-          "name": "event_authority"
-        },
+          "name": "book"
+        }
+      ],
+      "args": [],
+      "returns": {
+        "defined": {
+          "name": "DepthQuote"
+        }
+      }
+    },
+    {
+      "name": "view_claim_atoms",
+      "docs": [
+        "`claimAtoms(engine, owner)`."
+      ],
+      "discriminator": [
+        180,
+        213,
+        222,
+        194,
+        166,
+        14,
+        226,
+        134
+      ],
+      "accounts": [
         {
-          "name": "program"
+          "name": "core",
+          "accounts": [
+            {
+              "name": "market",
+              "pda": {
+                "seeds": [
+                  {
+                    "kind": "const",
+                    "value": [
+                      109,
+                      97,
+                      114,
+                      107,
+                      101,
+                      116
+                    ]
+                  },
+                  {
+                    "kind": "account",
+                    "path": "market"
+                  }
+                ]
+              }
+            },
+            {
+              "name": "traders"
+            },
+            {
+              "name": "observations"
+            },
+            {
+              "name": "reserve"
+            }
+          ]
         }
       ],
       "args": [
@@ -4044,7 +4458,1379 @@
           "name": "owner",
           "type": "pubkey"
         }
-      ]
+      ],
+      "returns": {
+        "array": [
+          "u8",
+          32
+        ]
+      }
+    },
+    {
+      "name": "view_claimable_atoms",
+      "docs": [
+        "`claimableAtoms(owner)`."
+      ],
+      "discriminator": [
+        233,
+        152,
+        41,
+        187,
+        117,
+        0,
+        149,
+        167
+      ],
+      "accounts": [
+        {
+          "name": "core",
+          "accounts": [
+            {
+              "name": "market",
+              "pda": {
+                "seeds": [
+                  {
+                    "kind": "const",
+                    "value": [
+                      109,
+                      97,
+                      114,
+                      107,
+                      101,
+                      116
+                    ]
+                  },
+                  {
+                    "kind": "account",
+                    "path": "market"
+                  }
+                ]
+              }
+            },
+            {
+              "name": "traders"
+            },
+            {
+              "name": "observations"
+            },
+            {
+              "name": "reserve"
+            }
+          ]
+        }
+      ],
+      "args": [
+        {
+          "name": "owner",
+          "type": "pubkey"
+        }
+      ],
+      "returns": {
+        "array": [
+          "u8",
+          32
+        ]
+      }
+    },
+    {
+      "name": "view_claims_status",
+      "docs": [
+        "`claimsStatus()`."
+      ],
+      "discriminator": [
+        92,
+        104,
+        135,
+        171,
+        152,
+        80,
+        161,
+        114
+      ],
+      "accounts": [
+        {
+          "name": "core",
+          "accounts": [
+            {
+              "name": "market",
+              "pda": {
+                "seeds": [
+                  {
+                    "kind": "const",
+                    "value": [
+                      109,
+                      97,
+                      114,
+                      107,
+                      101,
+                      116
+                    ]
+                  },
+                  {
+                    "kind": "account",
+                    "path": "market"
+                  }
+                ]
+              }
+            },
+            {
+              "name": "traders"
+            },
+            {
+              "name": "observations"
+            },
+            {
+              "name": "reserve"
+            }
+          ]
+        }
+      ],
+      "args": [],
+      "returns": "u8"
+    },
+    {
+      "name": "view_conversion_eligibility",
+      "docs": [
+        "`conversionEligibility()`."
+      ],
+      "discriminator": [
+        56,
+        56,
+        17,
+        208,
+        105,
+        174,
+        0,
+        251
+      ],
+      "accounts": [
+        {
+          "name": "core",
+          "accounts": [
+            {
+              "name": "market",
+              "pda": {
+                "seeds": [
+                  {
+                    "kind": "const",
+                    "value": [
+                      109,
+                      97,
+                      114,
+                      107,
+                      101,
+                      116
+                    ]
+                  },
+                  {
+                    "kind": "account",
+                    "path": "market"
+                  }
+                ]
+              }
+            },
+            {
+              "name": "traders"
+            },
+            {
+              "name": "observations"
+            },
+            {
+              "name": "reserve"
+            }
+          ]
+        }
+      ],
+      "args": [],
+      "returns": "u8"
+    },
+    {
+      "name": "view_coverage_slacks",
+      "docs": [
+        "`coverageSlacks(): (s0, s1)`."
+      ],
+      "discriminator": [
+        74,
+        211,
+        225,
+        149,
+        65,
+        166,
+        227,
+        34
+      ],
+      "accounts": [
+        {
+          "name": "core",
+          "accounts": [
+            {
+              "name": "market",
+              "pda": {
+                "seeds": [
+                  {
+                    "kind": "const",
+                    "value": [
+                      109,
+                      97,
+                      114,
+                      107,
+                      101,
+                      116
+                    ]
+                  },
+                  {
+                    "kind": "account",
+                    "path": "market"
+                  }
+                ]
+              }
+            },
+            {
+              "name": "traders"
+            },
+            {
+              "name": "observations"
+            },
+            {
+              "name": "reserve"
+            }
+          ]
+        }
+      ],
+      "args": [],
+      "returns": {
+        "defined": {
+          "name": "Pair"
+        }
+      }
+    },
+    {
+      "name": "view_current_stage",
+      "docs": [
+        "`currentStage() (time-derived)`."
+      ],
+      "discriminator": [
+        2,
+        75,
+        156,
+        165,
+        189,
+        195,
+        101,
+        218
+      ],
+      "accounts": [
+        {
+          "name": "core",
+          "accounts": [
+            {
+              "name": "market",
+              "pda": {
+                "seeds": [
+                  {
+                    "kind": "const",
+                    "value": [
+                      109,
+                      97,
+                      114,
+                      107,
+                      101,
+                      116
+                    ]
+                  },
+                  {
+                    "kind": "account",
+                    "path": "market"
+                  }
+                ]
+              }
+            },
+            {
+              "name": "traders"
+            },
+            {
+              "name": "observations"
+            },
+            {
+              "name": "reserve"
+            }
+          ]
+        }
+      ],
+      "args": [],
+      "returns": "u8"
+    },
+    {
+      "name": "view_floor_progress",
+      "docs": [
+        "`floorProgress()`."
+      ],
+      "discriminator": [
+        244,
+        85,
+        140,
+        185,
+        24,
+        27,
+        178,
+        163
+      ],
+      "accounts": [
+        {
+          "name": "core",
+          "accounts": [
+            {
+              "name": "market",
+              "pda": {
+                "seeds": [
+                  {
+                    "kind": "const",
+                    "value": [
+                      109,
+                      97,
+                      114,
+                      107,
+                      101,
+                      116
+                    ]
+                  },
+                  {
+                    "kind": "account",
+                    "path": "market"
+                  }
+                ]
+              }
+            },
+            {
+              "name": "traders"
+            },
+            {
+              "name": "observations"
+            },
+            {
+              "name": "reserve"
+            }
+          ]
+        }
+      ],
+      "args": [],
+      "returns": {
+        "defined": {
+          "name": "FloorProgress"
+        }
+      }
+    },
+    {
+      "name": "view_freshness",
+      "docs": [
+        "`freshness() (time-derived)`."
+      ],
+      "discriminator": [
+        205,
+        0,
+        83,
+        26,
+        250,
+        5,
+        125,
+        223
+      ],
+      "accounts": [
+        {
+          "name": "core",
+          "accounts": [
+            {
+              "name": "market",
+              "pda": {
+                "seeds": [
+                  {
+                    "kind": "const",
+                    "value": [
+                      109,
+                      97,
+                      114,
+                      107,
+                      101,
+                      116
+                    ]
+                  },
+                  {
+                    "kind": "account",
+                    "path": "market"
+                  }
+                ]
+              }
+            },
+            {
+              "name": "traders"
+            },
+            {
+              "name": "observations"
+            },
+            {
+              "name": "reserve"
+            }
+          ]
+        }
+      ],
+      "args": [],
+      "returns": {
+        "defined": {
+          "name": "Freshness"
+        }
+      }
+    },
+    {
+      "name": "view_grace_state",
+      "docs": [
+        "`graceState(trader)`."
+      ],
+      "discriminator": [
+        107,
+        190,
+        69,
+        59,
+        143,
+        98,
+        51,
+        104
+      ],
+      "accounts": [
+        {
+          "name": "core",
+          "accounts": [
+            {
+              "name": "market",
+              "pda": {
+                "seeds": [
+                  {
+                    "kind": "const",
+                    "value": [
+                      109,
+                      97,
+                      114,
+                      107,
+                      101,
+                      116
+                    ]
+                  },
+                  {
+                    "kind": "account",
+                    "path": "market"
+                  }
+                ]
+              }
+            },
+            {
+              "name": "traders"
+            },
+            {
+              "name": "observations"
+            },
+            {
+              "name": "reserve"
+            }
+          ]
+        }
+      ],
+      "args": [
+        {
+          "name": "trader",
+          "type": "u32"
+        }
+      ],
+      "returns": {
+        "defined": {
+          "name": "GraceState"
+        }
+      }
+    },
+    {
+      "name": "view_halt_snapshot",
+      "docs": [
+        "`getHaltSnapshot()`."
+      ],
+      "discriminator": [
+        63,
+        188,
+        97,
+        192,
+        157,
+        34,
+        99,
+        204
+      ],
+      "accounts": [
+        {
+          "name": "core",
+          "accounts": [
+            {
+              "name": "market",
+              "pda": {
+                "seeds": [
+                  {
+                    "kind": "const",
+                    "value": [
+                      109,
+                      97,
+                      114,
+                      107,
+                      101,
+                      116
+                    ]
+                  },
+                  {
+                    "kind": "account",
+                    "path": "market"
+                  }
+                ]
+              }
+            },
+            {
+              "name": "traders"
+            },
+            {
+              "name": "observations"
+            },
+            {
+              "name": "reserve"
+            }
+          ]
+        }
+      ],
+      "args": [],
+      "returns": {
+        "defined": {
+          "name": "HaltView"
+        }
+      }
+    },
+    {
+      "name": "view_index_twap",
+      "docs": [
+        "`indexTwap300(end): the configured INDEX window`."
+      ],
+      "discriminator": [
+        48,
+        116,
+        78,
+        131,
+        70,
+        100,
+        43,
+        69
+      ],
+      "accounts": [
+        {
+          "name": "core",
+          "accounts": [
+            {
+              "name": "market",
+              "pda": {
+                "seeds": [
+                  {
+                    "kind": "const",
+                    "value": [
+                      109,
+                      97,
+                      114,
+                      107,
+                      101,
+                      116
+                    ]
+                  },
+                  {
+                    "kind": "account",
+                    "path": "market"
+                  }
+                ]
+              }
+            },
+            {
+              "name": "traders"
+            },
+            {
+              "name": "observations"
+            },
+            {
+              "name": "reserve"
+            }
+          ]
+        }
+      ],
+      "args": [
+        {
+          "name": "end",
+          "type": "u64"
+        }
+      ],
+      "returns": {
+        "defined": {
+          "name": "Twap"
+        }
+      }
+    },
+    {
+      "name": "view_invalid_window",
+      "docs": [
+        "`invalidWindow() (time-derived)`."
+      ],
+      "discriminator": [
+        147,
+        161,
+        22,
+        250,
+        82,
+        25,
+        39,
+        112
+      ],
+      "accounts": [
+        {
+          "name": "core",
+          "accounts": [
+            {
+              "name": "market",
+              "pda": {
+                "seeds": [
+                  {
+                    "kind": "const",
+                    "value": [
+                      109,
+                      97,
+                      114,
+                      107,
+                      101,
+                      116
+                    ]
+                  },
+                  {
+                    "kind": "account",
+                    "path": "market"
+                  }
+                ]
+              }
+            },
+            {
+              "name": "traders"
+            },
+            {
+              "name": "observations"
+            },
+            {
+              "name": "reserve"
+            }
+          ]
+        }
+      ],
+      "args": [],
+      "returns": {
+        "defined": {
+          "name": "InvalidWindow"
+        }
+      }
+    },
+    {
+      "name": "view_leverage_caps",
+      "docs": [
+        "`leverageCaps(): (long, short)`."
+      ],
+      "discriminator": [
+        114,
+        159,
+        208,
+        162,
+        40,
+        182,
+        167,
+        191
+      ],
+      "accounts": [
+        {
+          "name": "core",
+          "accounts": [
+            {
+              "name": "market",
+              "pda": {
+                "seeds": [
+                  {
+                    "kind": "const",
+                    "value": [
+                      109,
+                      97,
+                      114,
+                      107,
+                      101,
+                      116
+                    ]
+                  },
+                  {
+                    "kind": "account",
+                    "path": "market"
+                  }
+                ]
+              }
+            },
+            {
+              "name": "traders"
+            },
+            {
+              "name": "observations"
+            },
+            {
+              "name": "reserve"
+            }
+          ]
+        }
+      ],
+      "args": [],
+      "returns": {
+        "defined": {
+          "name": "Pair"
+        }
+      }
+    },
+    {
+      "name": "view_liquidation_slot_budget",
+      "docs": [
+        "`liquidationBlockBudget() (SD-01: per slot)`."
+      ],
+      "discriminator": [
+        173,
+        225,
+        110,
+        254,
+        117,
+        79,
+        45,
+        67
+      ],
+      "accounts": [
+        {
+          "name": "core",
+          "accounts": [
+            {
+              "name": "market",
+              "pda": {
+                "seeds": [
+                  {
+                    "kind": "const",
+                    "value": [
+                      109,
+                      97,
+                      114,
+                      107,
+                      101,
+                      116
+                    ]
+                  },
+                  {
+                    "kind": "account",
+                    "path": "market"
+                  }
+                ]
+              }
+            },
+            {
+              "name": "traders"
+            },
+            {
+              "name": "observations"
+            },
+            {
+              "name": "reserve"
+            }
+          ]
+        }
+      ],
+      "args": [],
+      "returns": {
+        "defined": {
+          "name": "SlotBudget"
+        }
+      }
+    },
+    {
+      "name": "view_market_risk",
+      "docs": [
+        "`marketRiskView()`."
+      ],
+      "discriminator": [
+        224,
+        50,
+        92,
+        158,
+        40,
+        19,
+        60,
+        2
+      ],
+      "accounts": [
+        {
+          "name": "core",
+          "accounts": [
+            {
+              "name": "market",
+              "pda": {
+                "seeds": [
+                  {
+                    "kind": "const",
+                    "value": [
+                      109,
+                      97,
+                      114,
+                      107,
+                      101,
+                      116
+                    ]
+                  },
+                  {
+                    "kind": "account",
+                    "path": "market"
+                  }
+                ]
+              }
+            },
+            {
+              "name": "traders"
+            },
+            {
+              "name": "observations"
+            },
+            {
+              "name": "reserve"
+            }
+          ]
+        }
+      ],
+      "args": [],
+      "returns": {
+        "defined": {
+          "name": "MarketRiskView"
+        }
+      }
+    },
+    {
+      "name": "view_max_redeem",
+      "docs": [
+        "`ReserveVault.maxRedeem(owner)`."
+      ],
+      "discriminator": [
+        219,
+        185,
+        104,
+        163,
+        49,
+        243,
+        226,
+        18
+      ],
+      "accounts": [
+        {
+          "name": "core",
+          "accounts": [
+            {
+              "name": "market",
+              "pda": {
+                "seeds": [
+                  {
+                    "kind": "const",
+                    "value": [
+                      109,
+                      97,
+                      114,
+                      107,
+                      101,
+                      116
+                    ]
+                  },
+                  {
+                    "kind": "account",
+                    "path": "market"
+                  }
+                ]
+              }
+            },
+            {
+              "name": "traders"
+            },
+            {
+              "name": "observations"
+            },
+            {
+              "name": "reserve"
+            }
+          ]
+        }
+      ],
+      "args": [
+        {
+          "name": "owner",
+          "type": "pubkey"
+        }
+      ],
+      "returns": {
+        "array": [
+          "u8",
+          32
+        ]
+      }
+    },
+    {
+      "name": "view_perp_twap",
+      "docs": [
+        "`perpTwap60(end)`."
+      ],
+      "discriminator": [
+        59,
+        48,
+        222,
+        151,
+        27,
+        30,
+        3,
+        38
+      ],
+      "accounts": [
+        {
+          "name": "core",
+          "accounts": [
+            {
+              "name": "market",
+              "pda": {
+                "seeds": [
+                  {
+                    "kind": "const",
+                    "value": [
+                      109,
+                      97,
+                      114,
+                      107,
+                      101,
+                      116
+                    ]
+                  },
+                  {
+                    "kind": "account",
+                    "path": "market"
+                  }
+                ]
+              }
+            },
+            {
+              "name": "traders"
+            },
+            {
+              "name": "observations"
+            },
+            {
+              "name": "reserve"
+            }
+          ]
+        }
+      ],
+      "args": [
+        {
+          "name": "end",
+          "type": "u64"
+        }
+      ],
+      "returns": {
+        "defined": {
+          "name": "Twap"
+        }
+      }
+    },
+    {
+      "name": "view_preview_account",
+      "docs": [
+        "`previewAccount(trader)`."
+      ],
+      "discriminator": [
+        2,
+        232,
+        82,
+        163,
+        48,
+        130,
+        29,
+        42
+      ],
+      "accounts": [
+        {
+          "name": "core",
+          "accounts": [
+            {
+              "name": "market",
+              "pda": {
+                "seeds": [
+                  {
+                    "kind": "const",
+                    "value": [
+                      109,
+                      97,
+                      114,
+                      107,
+                      101,
+                      116
+                    ]
+                  },
+                  {
+                    "kind": "account",
+                    "path": "market"
+                  }
+                ]
+              }
+            },
+            {
+              "name": "traders"
+            },
+            {
+              "name": "observations"
+            },
+            {
+              "name": "reserve"
+            }
+          ]
+        }
+      ],
+      "args": [
+        {
+          "name": "trader",
+          "type": "u32"
+        }
+      ],
+      "returns": {
+        "defined": {
+          "name": "AccountPreview"
+        }
+      }
+    },
+    {
+      "name": "view_preview_order",
+      "docs": [
+        "`previewOrder(trader, side, limitTick, lots, reduceOnly)`."
+      ],
+      "discriminator": [
+        53,
+        229,
+        140,
+        42,
+        188,
+        114,
+        102,
+        237
+      ],
+      "accounts": [
+        {
+          "name": "core",
+          "accounts": [
+            {
+              "name": "market",
+              "pda": {
+                "seeds": [
+                  {
+                    "kind": "const",
+                    "value": [
+                      109,
+                      97,
+                      114,
+                      107,
+                      101,
+                      116
+                    ]
+                  },
+                  {
+                    "kind": "account",
+                    "path": "market"
+                  }
+                ]
+              }
+            },
+            {
+              "name": "traders"
+            },
+            {
+              "name": "observations"
+            },
+            {
+              "name": "reserve"
+            }
+          ]
+        }
+      ],
+      "args": [
+        {
+          "name": "trader",
+          "type": "u32"
+        },
+        {
+          "name": "side",
+          "type": "u8"
+        },
+        {
+          "name": "limit_tick",
+          "type": "u16"
+        },
+        {
+          "name": "lots",
+          "type": "u64"
+        },
+        {
+          "name": "reduce_only",
+          "type": "bool"
+        }
+      ],
+      "returns": {
+        "defined": {
+          "name": "OrderPreview"
+        }
+      }
+    },
+    {
+      "name": "view_preview_release",
+      "docs": [
+        "`previewRelease(trader, atoms)`."
+      ],
+      "discriminator": [
+        168,
+        158,
+        163,
+        23,
+        53,
+        140,
+        55,
+        167
+      ],
+      "accounts": [
+        {
+          "name": "core",
+          "accounts": [
+            {
+              "name": "market",
+              "pda": {
+                "seeds": [
+                  {
+                    "kind": "const",
+                    "value": [
+                      109,
+                      97,
+                      114,
+                      107,
+                      101,
+                      116
+                    ]
+                  },
+                  {
+                    "kind": "account",
+                    "path": "market"
+                  }
+                ]
+              }
+            },
+            {
+              "name": "traders"
+            },
+            {
+              "name": "observations"
+            },
+            {
+              "name": "reserve"
+            }
+          ]
+        }
+      ],
+      "args": [
+        {
+          "name": "trader",
+          "type": "u32"
+        },
+        {
+          "name": "atoms",
+          "type": "u64"
+        }
+      ],
+      "returns": {
+        "defined": {
+          "name": "ReleasePreview"
+        }
+      }
+    },
+    {
+      "name": "view_price_ready",
+      "docs": [
+        "`priceReady()`."
+      ],
+      "discriminator": [
+        96,
+        18,
+        137,
+        182,
+        163,
+        61,
+        124,
+        57
+      ],
+      "accounts": [
+        {
+          "name": "core",
+          "accounts": [
+            {
+              "name": "market",
+              "pda": {
+                "seeds": [
+                  {
+                    "kind": "const",
+                    "value": [
+                      109,
+                      97,
+                      114,
+                      107,
+                      101,
+                      116
+                    ]
+                  },
+                  {
+                    "kind": "account",
+                    "path": "market"
+                  }
+                ]
+              }
+            },
+            {
+              "name": "traders"
+            },
+            {
+              "name": "observations"
+            },
+            {
+              "name": "reserve"
+            }
+          ]
+        }
+      ],
+      "args": [],
+      "returns": "bool"
+    },
+    {
+      "name": "view_risk_context",
+      "docs": [
+        "`riskContext()`."
+      ],
+      "discriminator": [
+        249,
+        175,
+        128,
+        110,
+        90,
+        218,
+        85,
+        226
+      ],
+      "accounts": [
+        {
+          "name": "core",
+          "accounts": [
+            {
+              "name": "market",
+              "pda": {
+                "seeds": [
+                  {
+                    "kind": "const",
+                    "value": [
+                      109,
+                      97,
+                      114,
+                      107,
+                      101,
+                      116
+                    ]
+                  },
+                  {
+                    "kind": "account",
+                    "path": "market"
+                  }
+                ]
+              }
+            },
+            {
+              "name": "traders"
+            },
+            {
+              "name": "observations"
+            },
+            {
+              "name": "reserve"
+            }
+          ]
+        }
+      ],
+      "args": [],
+      "returns": {
+        "defined": {
+          "name": "RiskContext"
+        }
+      }
+    },
+    {
+      "name": "view_settlement_status",
+      "docs": [
+        "`getSettlementStatus()`."
+      ],
+      "discriminator": [
+        133,
+        58,
+        103,
+        240,
+        202,
+        179,
+        106,
+        172
+      ],
+      "accounts": [
+        {
+          "name": "core",
+          "accounts": [
+            {
+              "name": "market",
+              "pda": {
+                "seeds": [
+                  {
+                    "kind": "const",
+                    "value": [
+                      109,
+                      97,
+                      114,
+                      107,
+                      101,
+                      116
+                    ]
+                  },
+                  {
+                    "kind": "account",
+                    "path": "market"
+                  }
+                ]
+              }
+            },
+            {
+              "name": "traders"
+            },
+            {
+              "name": "observations"
+            },
+            {
+              "name": "reserve"
+            }
+          ]
+        }
+      ],
+      "args": [],
+      "returns": {
+        "defined": {
+          "name": "SettlementView"
+        }
+      }
     },
     {
       "name": "view_status",
@@ -4067,7 +5853,6 @@
           "accounts": [
             {
               "name": "market",
-              "writable": true,
               "pda": {
                 "seeds": [
                   {
@@ -4089,27 +5874,84 @@
               }
             },
             {
-              "name": "traders",
-              "writable": true
+              "name": "traders"
             },
             {
-              "name": "observations",
-              "writable": true
+              "name": "observations"
             },
             {
-              "name": "reserve",
-              "writable": true
+              "name": "reserve"
             }
           ]
-        },
-        {
-          "name": "event_authority"
-        },
-        {
-          "name": "program"
         }
       ],
-      "args": []
+      "args": [],
+      "returns": {
+        "array": [
+          "u8",
+          2
+        ]
+      }
+    },
+    {
+      "name": "view_warmup_index",
+      "docs": [
+        "`warmupIndex()`."
+      ],
+      "discriminator": [
+        26,
+        218,
+        214,
+        47,
+        197,
+        121,
+        100,
+        195
+      ],
+      "accounts": [
+        {
+          "name": "core",
+          "accounts": [
+            {
+              "name": "market",
+              "pda": {
+                "seeds": [
+                  {
+                    "kind": "const",
+                    "value": [
+                      109,
+                      97,
+                      114,
+                      107,
+                      101,
+                      116
+                    ]
+                  },
+                  {
+                    "kind": "account",
+                    "path": "market"
+                  }
+                ]
+              }
+            },
+            {
+              "name": "traders"
+            },
+            {
+              "name": "observations"
+            },
+            {
+              "name": "reserve"
+            }
+          ]
+        }
+      ],
+      "args": [],
+      "returns": {
+        "defined": {
+          "name": "WarmupIndex"
+        }
+      }
     },
     {
       "name": "withdraw",
@@ -4862,6 +6704,32 @@
   ],
   "events": [
     {
+      "name": "BackstopFunded",
+      "discriminator": [
+        170,
+        240,
+        50,
+        142,
+        98,
+        70,
+        20,
+        1
+      ]
+    },
+    {
+      "name": "BookGrown",
+      "discriminator": [
+        56,
+        197,
+        238,
+        149,
+        35,
+        158,
+        200,
+        145
+      ]
+    },
+    {
       "name": "EngineEvents",
       "discriminator": [
         176,
@@ -4985,7 +6853,7 @@
     {
       "code": 6016,
       "name": "InvalidProgress",
-      "msg": "a batched step did not advance as expected"
+      "msg": "the batch did not progress as the sweep requires"
     },
     {
       "code": 6017,
@@ -5370,11 +7238,281 @@
   ],
   "types": [
     {
+      "name": "AccountPreview",
+      "docs": [
+        "`eros_risk::previews::AccountPreview`: wide integers 32-byte little-endian, enums as their u8 discriminant."
+      ],
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "id",
+            "type": {
+              "defined": {
+                "name": "PreviewIdentity"
+              }
+            }
+          },
+          {
+            "name": "cash_q",
+            "type": {
+              "array": [
+                "u8",
+                32
+              ]
+            }
+          },
+          {
+            "name": "position_lots",
+            "type": {
+              "array": [
+                "u8",
+                32
+              ]
+            }
+          },
+          {
+            "name": "projected_funding_q",
+            "type": {
+              "array": [
+                "u8",
+                32
+              ]
+            }
+          },
+          {
+            "name": "projected_premium_q",
+            "type": {
+              "array": [
+                "u8",
+                32
+              ]
+            }
+          },
+          {
+            "name": "projections_are_estimates",
+            "type": "bool"
+          },
+          {
+            "name": "e0_q",
+            "type": {
+              "array": [
+                "u8",
+                32
+              ]
+            }
+          },
+          {
+            "name": "e1_q",
+            "type": {
+              "array": [
+                "u8",
+                32
+              ]
+            }
+          },
+          {
+            "name": "mark_equity_q",
+            "type": {
+              "array": [
+                "u8",
+                32
+              ]
+            }
+          },
+          {
+            "name": "mm_q",
+            "type": {
+              "array": [
+                "u8",
+                32
+              ]
+            }
+          },
+          {
+            "name": "im_q",
+            "type": {
+              "array": [
+                "u8",
+                32
+              ]
+            }
+          },
+          {
+            "name": "full_backing_required",
+            "type": "bool"
+          },
+          {
+            "name": "status",
+            "type": "u8"
+          },
+          {
+            "name": "orders",
+            "type": {
+              "defined": {
+                "name": "OrderSums"
+              }
+            }
+          },
+          {
+            "name": "usable_release_atoms",
+            "type": {
+              "array": [
+                "u8",
+                32
+              ]
+            }
+          }
+        ]
+      }
+    },
+    {
+      "name": "AccountRiskView",
+      "docs": [
+        "`eros_risk::views::AccountRiskView`: wide integers 32-byte little-endian, enums as their u8 discriminant."
+      ],
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "trader",
+            "type": "u32"
+          },
+          {
+            "name": "as_of_time",
+            "type": "u64"
+          },
+          {
+            "name": "stage",
+            "type": "u8"
+          },
+          {
+            "name": "cash_q",
+            "type": {
+              "array": [
+                "u8",
+                32
+              ]
+            }
+          },
+          {
+            "name": "position_lots",
+            "type": {
+              "array": [
+                "u8",
+                32
+              ]
+            }
+          },
+          {
+            "name": "e0_q",
+            "type": {
+              "array": [
+                "u8",
+                32
+              ]
+            }
+          },
+          {
+            "name": "e1_q",
+            "type": {
+              "array": [
+                "u8",
+                32
+              ]
+            }
+          },
+          {
+            "name": "mark_available",
+            "type": "bool"
+          },
+          {
+            "name": "mark_equity_q",
+            "type": {
+              "array": [
+                "u8",
+                32
+              ]
+            }
+          },
+          {
+            "name": "mm_q",
+            "type": {
+              "array": [
+                "u8",
+                32
+              ]
+            }
+          },
+          {
+            "name": "im_q",
+            "type": {
+              "array": [
+                "u8",
+                32
+              ]
+            }
+          },
+          {
+            "name": "status",
+            "type": "u8"
+          },
+          {
+            "name": "grace_active",
+            "type": "bool"
+          },
+          {
+            "name": "grace_ends_at",
+            "type": "u64"
+          },
+          {
+            "name": "liquidation_mode",
+            "type": "u8"
+          },
+          {
+            "name": "takeover_predicate",
+            "type": "u8"
+          },
+          {
+            "name": "orders",
+            "type": {
+              "defined": {
+                "name": "OrderSums"
+              }
+            }
+          }
+        ]
+      }
+    },
+    {
+      "name": "BackstopFunded",
+      "docs": [
+        "`BackstopFunded`: `atoms` earmarked to `market`."
+      ],
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "market",
+            "type": "pubkey"
+          },
+          {
+            "name": "atoms",
+            "type": "u64"
+          },
+          {
+            "name": "earmarked_atoms",
+            "type": "u64"
+          }
+        ]
+      }
+    },
+    {
       "name": "BackstopLedger",
       "docs": [
-        "`BackstopPool.earmarkedAtoms[engine]` and `spentAtoms[engine]` of one market, PDA",
-        "`[\"backstop\", market]`, created on the market's first `backstop_fund`. The funds sit in the",
-        "pool's token account (PDA `[\"backstop\", \"token\"]`, authority PDA `[\"backstop\"]`)."
+        "`BackstopPool.earmarkedAtoms[engine]` of one market, PDA",
+        "`[\"backstop\", market]`. The atoms sit in the backstop token account (`[\"backstop\", \"token\"]`,",
+        "owned by the `[\"backstop\"]` PDA), outside the collateral vault's recognized custody."
       ],
       "serialization": "bytemuck",
       "repr": {
@@ -5389,21 +7527,7 @@
           },
           {
             "name": "earmarked_atoms",
-            "type": {
-              "array": [
-                "u64",
-                4
-              ]
-            }
-          },
-          {
-            "name": "spent_atoms",
-            "type": {
-              "array": [
-                "u64",
-                4
-              ]
-            }
+            "type": "u64"
           },
           {
             "name": "bump",
@@ -5449,6 +7573,25 @@
       }
     },
     {
+      "name": "BookGrown",
+      "docs": [
+        "`BookGrown`: the order slab now holds `capacity` slots (slot 0 included)."
+      ],
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "market",
+            "type": "pubkey"
+          },
+          {
+            "name": "capacity",
+            "type": "u32"
+          }
+        ]
+      }
+    },
+    {
       "name": "CollateralVault",
       "docs": [
         "`CollateralVault`'s global ledger (`VaultS`)."
@@ -5475,6 +7618,66 @@
               "array": [
                 "u64",
                 4
+              ]
+            }
+          }
+        ]
+      }
+    },
+    {
+      "name": "DepthQuote",
+      "docs": [
+        "`eros_risk::sampler::DepthQuote`: wide integers 32-byte little-endian, enums as their u8 discriminant."
+      ],
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "bid_wad",
+            "type": {
+              "array": [
+                "u8",
+                32
+              ]
+            }
+          },
+          {
+            "name": "ask_wad",
+            "type": {
+              "array": [
+                "u8",
+                32
+              ]
+            }
+          },
+          {
+            "name": "bid_depth_lots",
+            "type": {
+              "array": [
+                "u8",
+                32
+              ]
+            }
+          },
+          {
+            "name": "ask_depth_lots",
+            "type": {
+              "array": [
+                "u8",
+                32
+              ]
+            }
+          },
+          {
+            "name": "examined",
+            "type": "u16"
+          },
+          {
+            "name": "fingerprint",
+            "type": {
+              "array": [
+                "u8",
+                32
               ]
             }
           }
@@ -6998,6 +9201,60 @@
       }
     },
     {
+      "name": "FloorProgress",
+      "docs": [
+        "`floorProgress()`."
+      ],
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "status",
+            "type": "u8"
+          },
+          {
+            "name": "cursor",
+            "type": "u64"
+          },
+          {
+            "name": "count",
+            "type": "u64"
+          },
+          {
+            "name": "generation",
+            "type": "u64"
+          },
+          {
+            "name": "takeovers",
+            "type": "u64"
+          }
+        ]
+      }
+    },
+    {
+      "name": "Freshness",
+      "docs": [
+        "`freshness()`."
+      ],
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "fresh_through",
+            "type": "u64"
+          },
+          {
+            "name": "epoch_fresh_stop",
+            "type": "u64"
+          },
+          {
+            "name": "movement_restricted",
+            "type": "bool"
+          }
+        ]
+      }
+    },
+    {
       "name": "Global",
       "docs": [
         "`MarketFactory` immutables and `CollateralVault.governor`."
@@ -7127,6 +9384,127 @@
                 32
               ]
             }
+          }
+        ]
+      }
+    },
+    {
+      "name": "GraceState",
+      "docs": [
+        "`eros_math::lifecycle::GraceState`: wide integers 32-byte little-endian, enums as their u8 discriminant."
+      ],
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "active",
+            "type": "bool"
+          },
+          {
+            "name": "anchor",
+            "type": "u64"
+          }
+        ]
+      }
+    },
+    {
+      "name": "HaltView",
+      "docs": [
+        "`IResolutionIngress.HaltView`."
+      ],
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "halted",
+            "type": "bool"
+          },
+          {
+            "name": "economic_halt_at",
+            "type": "u64"
+          },
+          {
+            "name": "halt_recorded_at",
+            "type": "u64"
+          },
+          {
+            "name": "frozen_account_count",
+            "type": "u64"
+          },
+          {
+            "name": "frozen_book_epoch",
+            "type": "u64"
+          },
+          {
+            "name": "oi_halt_lots",
+            "type": {
+              "array": [
+                "u8",
+                32
+              ]
+            }
+          },
+          {
+            "name": "funding_index_at_halt",
+            "type": {
+              "array": [
+                "u8",
+                32
+              ]
+            }
+          },
+          {
+            "name": "accounting_epoch_at_halt",
+            "type": "u64"
+          },
+          {
+            "name": "accrual_cutoff",
+            "type": "u64"
+          },
+          {
+            "name": "premium_tariff_hash",
+            "type": {
+              "array": [
+                "u8",
+                32
+              ]
+            }
+          },
+          {
+            "name": "snapshot_id",
+            "type": {
+              "array": [
+                "u8",
+                32
+              ]
+            }
+          }
+        ]
+      }
+    },
+    {
+      "name": "InvalidWindow",
+      "docs": [
+        "`invalidWindow()`."
+      ],
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "start",
+            "type": "u64"
+          },
+          {
+            "name": "end",
+            "type": "u64"
+          },
+          {
+            "name": "have_start",
+            "type": "bool"
+          },
+          {
+            "name": "have_end",
+            "type": "bool"
           }
         ]
       }
@@ -7476,6 +9854,108 @@
       }
     },
     {
+      "name": "MarketRiskView",
+      "docs": [
+        "`eros_risk::views::MarketRiskView`: wide integers 32-byte little-endian, enums as their u8 discriminant."
+      ],
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "as_of_time",
+            "type": "u64"
+          },
+          {
+            "name": "stage",
+            "type": "u8"
+          },
+          {
+            "name": "pricing_mode",
+            "type": "u8"
+          },
+          {
+            "name": "accounting_state",
+            "type": "u8"
+          },
+          {
+            "name": "index_available",
+            "type": "bool"
+          },
+          {
+            "name": "index_wad",
+            "type": {
+              "array": [
+                "u8",
+                32
+              ]
+            }
+          },
+          {
+            "name": "mark_available",
+            "type": "bool"
+          },
+          {
+            "name": "mark_wad",
+            "type": {
+              "array": [
+                "u8",
+                32
+              ]
+            }
+          },
+          {
+            "name": "risk_version",
+            "type": "u64"
+          },
+          {
+            "name": "profile_hash",
+            "type": {
+              "array": [
+                "u8",
+                32
+              ]
+            }
+          },
+          {
+            "name": "secs_to_t",
+            "type": "u64"
+          },
+          {
+            "name": "monitor_restricted",
+            "type": "bool"
+          },
+          {
+            "name": "funding_fresh_through",
+            "type": "u64"
+          },
+          {
+            "name": "floor_status",
+            "type": "u8"
+          },
+          {
+            "name": "floor_cursor",
+            "type": "u64"
+          },
+          {
+            "name": "floor_count",
+            "type": "u64"
+          },
+          {
+            "name": "liquidation_cap_lots",
+            "type": "u64"
+          },
+          {
+            "name": "liquidation_remaining_lots",
+            "type": "u64"
+          },
+          {
+            "name": "pending_work",
+            "type": "u8"
+          }
+        ]
+      }
+    },
+    {
       "name": "ObservationArgs",
       "docs": [
         "`PriceIngress.Observation`; wide integers 32-byte little-endian."
@@ -7594,6 +10074,178 @@
       }
     },
     {
+      "name": "OrderPreview",
+      "docs": [
+        "`eros_risk::previews::OrderPreview`: wide integers 32-byte little-endian, enums as their u8 discriminant."
+      ],
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "id",
+            "type": {
+              "defined": {
+                "name": "PreviewIdentity"
+              }
+            }
+          },
+          {
+            "name": "rejection",
+            "type": "u8"
+          },
+          {
+            "name": "accepted_cap_lots",
+            "type": "u64"
+          },
+          {
+            "name": "fee_cap_q",
+            "type": {
+              "array": [
+                "u8",
+                32
+              ]
+            }
+          },
+          {
+            "name": "mode",
+            "type": "u8"
+          },
+          {
+            "name": "full_backing_required",
+            "type": "bool"
+          },
+          {
+            "name": "e_min_q",
+            "type": {
+              "array": [
+                "u8",
+                32
+              ]
+            }
+          },
+          {
+            "name": "required_im_q",
+            "type": {
+              "array": [
+                "u8",
+                32
+              ]
+            }
+          },
+          {
+            "name": "d0_after_q",
+            "type": {
+              "array": [
+                "u8",
+                32
+              ]
+            }
+          },
+          {
+            "name": "d1_after_q",
+            "type": {
+              "array": [
+                "u8",
+                32
+              ]
+            }
+          },
+          {
+            "name": "market_coverage_after",
+            "type": "bool"
+          },
+          {
+            "name": "halving_steps",
+            "type": "u64"
+          }
+        ]
+      }
+    },
+    {
+      "name": "OrderSums",
+      "docs": [
+        "`eros_math::admission::OrderSums`: wide integers 32-byte little-endian, enums as their u8 discriminant."
+      ],
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "bid_lots",
+            "type": "u128"
+          },
+          {
+            "name": "bid_value_q",
+            "type": {
+              "array": [
+                "u8",
+                32
+              ]
+            }
+          },
+          {
+            "name": "ask_lots",
+            "type": "u128"
+          },
+          {
+            "name": "ask_value_q",
+            "type": {
+              "array": [
+                "u8",
+                32
+              ]
+            }
+          },
+          {
+            "name": "fee_cap_q",
+            "type": {
+              "array": [
+                "u8",
+                32
+              ]
+            }
+          },
+          {
+            "name": "max_bid_tick",
+            "type": "u16"
+          },
+          {
+            "name": "min_ask_tick",
+            "type": "u16"
+          }
+        ]
+      }
+    },
+    {
+      "name": "Pair",
+      "docs": [
+        "A pair of 32-byte little-endian values: `coverageSlacks()` (s0, s1, signed) or",
+        "`leverageCaps()` (long, short, unsigned)."
+      ],
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "first",
+            "type": {
+              "array": [
+                "u8",
+                32
+              ]
+            }
+          },
+          {
+            "name": "second",
+            "type": {
+              "array": [
+                "u8",
+                32
+              ]
+            }
+          }
+        ]
+      }
+    },
+    {
       "name": "ParamsBuffer",
       "docs": [
         "A governance-written `RiskParams` buffer, PDA `[\"params\", market]` (SD-22: a profile does",
@@ -7611,10 +10263,6 @@
             "type": "pubkey"
           },
           {
-            "name": "written",
-            "type": "u32"
-          },
-          {
             "name": "bump",
             "type": "u8"
           },
@@ -7623,7 +10271,7 @@
             "type": {
               "array": [
                 "u8",
-                3
+                7
               ]
             }
           }
@@ -7676,6 +10324,123 @@
       }
     },
     {
+      "name": "PreviewIdentity",
+      "docs": [
+        "`eros_risk::previews::PreviewIdentity`: wide integers 32-byte little-endian, enums as their u8 discriminant."
+      ],
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "as_of_time",
+            "type": "u64"
+          },
+          {
+            "name": "risk_version",
+            "type": "u64"
+          },
+          {
+            "name": "profile_hash",
+            "type": {
+              "array": [
+                "u8",
+                32
+              ]
+            }
+          },
+          {
+            "name": "market_order_epoch",
+            "type": "u64"
+          },
+          {
+            "name": "stage",
+            "type": "u8"
+          },
+          {
+            "name": "pricing_mode",
+            "type": "u8"
+          },
+          {
+            "name": "accounting_state",
+            "type": "u8"
+          },
+          {
+            "name": "index_available",
+            "type": "bool"
+          },
+          {
+            "name": "index_wad",
+            "type": {
+              "array": [
+                "u8",
+                32
+              ]
+            }
+          },
+          {
+            "name": "mark_available",
+            "type": "bool"
+          },
+          {
+            "name": "mark_wad",
+            "type": {
+              "array": [
+                "u8",
+                32
+              ]
+            }
+          }
+        ]
+      }
+    },
+    {
+      "name": "ProfileVersion",
+      "docs": [
+        "`IMarketConfig.ProfileVersion`."
+      ],
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "version",
+            "type": "u64"
+          },
+          {
+            "name": "profile_hash",
+            "type": {
+              "array": [
+                "u8",
+                32
+              ]
+            }
+          },
+          {
+            "name": "effective_at",
+            "type": "u64"
+          }
+        ]
+      }
+    },
+    {
+      "name": "ReleasePreview",
+      "docs": [
+        "`previewRelease(trader, atoms)`."
+      ],
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "ok",
+            "type": "bool"
+          },
+          {
+            "name": "reason",
+            "type": "u8"
+          }
+        ]
+      }
+    },
+    {
       "name": "ReserveVault",
       "docs": [
         "Header of a market's `ReserveVault` (holders and shares)."
@@ -7694,6 +10459,108 @@
           {
             "name": "_pad",
             "type": "u64"
+          }
+        ]
+      }
+    },
+    {
+      "name": "RiskContext",
+      "docs": [
+        "`eros_risk::context::RiskContext`: wide integers 32-byte little-endian, enums as their u8 discriminant."
+      ],
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "economic_time",
+            "type": "u64"
+          },
+          {
+            "name": "scheduled_t",
+            "type": "u64"
+          },
+          {
+            "name": "listed_at",
+            "type": "u64"
+          },
+          {
+            "name": "secs_to_t",
+            "type": "u64"
+          },
+          {
+            "name": "stage",
+            "type": "u8"
+          },
+          {
+            "name": "full_backing_by_time",
+            "type": "bool"
+          },
+          {
+            "name": "funding_frozen",
+            "type": "bool"
+          },
+          {
+            "name": "legacy_takeover_window",
+            "type": "bool"
+          },
+          {
+            "name": "halted",
+            "type": "bool"
+          },
+          {
+            "name": "pricing_mode",
+            "type": "u8"
+          },
+          {
+            "name": "index_ok",
+            "type": "bool"
+          },
+          {
+            "name": "index_wad",
+            "type": {
+              "array": [
+                "u8",
+                32
+              ]
+            }
+          },
+          {
+            "name": "mark_ok",
+            "type": "bool"
+          },
+          {
+            "name": "mark_wad",
+            "type": {
+              "array": [
+                "u8",
+                32
+              ]
+            }
+          },
+          {
+            "name": "admission",
+            "type": "u8"
+          },
+          {
+            "name": "risk_version",
+            "type": "u64"
+          },
+          {
+            "name": "profile_hash",
+            "type": {
+              "array": [
+                "u8",
+                32
+              ]
+            }
+          },
+          {
+            "name": "funding_fresh_through",
+            "type": "u64"
+          },
+          {
+            "name": "monitor_restricted",
+            "type": "bool"
           }
         ]
       }
@@ -7729,6 +10596,116 @@
           {
             "name": "completed",
             "type": "bool"
+          }
+        ]
+      }
+    },
+    {
+      "name": "SettlementView",
+      "docs": [
+        "`eros_risk::settlement::SettlementView`: wide integers 32-byte little-endian, enums as their u8 discriminant."
+      ],
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "phase",
+            "type": "u8"
+          },
+          {
+            "name": "halted",
+            "type": "bool"
+          },
+          {
+            "name": "final_outcome",
+            "type": "u8"
+          },
+          {
+            "name": "oracle_finality_accepted",
+            "type": "bool"
+          },
+          {
+            "name": "invalid_price_ready",
+            "type": "bool"
+          },
+          {
+            "name": "settlement_price_e18",
+            "type": {
+              "array": [
+                "u8",
+                32
+              ]
+            }
+          },
+          {
+            "name": "snapshot_id",
+            "type": {
+              "array": [
+                "u8",
+                32
+              ]
+            }
+          },
+          {
+            "name": "snapshot_cursor",
+            "type": "u64"
+          },
+          {
+            "name": "payout_cursor",
+            "type": "u64"
+          },
+          {
+            "name": "account_count",
+            "type": "u64"
+          },
+          {
+            "name": "total_trader_payout_atoms",
+            "type": {
+              "array": [
+                "u8",
+                32
+              ]
+            }
+          },
+          {
+            "name": "total_deficit_q",
+            "type": {
+              "array": [
+                "u8",
+                32
+              ]
+            }
+          },
+          {
+            "name": "claims_enabled",
+            "type": "bool"
+          },
+          {
+            "name": "accounting_complete",
+            "type": "bool"
+          },
+          {
+            "name": "recovery_required",
+            "type": "bool"
+          }
+        ]
+      }
+    },
+    {
+      "name": "SlotBudget",
+      "docs": [
+        "`liquidationBlockBudget()` (SD-01: per slot)."
+      ],
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "cap",
+            "type": "u64"
+          },
+          {
+            "name": "remaining",
+            "type": "u64"
           }
         ]
       }
@@ -7791,6 +10768,48 @@
       }
     },
     {
+      "name": "Twap",
+      "docs": [
+        "`eros_math::pricing::Twap`: wide integers 32-byte little-endian, enums as their u8 discriminant."
+      ],
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "available",
+            "type": "bool"
+          },
+          {
+            "name": "twap_wad",
+            "type": {
+              "array": [
+                "u8",
+                32
+              ]
+            }
+          },
+          {
+            "name": "covered_secs",
+            "type": {
+              "array": [
+                "u8",
+                32
+              ]
+            }
+          },
+          {
+            "name": "integral",
+            "type": {
+              "array": [
+                "u8",
+                32
+              ]
+            }
+          }
+        ]
+      }
+    },
+    {
       "name": "VaultAccount",
       "docs": [
         "One owner's `freeAtoms` and `feeEscrowQ` (`UserFundsS`), PDA `[\"vault_account\", owner]`."
@@ -7834,6 +10853,30 @@
               "array": [
                 "u8",
                 7
+              ]
+            }
+          }
+        ]
+      }
+    },
+    {
+      "name": "WarmupIndex",
+      "docs": [
+        "`warmupIndex()`."
+      ],
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "available",
+            "type": "bool"
+          },
+          {
+            "name": "point_wad",
+            "type": {
+              "array": [
+                "u8",
+                32
               ]
             }
           }

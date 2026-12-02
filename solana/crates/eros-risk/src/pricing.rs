@@ -125,6 +125,7 @@ impl<H: Host> Engine<'_, H> {
         depth_n_lots: U256,
         max_spread_wad: U256,
     ) {
+        self.thaw_pricing();
         let p = &mut self.m.price;
         p.ingress_market_id = market_id;
         p.index_source_id = index_source_id;
@@ -134,6 +135,7 @@ impl<H: Host> Engine<'_, H> {
 
     /// `_configureSource`: pinned once; there is no rotation path.
     pub fn configure_source(&mut self, signer: &Addr, rules_hash: [u8; 32]) -> R<()> {
+        self.thaw_pricing();
         let p = &mut self.m.price;
         if on(p.source_configured) {
             return Err(RiskError::SourceAlreadyConfigured);
@@ -186,6 +188,7 @@ impl<H: Host> Engine<'_, H> {
         signer: &Addr,
         digest: [u8; 32],
     ) -> R<()> {
+        self.thaw_pricing();
         let now = self.clock();
         let p = &self.m.price;
         if o.market_id != p.ingress_market_id {
@@ -247,6 +250,7 @@ impl<H: Host> Engine<'_, H> {
 
     /// `_initStore`.
     pub fn init_store(&mut self, scheduled_t: u64) -> R<()> {
+        self.thaw_pricing();
         self.m.price.invalid_start = scheduled_t.ck_sub(INVALID_WINDOW)?;
         self.m.price.invalid_end = scheduled_t;
         Ok(())
@@ -254,6 +258,7 @@ impl<H: Host> Engine<'_, H> {
 
     /// `ObservationStore._onIndexObservation`: append and keep the INVALID window record.
     pub fn store_index_observation(&mut self, t: u64, mid_wad: U256, valid: bool) -> R<()> {
+        self.thaw_pricing();
         let cp = self.append(INDEX, t, signed(mid_wad)?, valid)?;
         let p = &mut self.m.price;
         if t <= p.invalid_start {
@@ -276,6 +281,7 @@ impl<H: Host> Engine<'_, H> {
         bid_lots: U256,
         ask_lots: U256,
     ) -> R<()> {
+        self.thaw_pricing();
         let (ok, mid) = self.impact_mid(bid, ask, bid_lots, ask_lots)?;
         self.append(crate::state::PERP, t, signed(mid)?, ok)?;
         let idx = self.value_at(INDEX, t)?;
@@ -297,6 +303,7 @@ impl<H: Host> Engine<'_, H> {
 
     /// `_append`: a later sample at the same second replaces the earlier one.
     pub fn append(&mut self, s: usize, t: u64, price: I256, valid: bool) -> R<Cum> {
+        self.thaw_pricing();
         if self.obs.count[s] == 0 {
             let cp = Cum {
                 t,

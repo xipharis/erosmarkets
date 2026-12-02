@@ -1,0 +1,800 @@
+{
+  "address": "4Jeoq1iswqxDMBARhpb7EUSbrtATx7XATQ5NRYpLiecz",
+  "metadata": {
+    "name": "eros_venue",
+    "version": "0.1.0",
+    "spec": "0.1.0"
+  },
+  "instructions": [
+    {
+      "name": "arbiter_resolve",
+      "docs": [
+        "The arbiter's answer to a disputed assertion (true: the claim stands)."
+      ],
+      "discriminator": [
+        72,
+        74,
+        145,
+        98,
+        97,
+        32,
+        107,
+        5
+      ],
+      "accounts": [
+        {
+          "name": "arbiter",
+          "signer": true,
+          "relations": [
+            "venue"
+          ]
+        },
+        {
+          "name": "venue",
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  118,
+                  101,
+                  110,
+                  117,
+                  101
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "name": "assertion",
+          "writable": true
+        },
+        {
+          "name": "event_authority"
+        },
+        {
+          "name": "program"
+        }
+      ],
+      "args": [
+        {
+          "name": "truthful",
+          "type": "bool"
+        }
+      ]
+    },
+    {
+      "name": "assert_outcome",
+      "docs": [
+        "`assertTruth`: post `claim` for `market_id` with `bond` (at least the minimum) pulled from",
+        "`payer` (`rent_payer` pays the account), `liveness` seconds to dispute. The id binds the",
+        "market, signed payer and caller-chosen nonce, so unrelated assertions cannot reserve it."
+      ],
+      "discriminator": [
+        44,
+        170,
+        123,
+        232,
+        110,
+        150,
+        247,
+        36
+      ],
+      "accounts": [
+        {
+          "name": "rent_payer",
+          "docs": [
+            "Pays the assertion account's rent."
+          ],
+          "writable": true,
+          "signer": true
+        },
+        {
+          "name": "payer",
+          "docs": [
+            "Funds the bond (the authority of `payer_token`)."
+          ],
+          "signer": true
+        },
+        {
+          "name": "payer_token",
+          "writable": true
+        },
+        {
+          "name": "venue",
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  118,
+                  101,
+                  110,
+                  117,
+                  101
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "name": "escrow",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  101,
+                  115,
+                  99,
+                  114,
+                  111,
+                  119
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "name": "assertion",
+          "writable": true
+        },
+        {
+          "name": "token_program",
+          "address": "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA"
+        },
+        {
+          "name": "system_program",
+          "address": "11111111111111111111111111111111"
+        },
+        {
+          "name": "event_authority"
+        },
+        {
+          "name": "program"
+        }
+      ],
+      "args": [
+        {
+          "name": "market_id",
+          "type": {
+            "array": [
+              "u8",
+              32
+            ]
+          }
+        },
+        {
+          "name": "nonce",
+          "type": "u64"
+        },
+        {
+          "name": "claim",
+          "type": "bytes"
+        },
+        {
+          "name": "asserter",
+          "type": "pubkey"
+        },
+        {
+          "name": "liveness",
+          "type": "u64"
+        },
+        {
+          "name": "bond",
+          "type": "u64"
+        }
+      ]
+    },
+    {
+      "name": "dispute",
+      "docs": [
+        "`disputeAssertion`: anyone, before liveness ends, with a bond equal to the asserter's",
+        "pulled from `payer`; winnings go to `disputer`."
+      ],
+      "discriminator": [
+        216,
+        92,
+        128,
+        146,
+        202,
+        85,
+        135,
+        73
+      ],
+      "accounts": [
+        {
+          "name": "payer",
+          "signer": true
+        },
+        {
+          "name": "payer_token",
+          "writable": true
+        },
+        {
+          "name": "venue",
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  118,
+                  101,
+                  110,
+                  117,
+                  101
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "name": "escrow",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  101,
+                  115,
+                  99,
+                  114,
+                  111,
+                  119
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "name": "assertion",
+          "writable": true
+        },
+        {
+          "name": "token_program",
+          "address": "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA"
+        },
+        {
+          "name": "event_authority"
+        },
+        {
+          "name": "program"
+        }
+      ],
+      "args": [
+        {
+          "name": "disputer",
+          "type": "pubkey"
+        }
+      ]
+    },
+    {
+      "name": "initialize_venue",
+      "docs": [
+        "Bind the venue's roles, bond currency, minimum bond and burned share, once, by the program's",
+        "upgrade authority; creates the bond escrow."
+      ],
+      "discriminator": [
+        213,
+        205,
+        214,
+        10,
+        231,
+        115,
+        171,
+        35
+      ],
+      "accounts": [
+        {
+          "name": "payer",
+          "writable": true,
+          "signer": true
+        },
+        {
+          "name": "upgrade_authority",
+          "docs": [
+            "The program's upgrade authority: only the deployer binds the roles."
+          ],
+          "signer": true
+        },
+        {
+          "name": "program",
+          "address": "4Jeoq1iswqxDMBARhpb7EUSbrtATx7XATQ5NRYpLiecz"
+        },
+        {
+          "name": "program_data"
+        },
+        {
+          "name": "venue",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  118,
+                  101,
+                  110,
+                  117,
+                  101
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "name": "escrow",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  101,
+                  115,
+                  99,
+                  114,
+                  111,
+                  119
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "name": "bond_mint"
+        },
+        {
+          "name": "token_program",
+          "address": "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA"
+        },
+        {
+          "name": "system_program",
+          "address": "11111111111111111111111111111111"
+        }
+      ],
+      "args": [
+        {
+          "name": "arbiter",
+          "type": "pubkey"
+        },
+        {
+          "name": "minimum_bond",
+          "type": "u64"
+        },
+        {
+          "name": "burned_bond_bps",
+          "type": "u16"
+        }
+      ]
+    },
+    {
+      "name": "try_settle",
+      "docs": [
+        "`settleAssertion`, never failing on an assertion it cannot settle yet: returns 1 when it",
+        "settled now, 0 otherwise (already settled, liveness running, or a dispute unanswered)."
+      ],
+      "discriminator": [
+        168,
+        181,
+        111,
+        21,
+        219,
+        20,
+        117,
+        134
+      ],
+      "accounts": [
+        {
+          "name": "venue",
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  118,
+                  101,
+                  110,
+                  117,
+                  101
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "name": "escrow",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  101,
+                  115,
+                  99,
+                  114,
+                  111,
+                  119
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "name": "bond_mint",
+          "writable": true
+        },
+        {
+          "name": "assertion",
+          "writable": true
+        },
+        {
+          "name": "winner_token",
+          "docs": [
+            "The winner's token account (owner checked in the handler); unused while not settleable."
+          ],
+          "writable": true
+        },
+        {
+          "name": "token_program",
+          "address": "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA"
+        },
+        {
+          "name": "event_authority"
+        },
+        {
+          "name": "program"
+        }
+      ],
+      "args": []
+    }
+  ],
+  "accounts": [
+    {
+      "name": "Assertion",
+      "discriminator": [
+        146,
+        138,
+        144,
+        0,
+        47,
+        3,
+        13,
+        130
+      ]
+    },
+    {
+      "name": "VenueConfig",
+      "discriminator": [
+        103,
+        139,
+        42,
+        228,
+        129,
+        55,
+        72,
+        230
+      ]
+    }
+  ],
+  "events": [
+    {
+      "name": "AssertionDisputed",
+      "discriminator": [
+        171,
+        153,
+        23,
+        45,
+        153,
+        155,
+        200,
+        250
+      ]
+    },
+    {
+      "name": "AssertionMade",
+      "discriminator": [
+        1,
+        222,
+        131,
+        48,
+        56,
+        235,
+        188,
+        152
+      ]
+    },
+    {
+      "name": "AssertionResolved",
+      "discriminator": [
+        6,
+        136,
+        207,
+        59,
+        107,
+        26,
+        76,
+        235
+      ]
+    },
+    {
+      "name": "AssertionSettled",
+      "discriminator": [
+        173,
+        159,
+        57,
+        127,
+        199,
+        163,
+        59,
+        13
+      ]
+    }
+  ],
+  "errors": [
+    {
+      "code": 6000,
+      "name": "Unauthorized",
+      "msg": "the signer is not the required authority"
+    },
+    {
+      "code": 6001,
+      "name": "ZeroAddress",
+      "msg": "a required address is zero"
+    },
+    {
+      "code": 6002,
+      "name": "BadArgument",
+      "msg": "an argument is out of range"
+    },
+    {
+      "code": 6003,
+      "name": "NotDisputable",
+      "msg": "the assertion is disputed, settled or past its liveness"
+    },
+    {
+      "code": 6004,
+      "name": "NotResolvable",
+      "msg": "the assertion is not disputed or is already resolved"
+    }
+  ],
+  "types": [
+    {
+      "name": "Assertion",
+      "docs": [
+        "One assertion, PDA `[\"assertion\", id]` (`statusOf`, `marketOf`)."
+      ],
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "id",
+            "type": {
+              "array": [
+                "u8",
+                32
+              ]
+            }
+          },
+          {
+            "name": "market_id",
+            "type": {
+              "array": [
+                "u8",
+                32
+              ]
+            }
+          },
+          {
+            "name": "asserter",
+            "type": "pubkey"
+          },
+          {
+            "name": "disputer",
+            "docs": [
+              "Default until disputed."
+            ],
+            "type": "pubkey"
+          },
+          {
+            "name": "bond",
+            "type": "u64"
+          },
+          {
+            "name": "expires_at",
+            "docs": [
+              "Liveness end."
+            ],
+            "type": "u64"
+          },
+          {
+            "name": "resolved",
+            "docs": [
+              "The arbiter answered the dispute."
+            ],
+            "type": "bool"
+          },
+          {
+            "name": "settled",
+            "type": "bool"
+          },
+          {
+            "name": "truthful",
+            "docs": [
+              "Meaningful once resolved or settled."
+            ],
+            "type": "bool"
+          },
+          {
+            "name": "bump",
+            "type": "u8"
+          }
+        ]
+      }
+    },
+    {
+      "name": "AssertionDisputed",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "assertion_id",
+            "type": {
+              "array": [
+                "u8",
+                32
+              ]
+            }
+          },
+          {
+            "name": "disputer",
+            "type": "pubkey"
+          }
+        ]
+      }
+    },
+    {
+      "name": "AssertionMade",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "assertion_id",
+            "type": {
+              "array": [
+                "u8",
+                32
+              ]
+            }
+          },
+          {
+            "name": "market_id",
+            "type": {
+              "array": [
+                "u8",
+                32
+              ]
+            }
+          },
+          {
+            "name": "asserter",
+            "type": "pubkey"
+          },
+          {
+            "name": "bond",
+            "type": "u64"
+          },
+          {
+            "name": "expires_at",
+            "type": "u64"
+          },
+          {
+            "name": "claim",
+            "type": "bytes"
+          }
+        ]
+      }
+    },
+    {
+      "name": "AssertionResolved",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "assertion_id",
+            "type": {
+              "array": [
+                "u8",
+                32
+              ]
+            }
+          },
+          {
+            "name": "truthful",
+            "type": "bool"
+          }
+        ]
+      }
+    },
+    {
+      "name": "AssertionSettled",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "assertion_id",
+            "type": {
+              "array": [
+                "u8",
+                32
+              ]
+            }
+          },
+          {
+            "name": "truthful",
+            "type": "bool"
+          },
+          {
+            "name": "paid",
+            "type": "u64"
+          },
+          {
+            "name": "burned",
+            "type": "u64"
+          }
+        ]
+      }
+    },
+    {
+      "name": "VenueConfig",
+      "docs": [
+        "The venue's configuration, PDA `[\"venue\"]`."
+      ],
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "arbiter",
+            "docs": [
+              "Decides disputed assertions (the committee/owner multisig, as `ErosSandboxOracle`)."
+            ],
+            "type": "pubkey"
+          },
+          {
+            "name": "bond_mint",
+            "docs": [
+              "`IAssertionVenue.bondCurrency()`."
+            ],
+            "type": "pubkey"
+          },
+          {
+            "name": "minimum_bond",
+            "docs": [
+              "`IAssertionVenue.minimumBond()`, in bond-mint atoms."
+            ],
+            "type": "u64"
+          },
+          {
+            "name": "burned_bond_bps",
+            "docs": [
+              "The loser's share burned from the mint supply on a disputed settlement (50%)."
+            ],
+            "type": "u16"
+          },
+          {
+            "name": "bump",
+            "type": "u8"
+          },
+          {
+            "name": "escrow_bump",
+            "type": "u8"
+          }
+        ]
+      }
+    }
+  ]
+}

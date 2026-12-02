@@ -4,7 +4,8 @@ name: solana-port
 
 on:
   push:
-    branches: [port/solana]
+    # port/solana-cp05-cp07 holds CP05-CP07 until the owner reconciles it with port/solana.
+    branches: [port/solana, port/solana-cp05-cp07]
   pull_request:
     branches: [port/solana]
 
@@ -54,6 +55,7 @@ jobs:
           python3 solana/scripts/check_mapping.py
           python3 -m unittest solana/scripts/test_check_mapping.py
           python3 solana/scripts/check_deltas.py
+          python3 -m unittest solana/scripts/test_check_deltas.py
       - name: R6b Solidity samples still match the committed comparison data (kernel CP02, book CP03, engine CP04)
         run: |
           python3 solana/scripts/sample_solidity_kernel.py --check
@@ -115,7 +117,7 @@ jobs:
       - run: cargo fmt --all --check
       - run: cargo clippy --workspace --all-targets -- -D warnings
       # The CU benchmark needs the SBF build of the bench program; it runs in solana-sbf.
-      - run: cargo test --workspace --exclude eros-math-bench --exclude eros-engine-tests
+      - run: cargo test --workspace --exclude eros-math-bench --exclude eros-engine-tests --exclude eros-oracle-tests
       - name: Engine program bindings are what the generator produces (CP05)
         run: python3 scripts/gen_engine_bindings.py --check && python3 -m unittest scripts/test_gen_engine_bindings.py
       - name: R6 vectors are what the Python reference exports
@@ -134,16 +136,27 @@ jobs:
           node-version: "24.21.0"
       - name: R6c preview package (WASM build of eros-math) on the same vectors
         run: sh clients/preview-math/build.sh && npm test --prefix clients/preview-math
+      - name: CP07 independent TypeScript signature vectors
+        run: node scripts/oracle_sig_vectors.ts --check
 
   solana-sbf:
-    name: Solana on-chain build + CU benchmark (Agave 4.1.2, platform-tools v1.57)
+    name: Solana on-chain build + CU benchmark (Agave 4.1.2, platform-tools v1.57) + R7/R8
     runs-on: ubuntu-24.04
-    timeout-minutes: 25
+    timeout-minutes: 40
+    env:
+      # Keep host tests on the same build profile as cu-check.sh.
+      CARGO_PROFILE_DEV_DEBUG: "0"
     defaults:
       run:
         working-directory: solana
     steps:
       - uses: actions/checkout@v4
+        with:
+          # R8 runs the unchanged Solidity engine (forge-std, solady).
+          submodules: true
+      - uses: foundry-rs/foundry-toolchain@v1
+        with:
+          version: v1.8.3
       - name: Cache Agave CLI and platform-tools
         id: agave-cache
         uses: actions/cache@v4
@@ -179,5 +192,25 @@ jobs:
           sha256sum target/deploy/*.so
       - name: CU benchmark (pinned Agave 4.1.2 runtime via LiteSVM 0.15.2)
         run: cargo test -p eros-math-bench --test cu -- --nocapture
-      - name: R7 engine program workflow tests + CU snapshot (CP05; LiteSVM over the SBF build, committed IDL)
-        run: cargo test -p eros-engine-tests
+      - name: CP07 testnet faucet and official CRE simulation forwarder
+        shell: bash
+        run: |
+          cargo-build-sbf --tools-version v1.57 --manifest-path programs/eros-oracle/Cargo.toml --sbf-out-dir target/deploy-testnet --features testnet 2>&1 | tee cp07-testnet-build.log
+          bash scripts/cre/build-forwarder.sh 2>&1 | tee cp07-forwarder-build.log
+          if grep -E "overflows the maximum allowed frame space|overwrites values in the frame" cp07-testnet-build.log cp07-forwarder-build.log; then
+            echo "SBF stack frame overflow"; exit 1
+          fi
+      - name: R7 engine program workflows (CU snapshot runs once in the next step)
+        run: cargo test -p eros-engine-tests -- --skip every_instruction_fits_and_matches_the_snapshot
+      - name: R7 + R9 CU regression and oracle journeys (snapshot + 5%, at least 10% headroom)
+        run: bash scripts/cu-check.sh
+      - name: R8 EVM <-> Solana parity (CP06; every scenario identical on the unchanged BookRiskEngine and the program)
+        run: bash scripts/parity.sh
+      - name: R7 pricing memo assertions in the SBF program
+        shell: bash
+        run: |
+          cargo-build-sbf --tools-version v1.57 --manifest-path programs/eros-engine/Cargo.toml --sbf-out-dir target/deploy-memo -- --config 'profile.release.package.eros-risk.debug-assertions=true' 2>&1 | tee memo-assertions-build.log
+          if grep -E "overflows the maximum allowed frame space|overwrites values in the frame" memo-assertions-build.log; then
+            echo "SBF stack frame overflow"; exit 1
+          fi
+          EROS_MEMO_SBF="$PWD/target/deploy-memo/eros_engine.so" cargo test -p eros-engine-tests -- --skip every_instruction_fits_and_matches_the_snapshot

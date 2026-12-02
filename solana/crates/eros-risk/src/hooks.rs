@@ -80,6 +80,8 @@ impl<H: Host> Engine<'_, H> {
         let r = &mut self.m.risk;
         r.action_id = r.action_id.ck_add(1)?;
         r.book_revision = r.book_revision.ck_add(1)?;
+        // `action_id` and `book_revision` are not pricing inputs.
+        self.memo_pricing(c);
         Ok(RiskSnapshot {
             market_order_epoch: av.market_order_epoch,
             risk_version: c.risk_version,

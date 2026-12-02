@@ -285,6 +285,7 @@ impl<H: Host> Engine<'_, H> {
 
     /// `_initMarket`: one-time initialization from the listing; there is no later setter.
     pub fn init_market(&mut self, l: &ListingS, p: &ParamsS) -> R<()> {
+        self.thaw_pricing();
         if on(self.m.cfg.initialized) {
             return Err(RiskError::AlreadyInitialized);
         }
@@ -343,6 +344,7 @@ impl<H: Host> Engine<'_, H> {
 
     /// `stageRiskParams` (governance): active from the next completed epoch, never mid-epoch.
     pub fn stage_risk_params(&mut self, caller: &Addr, p: &ParamsS) -> R<()> {
+        self.thaw_pricing();
         self.only_governance(caller)?;
         check_bins(p)?;
         validate_risk_profile(&self.m.cfg.listing, p)?;
@@ -354,6 +356,7 @@ impl<H: Host> Engine<'_, H> {
 
     /// `_riskEpochOpened`: activate staged params, then the pricing switch.
     pub fn risk_epoch_opened(&mut self) -> R<()> {
+        self.thaw_pricing();
         if on(self.m.risk.has_staged_profile) {
             let staged = self.m.cfg.staged_params;
             if self.profile_hash_of(&staged) != self.m.risk.staged_profile_hash {
@@ -373,6 +376,7 @@ impl<H: Host> Engine<'_, H> {
 
     /// `_riskEpochOpenedWithGuards`.
     pub fn risk_epoch_opened_with_guards(&mut self) -> R<()> {
+        self.thaw_pricing();
         self.risk_epoch_opened()?;
         let now = self.clock();
         self.guards_on_epoch_opening(now);
@@ -461,6 +465,7 @@ impl<H: Host> Engine<'_, H> {
 
     /// `requestReduceOnly` (monitor).
     pub fn request_reduce_only(&mut self, caller: &Addr, reason: [u8; 32]) -> R<()> {
+        self.thaw_pricing();
         self.only_monitor(caller)?;
         self.m.risk.monitor_flag = 1;
         let at = self.clock();
@@ -474,6 +479,7 @@ impl<H: Host> Engine<'_, H> {
 
     /// `clearReduceOnly` (monitor): also clears a movement restriction.
     pub fn clear_reduce_only(&mut self, caller: &Addr, reason: [u8; 32]) -> R<()> {
+        self.thaw_pricing();
         self.only_monitor(caller)?;
         self.m.risk.monitor_flag = 0;
         self.m.risk.movement_restricted = 0;
@@ -488,6 +494,7 @@ impl<H: Host> Engine<'_, H> {
 
     /// `raiseHazards` (monitor): reduce-only now; the raised profile at the next epoch.
     pub fn raise_hazards(&mut self, caller: &Addr, h0: U256, h1: U256) -> R<()> {
+        self.thaw_pricing();
         self.only_monitor(caller)?;
         let mut p = if on(self.m.risk.has_staged_profile) {
             self.m.cfg.staged_params

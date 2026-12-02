@@ -46,8 +46,14 @@ impl PlaceArgs {
     }
 }
 
-/// The largest `batch` one transaction can carry (`maxBatchActions` bounds it further, SD-14).
-pub const MAX_BATCH: usize = 16;
+/// SD-03e: the places one `batch` may carry. Each place runs its own admission (≈ 86k CU on a
+/// leveraged market) and they share the instruction's halving budget (owner, 2026-11-30,
+/// option A).
+pub const MAX_BATCH_PLACES: usize = 3;
+/// SD-03e: the fills all places of one `batch` may examine together (the sum of their
+/// `max_fills`; a single `place_order` keeps `maxFills` = 8). 3 places, 6 fills and the whole
+/// halving budget measure 1,194,367 CU (owner, 2026-11-30, option A).
+pub const MAX_BATCH_FILLS: u32 = 6;
 
 /// A registered trader acting on a market's book.
 #[event_cpi]
@@ -76,22 +82,24 @@ fn trade<T>(
     let owner = a.owner.key();
     let ev_auth = a.event_authority.to_account_info();
     let mut host = ProgramHost::new()?.with_emitter(&ev_auth, a.core.market.key());
-    let out = run(
-        &a.core,
-        Some(a.book.as_ref()),
-        &mut host,
-        &[(owner, a.trader_index.id)],
-        |e, b| {
-            let b = b.ok_or(RiskError::BadState)?;
-            let id = e.trader_of(&owner.to_bytes())?;
-            f(b, e, id)
-        },
-    )?;
+    let out = {
+        run(
+            &a.core,
+            Some(a.book.as_ref()),
+            &mut host,
+            &[(owner, a.trader_index.id)],
+            |e, b| {
+                let b = b.ok_or(RiskError::BadState)?;
+                let id = e.trader_of(&owner.to_bytes())?;
+                f(b, e, id)
+            },
+        )
+    }?;
     emit_events(
         &a.event_authority.to_account_info(),
         &a.program.to_account_info(),
         a.core.market.key(),
-        &host.events,
+        &mut host.events,
     )?;
     Ok(out)
 }
@@ -123,7 +131,16 @@ pub fn run_cancel_all(ctx: Context<Trade>) -> Result<()> {
 
 /// `batch(cancels, places)`: every cancel first, then the places in order; returns the ids.
 pub fn run_batch(ctx: Context<Trade>, cancels: Vec<u32>, places: Vec<PlaceArgs>) -> Result<()> {
-    if cancels.len().saturating_add(places.len()) > MAX_BATCH {
+    if places.len() > MAX_BATCH_PLACES {
+        return err!(EngineError::BadArgument);
+    }
+    // SD-03e: as the book's `requestedSteps`, post-only places examine nothing.
+    let steps: u32 = places
+        .iter()
+        .filter(|p| p.kind != OrderKind::PostOnly as u8)
+        .map(|p| u32::from(p.max_fills))
+        .sum();
+    if steps > MAX_BATCH_FILLS {
         return err!(EngineError::BadArgument);
     }
     let mut ps = [Place {
@@ -134,13 +151,13 @@ pub fn run_batch(ctx: Context<Trade>, cancels: Vec<u32>, places: Vec<PlaceArgs>)
         size: 0,
         max_fills: 0,
         expiry_slot: 0,
-    }; MAX_BATCH];
+    }; MAX_BATCH_PLACES];
     for (d, s) in ps.iter_mut().zip(&places) {
         *d = s.to_place()?;
     }
     let n = places.len();
     let ids = trade(&ctx, |b, e, trader| {
-        let mut ids = [0u32; MAX_BATCH];
+        let mut ids = [0u32; MAX_BATCH_PLACES];
         let slot = e.slot();
         b.batch(trader, &cancels, &ps[..n], slot, &mut ids[..n], e)
             .map_err(from_book)?;
@@ -203,6 +220,10 @@ pub fn run_liquidate(
     max_examinations: u16,
     partner: u32,
 ) -> Result<()> {
+    // SD-03c: the engine accepts 1..=64; the program bounds it to what fits one transaction.
+    if max_examinations > MAX_LIQ_EXAMINATIONS {
+        return Err(risk(RiskError::BadWorkBudget));
+    }
     let a = &ctx.accounts;
     let keeper = a.keeper.key();
     let market = a.core.market.key();
@@ -224,7 +245,7 @@ pub fn run_liquidate(
             partner,
         )
     })?;
-    let events = core::mem::take(&mut host.events);
+    let mut events = core::mem::take(&mut host.events);
     drop(host);
     drop(ledger);
     let mut out = [0u8; 18];
@@ -236,7 +257,7 @@ pub fn run_liquidate(
         &a.event_authority.to_account_info(),
         &a.program.to_account_info(),
         market,
-        &events,
+        &mut events,
     )?;
     set_return_data(&out);
     Ok(())

@@ -17,7 +17,6 @@ pub const VAULT_ACCOUNT_SEED: &[u8] = b"vault_account";
 pub const MARKET_SEED: &[u8] = b"market";
 pub const TRADER_SEED: &[u8] = b"trader";
 pub const KEEPER_SEED: &[u8] = b"keeper";
-pub const BACKSTOP_SEED: &[u8] = b"backstop";
 
 /// Bytes of the `eros-risk` market state stored in `MarketAccount`.
 pub const ENGINE_BYTES: usize = size_of::<Market>();
@@ -26,20 +25,40 @@ pub const ENGINE_BYTES: usize = size_of::<Market>();
 pub const MAX_BOOK_CAPACITY: u32 = 16_384;
 /// A book must hold at least this many slots when created.
 pub const MIN_BOOK_CAPACITY: u32 = 64;
-/// `BookRiskEngine` opens its book with `_initBook(8)`.
+/// SD-03b: the book's bound on makers one taker examines, the EVM value (`_initBook(8)`). After
+/// the CP06 CU optimisation a leveraged fill costs ≈ 104k CU: 8 fills with 8 halvings measure
+/// 1,229,336 CU (owner, 2026-11-30: raised from 4 to 8).
 pub const DEFAULT_MAX_FILLS: u8 = 8;
-/// SD-03a: on-chain bound on the taker-cap halvings (EVM `MAX_HALVINGS`).
-pub const MAX_HALVINGS: u64 = 64;
-/// SD-05: `grow_book` adds at most this many bytes per instruction (the runtime's
-/// `MAX_PERMITTED_DATA_INCREASE` for one account in one instruction).
-pub const MAX_GROW_BYTES: usize = 10 * 1024;
-const _: () =
-    assert!(MAX_GROW_BYTES == anchor_lang::solana_program::entrypoint::MAX_PERMITTED_DATA_INCREASE);
-/// `RolloverBatcher`: at most 32 pages of 32 accounts per call (EVM bound, kept; the caller
-/// measures what fits its compute budget, as EVM callers measure gas).
-pub const MAX_ROLL_PAGES: u8 = 32;
-/// One `rollPage(32)` page.
-pub const ROLL_PAGE: u8 = 32;
+/// SD-03a/SD-03e: on-chain bound on the taker-cap halvings per instruction, shared by every place
+/// of a batch (EVM `MAX_HALVINGS = 64` per order). A halving costs ≈ 37k CU after the CP06
+/// optimisation; `DEFAULT_MAX_FILLS` leveraged fills plus this many halvings measure 1,229,336
+/// CU (owner, 2026-11-30: raised from 1 to 8). A request that finds no passing size within the
+/// remaining budget is rejected.
+pub const MAX_HALVINGS: u64 = 8;
+/// SD-03c: on-chain bound on the makers one liquidation examines (EVM `MAX_EXAMINED = 64`, and
+/// 8 through the production book). After the CP06 optimisation each examination that closes
+/// costs ≈ 260k CU: 3 measure 1,176,912 CU, 4 exceed the limit (owner, 2026-11-30: 1 → 3).
+pub const MAX_LIQ_EXAMINATIONS: u16 = 3;
+
+/// SD-03d: rollover pages one `roll_pages` call runs (EVM `RolloverBatcher` allows 32). A page of
+/// 32 participants with positions costs ≈ 274k CU after the CP06 optimisation: 4 pages measure
+/// 1,112,742 CU (owner, 2026-11-30: 2 → 4).
+pub const MAX_ROLL_PAGES: u8 = 4;
+
+pub const BACKSTOP_SEED: &[u8] = b"backstop";
+
+/// `BackstopPool.earmarkedAtoms[engine]` of one market, PDA
+/// `["backstop", market]`. The atoms sit in the backstop token account (`["backstop", "token"]`,
+/// owned by the `["backstop"]` PDA), outside the collateral vault's recognized custody.
+#[account(zero_copy)]
+#[repr(C)]
+pub struct BackstopLedger {
+    pub market: Pubkey,
+    pub earmarked_atoms: u64,
+    pub bump: u8,
+    pub _pad: [u8; 7],
+}
+pub const BACKSTOP_LEDGER_SPACE: usize = 8 + size_of::<BackstopLedger>();
 
 /// `MarketFactory` immutables and `CollateralVault.governor`.
 #[account]
@@ -96,19 +115,6 @@ pub struct KeeperLedger {
     pub market: Pubkey,
     pub keeper: Pubkey,
     pub keeper_q: [u64; 4],
-    pub bump: u8,
-    pub _pad: [u8; 7],
-}
-
-/// `BackstopPool.earmarkedAtoms[engine]` and `spentAtoms[engine]` of one market, PDA
-/// `["backstop", market]`, created on the market's first `backstop_fund`. The funds sit in the
-/// pool's token account (PDA `["backstop", "token"]`, authority PDA `["backstop"]`).
-#[account(zero_copy)]
-#[repr(C)]
-pub struct BackstopLedger {
-    pub market: Pubkey,
-    pub earmarked_atoms: [u64; 4],
-    pub spent_atoms: [u64; 4],
     pub bump: u8,
     pub _pad: [u8; 7],
 }
@@ -196,7 +202,6 @@ pub const HEADER_BYTES: usize = 8 + 40;
 pub const COLLATERAL_VAULT_SPACE: usize = 8 + size_of::<CollateralVault>();
 pub const VAULT_ACCOUNT_SPACE: usize = 8 + size_of::<VaultAccount>();
 pub const KEEPER_LEDGER_SPACE: usize = 8 + size_of::<KeeperLedger>();
-pub const BACKSTOP_LEDGER_SPACE: usize = 8 + size_of::<BackstopLedger>();
 pub const MARKET_SPACE: usize = 8 + size_of::<MarketAccount>();
 const _: () = assert!(
     size_of::<BookAccount>() == 40
@@ -216,13 +221,6 @@ const _: () = assert!(
     BOOK_FIXED_BYTES.is_multiple_of(8)
         && ROW_BYTES.is_multiple_of(8)
         && ORDER_BYTES.is_multiple_of(8)
-);
-
-/// Order slots one `grow_book` can add.
-pub const MAX_GROW_SLOTS: u32 = 116;
-const _: () = assert!(
-    MAX_GROW_SLOTS as usize * ORDER_BYTES <= MAX_GROW_BYTES
-        && (MAX_GROW_SLOTS as usize + 1) * ORDER_BYTES > MAX_GROW_BYTES
 );
 
 /// Data length of a book with `capacity` order slots.

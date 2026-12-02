@@ -1514,6 +1514,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "eros-keeper-client"
+version = "0.1.0"
+dependencies = [
+ "anchor-lang",
+ "eros-oracle",
+ "solana-instruction",
+]
+
+[[package]]
 name = "eros-math"
 version = "0.1.0"
 dependencies = [
@@ -1577,6 +1586,68 @@ name = "eros-oracle"
 version = "0.1.0"
 dependencies = [
  "anchor-lang",
+ "anchor-spl",
+ "eros-engine",
+ "eros-oracle-core",
+ "eros-venue",
+ "solana-instructions-sysvar 3.0.1",
+ "solana-keccak-hasher",
+ "solana-sdk-ids",
+ "solana-sha256-hasher",
+]
+
+[[package]]
+name = "eros-oracle-core"
+version = "0.1.0"
+dependencies = [
+ "serde_json",
+ "sha3",
+]
+
+[[package]]
+name = "eros-oracle-tests"
+version = "0.1.0"
+dependencies = [
+ "agave-feature-set",
+ "agave-precompiles",
+ "agave-reserved-account-keys",
+ "anchor-lang",
+ "anchor-spl",
+ "bincode",
+ "bytemuck",
+ "eros-engine",
+ "eros-keeper-client",
+ "eros-oracle",
+ "eros-oracle-core",
+ "eros-venue",
+ "litesvm",
+ "serde_json",
+ "sha2 0.10.9",
+ "sha3",
+ "solana-account",
+ "solana-address 2.6.1",
+ "solana-address-lookup-table-interface",
+ "solana-builtins",
+ "solana-compute-budget",
+ "solana-compute-budget-instruction",
+ "solana-ed25519-program",
+ "solana-fee",
+ "solana-instruction",
+ "solana-instructions-sysvar 3.0.1",
+ "solana-keypair",
+ "solana-message",
+ "solana-program-pack",
+ "solana-program-runtime",
+ "solana-sdk-ids",
+ "solana-signer",
+ "solana-svm-callback",
+ "solana-svm-log-collector",
+ "solana-svm-timings",
+ "solana-svm-transaction",
+ "solana-syscalls",
+ "solana-system-program",
+ "solana-transaction",
+ "solana-transaction-context",
 ]
 
 [[package]]
@@ -1596,6 +1667,8 @@ name = "eros-venue"
 version = "0.1.0"
 dependencies = [
  "anchor-lang",
+ "anchor-spl",
+ "solana-keccak-hasher",
 ]
 
 [[package]]
@@ -2971,6 +3044,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "serde-big-array"
+version = "0.5.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "11fc7cc2c76d73e0f27ee52abbd64eec84d46f370c88371120433196934e4b7f"
+dependencies = [
+ "serde",
+]
+
+[[package]]
 name = "serde_bytes"
 version = "0.11.19"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3097,9 +3179,9 @@ checksum = "5f179d4e11094a893b82fff208f74d448a7512f99f5a0acbd5c679b705f83ed9"
 
 [[package]]
 name = "sha3"
-version = "0.10.9"
+version = "0.10.8"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "77fd7028345d415a4034cf8777cd4f8ab1851274233b45f84e3d955502d93874"
+checksum = "75872d278a8f37ef87fa0ddbda7802605cb18344497949862c0d4dcb291eba60"
 dependencies = [
  "digest 0.10.7",
  "keccak",
@@ -3681,6 +3763,8 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "3b7d34343838343a3755b7dfb1e438d94c6db2263b519cfe3c2257af932b6e93"
 dependencies = [
  "num-traits",
+ "serde",
+ "serde_derive",
  "solana-program-error",
 ]
 
@@ -3834,6 +3918,8 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "7e29e655f222a3a64145fedceacdca3e696ba7aded1dbd5391aa09d5fbfba53c"
 dependencies = [
  "blake3",
+ "serde",
+ "serde_derive",
  "solana-address 2.6.1",
  "solana-hash",
  "solana-instruction",
@@ -4228,6 +4314,8 @@ dependencies = [
  "ed25519-dalek 2.2.0",
  "five8",
  "serde",
+ "serde-big-array",
+ "serde_derive",
  "solana-sanitize",
  "wincode 0.5.5",
 ]
@@ -4584,6 +4672,8 @@ version = "4.1.6"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "a8008008a75246adaf8b67411093a6d78db8232c74b00eff6041fd1da73679e7"
 dependencies = [
+ "serde",
+ "serde_derive",
  "solana-address 2.6.1",
  "solana-hash",
  "solana-instruction",
@@ -4621,6 +4711,8 @@ version = "3.3.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "054e54d15164b0c34cb744600a1a0330e9fd97a12d979f2eb95904c807a07713"
 dependencies = [
+ "serde",
+ "serde_derive",
  "solana-instruction-error",
  "solana-sanitize",
 ]
