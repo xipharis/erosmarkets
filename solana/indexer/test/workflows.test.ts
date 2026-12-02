@@ -8,7 +8,7 @@
 //   EROS_CP11_VALIDATOR=1 node --import tsx --test test/workflows.test.ts   (needs `anchor build` and fetch_dex.sh)
 import assert from 'node:assert/strict'
 import { execFile } from 'node:child_process'
-import { readFileSync } from 'node:fs'
+import { readFileSync, writeFileSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
 import { before, test } from 'node:test'
@@ -27,9 +27,9 @@ const scenario = JSON.parse(readFileSync(ROOT + 'solana/tests/scenarios/halt_pay
   expect: { step?: number; ret?: string; revert?: string }[]
 }
 let replay: { crash: { crashed: boolean; staged: number }; tables: Tables; replayTables: Tables }
-let final: { segment: number; tables: Tables }
+let final: { segment: number; tables: Tables; graphql: Tables }
 let lines: string[]
-let dispute: { segment: number; tables: Tables } & Record<string, string | number>
+let dispute: { segment: number; tables: Tables; graphql: Tables } & Record<string, string | number>
 
 before(async () => {
   if (!enabled) return
@@ -37,6 +37,8 @@ before(async () => {
   const cargo = async (pkg: string, target: string, name: string) => (await promisify(execFile)('cargo', ['test', '-p', pkg, '--test', target, name, '--', '--ignored', '--exact', '--nocapture'], {
     cwd: ROOT + 'solana', env: { ...process.env, PATH: path, EROS_NATIVE_VALIDATOR: '1', CARGO_PROFILE_DEV_DEBUG: '0', CARGO_INCREMENTAL: '0' }, maxBuffer: 1 << 30, timeout: 3_600_000,
   })).stdout
+  // EROS_CP11_SAVE_DIR keeps each journey's full stdout (per-step lines, all tables) for diagnosis.
+  const keep = (name: string, out: string) => { if (process.env.EROS_CP11_SAVE_DIR) writeFileSync(join(process.env.EROS_CP11_SAVE_DIR, name), out); return out }
   const pick = (stdout: string, tag: string) => {
     const line = stdout.split('\n').find((l) => l.startsWith(`${tag}:`))
     assert.ok(line, `the validator run printed ${tag}`)
@@ -44,11 +46,11 @@ before(async () => {
   }
   // EROS_CP11_TRADING_LOG / EROS_CP11_DISPUTE_LOG re-check the saved stdout of an earlier real run instead.
   const saved = (name: string) => (process.env[name] ? readFileSync(process.env[name]!, 'utf8') : undefined)
-  const trading = saved('EROS_CP11_TRADING_LOG') ?? await cargo('eros-engine-tests', 'parity', 'cp11_validator_scenario')
+  const trading = saved('EROS_CP11_TRADING_LOG') ?? keep('cp11-trading.log', await cargo('eros-engine-tests', 'parity', 'cp11_validator_scenario'))
   replay = pick(trading, 'CP11_REPLAY')
   final = pick(trading, 'CP11_FINAL')
   lines = pick(trading, 'CP11_LINES')
-  dispute = pick(saved('EROS_CP11_DISPUTE_LOG') ?? await cargo('eros-oracle-tests', 'cp11', 'cp11_validator_dispute'), 'CP11_DISPUTE')
+  dispute = pick(saved('EROS_CP11_DISPUTE_LOG') ?? keep('cp11-dispute.log', await cargo('eros-oracle-tests', 'cp11', 'cp11_validator_dispute')), 'CP11_DISPUTE')
 }, { timeout: 7_200_000 })
 
 const skip = enabled ? undefined : 'set EROS_CP11_VALIDATOR=1 (private Agave validator)'
@@ -65,15 +67,17 @@ test('the validator run followed the script: every expected return and revert', 
 })
 
 test('indexer_restart_and_replay_are_identical', { skip }, () => {
-  // Killed after staging 3 transactions mid-backfill, then restarted to completion; vs. a fresh replay from the
-  // deploy slot. Both finished at the same finalized slot (the scenario's last transaction before the warp).
+  // A separate indexer process SIGKILLed after durably staging 3 transactions mid-backfill, then a restarted indexer
+  // run to completion; vs. a wiped database replayed from the deploy slot. Both finished at the same finalized slot
+  // (the scenario's last transaction before its 7-day warp, which discards older validator history).
   assert.deepEqual(replay.crash, { crashed: true, staged: 3 })
   assert.ok(replay.tables.TradingEvent!.length > 0, 'the backfill indexed rows')
   assert.deepEqual(replay.tables, replay.replayTables)
 })
 
 test('indexer_projection_matches_scenario', { skip }, () => {
-  const t = final.tables
+  // The GraphQL results: every entity read through the indexer's API (cp11-runner `graphql`), as CP11 states.
+  const t = final.graphql
   assert.equal(final.segment, 1, 'one warp: the indexer continued on a second segment')
   // Deposits, in script order: who 100, 1, 2, 3 (steps 0, 3, 5, 7). Their owners identify the actors.
   const deposits = scenario.steps.filter((s) => s.op === 'deposit')
@@ -108,7 +112,7 @@ test('indexer_projection_matches_scenario', { skip }, () => {
     [vault, owner.get(1), ret(50)], [vault, owner.get(2), ret(51)], [vault, owner.get(3), ret(52)], [vault, owner.get(100), ret(59)],
   ])
   // Everything indexed is final, ordered by slot, with block times.
-  for (const [name, rows] of Object.entries(t)) for (const r of rows) assert.ok(r.finalized === 1 || r.finalized === true, `${name} ${r.id} finalized`)
+  for (const [name, rows] of Object.entries(t)) for (const r of rows) assert.equal(r.finalized, true, `${name} ${r.id} finalized`)
   const all = [...t.TradingEvent!].sort((a, b) => Number(a.block) - Number(b.block) || Number(a.logIndex) - Number(b.logIndex))
   for (let i = 1; i < all.length; i++) assert.ok(BigInt(String(all[i]!.timestamp)) >= BigInt(String(all[i - 1]!.timestamp)), 'timestamps follow slots')
 })
@@ -121,7 +125,7 @@ test('indexer_projection_matches_scenario (CP07 disputed resolution)', { skip },
   // void_market applies the venue first (Proposed → Disputed), then voids: → Voided → Final(INVALID=3, VOID_DEADLINE=3),
   // the team bond written off as stuck and the listing commitment released. Later the arbiter answers false; the venue
   // pays both bonds less the burned half to the treasury, which skims them.
-  const t = dispute.tables
+  const t = dispute.graphql // the GraphQL results, as CP11 states
   const d = dispute as Record<string, string | number>
   const [teamBond, bond] = [String(d.teamBond), String(d.bond)]
   assert.equal(dispute.segment, 2, 'two warps (to T, to the void deadline): three scanner segments')
@@ -134,7 +138,7 @@ test('indexer_projection_matches_scenario (CP07 disputed resolution)', { skip },
     [10, 3, 3, 3, 1, 1, 2])
   // Resolution stages: the panel result, the proposal, the assertion and its dispute.
   const panel = t.PanelResult!.filter((r) => r.market_id === d.marketId)
-  assert.deepEqual(panel.map((r) => [r.phase, String(JSON.parse(String(r.labels))), String(JSON.parse(String(r.calibratedBps))), r.routedToName, r.evidenceURI]),
+  assert.deepEqual(panel.map((r) => [r.phase, String(r.labels), String(r.calibratedBps), r.routedToName, r.evidenceURI]),
     [[2, '1,1,1', '9500,9500,9500', 'Proposed', 'ipfs://bafy-evidence']])
   const proposals = t.Proposal!.filter((r) => r.market_id === d.marketId)
   assert.deepEqual(proposals.map((r) => [r.outcome, r.pathName, r.attempt, r.evidenceURI]), [[1, 'L2_AUTO', 0, 'ipfs://bafy-evidence']])
@@ -171,7 +175,7 @@ test('indexer_projection_matches_scenario (CP07 disputed resolution)', { skip },
   assert.equal(ledger.find((r) => r.kind === 'Deposited')!.accountBase58, d.funder)
   assert.equal(ledger.find((r) => r.kind === 'DisputeClosed')!.assertionId, d.assertionId)
   // Everything indexed is final.
-  for (const [name, rows] of Object.entries(t)) for (const r of rows) assert.ok(r.finalized === 1 || r.finalized === true, `${name} ${r.id} finalized`)
+  for (const [name, rows] of Object.entries(t)) for (const r of rows) assert.equal(r.finalized, true, `${name} ${r.id} finalized`)
 })
 
 test('consumer_queries_match_evm_fixture_shapes', { skip }, async () => {
@@ -213,19 +217,19 @@ test('consumer_queries_match_evm_fixture_shapes', { skip }, async () => {
     assert.doesNotThrow(() => merge(shapeOf(results[0]), shapeOf(results[1]), qy.name), `${qy.name}: same shape`)
     coverage[qy.name] = [nonEmptyRoots(results[0]!), nonEmptyRoots(results[1]!)]
   }
-  // The comparison is only meaningful where both sides returned rows. Roots empty on one side, by dataset content:
-  // the EVM fixture has no vault deposits or collateral transfers (the recorded oracle scenario plus trading.test.ts's
-  // order lifecycle); neither run has a failed CRE report (the Solana validator driver deploys no CRE forwarder; the
-  // EVM fixture's only report succeeded).
-  const allowedEmpty: Record<string, string[]> = { 'EVM fixture': ['CollateralTransfer'], 'Solana validator': [] }
-  for (const [name, [e, s]] of Object.entries(coverage)) {
-    const op = queries.find((x) => x.name === name)!.document.definitions[0] as OperationDefinitionNode
-    const asked = op.selectionSet.selections.map((x) => (x.kind === 'Field' ? (x.alias?.value ?? x.name.value) : '')).filter(Boolean)
-    for (const root of asked) {
-      if (name === 'oracle-sdk:FAILED_REPORTS') continue
-      if (!e.includes(root) && !allowedEmpty['EVM fixture']!.includes(root) && !(root === 'TradingEvent' && name.endsWith('#2'))) assert.fail(`${name}: ${root} returned no EVM rows`)
-      if (!s.includes(root) && !allowedEmpty['Solana validator']!.includes(root)) assert.fail(`${name}: ${root} returned no Solana rows`)
-    }
-  }
+  // The comparison is only meaningful where both sides returned rows. Which roots are empty is worked out by hand from
+  // the datasets: every market in both is Final (LIVE_MARKETS and KEEPER_DUE select non-Final markets), every assertion
+  // is settled (OPEN_ASSERTIONS), no report failed (FAILED_REPORTS); the EVM fixture (the recorded oracle scenario plus
+  // trading.test.ts's order lifecycle) has no vault rows or collateral transfers (history.ts's vault query). Any other
+  // empty root, or rows where none are expected, fails.
+  const empty = (side: 0 | 1) => Object.entries(coverage).flatMap(([name, sides]) => {
+    const op = queries.find((x) => x.name === name)!.document.definitions.find((d): d is OperationDefinitionNode => d.kind === 'OperationDefinition')!
+    const asked = op.selectionSet.selections.flatMap((x) => (x.kind === 'Field' ? [x.alias?.value ?? x.name.value] : []))
+    return asked.filter((root) => !sides[side].includes(root)).map((root) => `${name}.${root}`)
+  }).sort()
+  const bothEmpty = ['oracle-sdk:FAILED_REPORTS.ReportAttempt', 'oracle-sdk:KEEPER_DUE.Market', 'oracle-sdk:LIVE_MARKETS.Market', 'oracle-sdk:OPEN_ASSERTIONS.Assertion']
+  const vaultHistory = queries.find((x) => x.source === 'frontend/src/lib/history.ts' && /CollateralTransfer/.test(x.text))!.name
+  assert.deepEqual(empty(0), [...bothEmpty, `${vaultHistory}.CollateralTransfer`, `${vaultHistory}.TradingEvent`].sort(), 'EVM fixture: empty roots')
+  assert.deepEqual(empty(1), bothEmpty, 'Solana validator: empty roots')
   for (const d of datasets) await d.store.close()
 })

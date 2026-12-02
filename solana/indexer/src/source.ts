@@ -20,6 +20,8 @@ import type { Projector, Round } from './projector.ts'
 const READ_ONLY = address('11111111111111111111111111111111')
 const READ_ONLY_BUDGET = { computeUnitMarginBps: 0n, maxPriorityFeeMicroLamports: 0n, maxFeeLamports: 1n, totalFeeLamports: 1n, maxTransactions: 1n, minBalanceLamports: 0n }
 export const CONSUMER = 'cp11-indexer'
+/** How long a restarted indexer waits for a crashed worker's journal lease (CP10: 30 s) to expire, and how often it checks. */
+const LEASE_WAIT_MS = 45_000, LEASE_POLL_MS = 1_000
 
 const json = (v: unknown) => JSON.stringify(v, (_, x) => (typeof x === 'bigint' ? x.toString() : x))
 
@@ -125,10 +127,20 @@ export class ChainSource {
   async collect(projector: Projector): Promise<Round> {
     const finalizedSlot = Number(await this.rpc.getSlot({ commitment: 'finalized' }).send())
     for (const scanner of this.scanners) {
-      await scanner.scan(async (delivery) => {
-        if ((delivery.receipt.raw as RawTransaction).meta?.err) return
-        await projector.stage(delivery.signature, Number(delivery.slot), json(delivery.receipt.raw))
-      })
+      // After a crash (even SIGKILL) the dead worker's journal lease stays until it expires (CP10 fencing, 30 s);
+      // a restarted indexer waits it out rather than failing. Anything else is an error.
+      for (let waited = 0; ; waited += LEASE_POLL_MS) {
+        try {
+          await scanner.scan(async (delivery) => {
+            if ((delivery.receipt.raw as RawTransaction).meta?.err) return
+            await projector.stage(delivery.signature, Number(delivery.slot), json(delivery.receipt.raw))
+          })
+          break
+        } catch (e) {
+          if (!/already has an active worker/.test(String(e)) || waited >= LEASE_WAIT_MS) throw e
+          await new Promise((ok) => setTimeout(ok, LEASE_POLL_MS))
+        }
+      }
     }
     const staged = await projector.staged(finalizedSlot)
     const finalized = await this.decodeAll(staged.map((s) => ({ ...s, raw: JSON.parse(s.raw) as RawTransaction })), 'finalized')

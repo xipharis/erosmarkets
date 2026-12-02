@@ -61,7 +61,8 @@ test('trading: kinds and payload follow the EVM ABI; order identity carries the 
 test('vault events: engine is the market ("" without one), source is the collateral vault, VaultFeesReclassified → FeesReclassified', async () => {
   const { store, w } = await world()
   await applyTransaction(tx(5, [
-    { program: 'engine', name: 'Deposit', data: { owner: OWNER, atoms: le(9n) }, market: '11111111111111111111111111111111' },
+    // As the client decoder delivers it: the batch's market (here the collateral vault) copied into the event.
+    { program: 'engine', name: 'Deposit', data: { market: env.collateralVault, owner: OWNER, atoms: le(9n) }, market: env.collateralVault },
     { program: 'engine', name: 'VaultFeesReclassified', data: { market: MARKET, beneficiary: OWNER, protocolQ: le(1n), keeperQ: le(2n) }, market: MARKET },
   ]), { w, env })
   const rows = await w.getWhere('TradingEvent', 'source', env.collateralVault.toLowerCase())
@@ -147,5 +148,19 @@ test('panel results: u8 labels (decoded as bytes) are stored and served as lists
   const { createApi } = await import('../src/api.ts')
   const r = await createApi(store, entities).execute('{ PanelResult { labels calibratedBps routedToName evidenceURI } }', {})
   assert.deepEqual(JSON.parse(JSON.stringify(r)), { data: { PanelResult: [{ labels: [1, 1, 2], calibratedBps: [9500, 9400, 9300], routedToName: 'Proposed', evidenceURI: 'ipfs://e' }] } })
+  await store.close()
+})
+
+test('assertion: the venue AssertionMade (inner CPI, first on chain) survives the oracle Asserted in the same transaction', async () => {
+  const { store, w } = await world()
+  const m = id32(9), a = id32(10)
+  const TREASURY = 'TreasuryPda11111111111111111111111111111111'
+  await applyTransaction(tx(400, [
+    { program: 'oracle', name: 'ResolutionInitialized', data: { marketId: m } },
+    { program: 'venue', name: 'AssertionMade', data: { assertionId: a, marketId: m, asserter: TREASURY, bond: 2_000_000n, expiresAt: 4_000n, claim: new Uint8Array() } },
+    { program: 'oracle', name: 'Asserted', data: { marketId: m, assertionId: a, outcome: 1, path: 2, bond: 2_000_000n, liveness: 300n, expiresAt: 4_000n, asserter: TREASURY } },
+  ]), { w, env })
+  const row = await w.get('Assertion', `0x${'0a'.repeat(32)}`)
+  assert.deepEqual([row?.asserterBase58, row?.oov3Asserter, row?.oov3AsserterBase58, row?.currencyBase58], [TREASURY, TREASURY.toLowerCase(), TREASURY, env.bondMint])
   await store.close()
 })

@@ -194,7 +194,7 @@ fn cp11_validator_dispute() {
     println!(
         "CP11_DISPUTE:{}",
         json!({
-            "segment": s, "tables": q["tables"],
+            "segment": s, "tables": q["tables"], "graphql": q["graphql"],
             "marketId": hex(&l.id), "assertionId": hex(&aid), "teamBond": TEAM_BOND, "bond": BOND,
             "treasury": pda(&[TREASURY_SEED]).to_string(), "treasuryToken": tt.to_string(),
             "watchdog": wd.pubkey().to_string(), "payer": w.env.payer.pubkey().to_string(),

@@ -79,7 +79,7 @@ const resolution: Record<string, Handler> = {
       id, market_id: m.id, attempt: m.attempts, venue: lc(venue), venueBase58: venue, outcome: num(p.outcome), path: num(p.path), bond: big(p.bond),
       liveness: big(p.liveness), expiresAt: big(p.expiresAt), asserter: lc(String(p.asserter)), asserterBase58: String(p.asserter), assertedAt: ev.timestamp,
       assertedTx: ev.signature, assertedBlock: ev.slot, assertedLogIndex: ev.logIndex,
-      oov3Asserter: prior?.oov3Asserter, currency: prior?.currency, currencyBase58: prior?.currencyBase58, identifier: prior?.identifier, domainId: prior?.domainId,
+      oov3Asserter: prior?.oov3Asserter, oov3AsserterBase58: prior?.oov3AsserterBase58, currency: prior?.currency, currencyBase58: prior?.currencyBase58, identifier: prior?.identifier, domainId: prior?.domainId,
       disputed: prior?.disputed ?? false, disputer: prior?.disputer, disputerBase58: prior?.disputerBase58, disputedAt: prior?.disputedAt,
       settled: prior?.settled ?? false, truthful: prior?.truthful, bondRecipient: prior?.bondRecipient, bondRecipientBase58: prior?.bondRecipientBase58,
       settledAt: prior?.settledAt, rejected: false, rejectedMask: undefined, retryOpensAt: undefined,

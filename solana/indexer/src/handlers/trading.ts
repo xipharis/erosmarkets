@@ -80,8 +80,11 @@ export const trading: Handler = async (ev: IndexedEvent, { w, env }) => {
     }
     return
   }
-  // Vault events: the vault is the engine program's collateral vault (SD-09); `engine` is the market, "" when none.
-  const market = typeof p.market === 'string' ? p.market : undefined
+  // Vault events: the vault is the engine program's collateral vault (SD-09). As Trading.ts: `engine` is the event's
+  // own `engine` input (the Solana `market` field), "" for events without one (Deposit, FeesPaid). The client decoder
+  // also copies its EngineEvents batch's market into every event, so `market` alone does not say the event has one.
+  const ownsEngine = VAULT_ABI.get(vaultKind!)!.some((i) => i.name === 'engine')
+  const market = ownsEngine && typeof p.market === 'string' ? p.market : undefined
   const owner = typeof p.owner === 'string' ? p.owner : undefined
   await w.set('TradingEvent', {
     ...base, engine: market ? lc(market) : '', engineBase58: market, source: lc(env.collateralVault), sourceBase58: env.collateralVault,

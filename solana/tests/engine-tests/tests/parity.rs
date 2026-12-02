@@ -40,6 +40,13 @@ struct Run {
     lines: Vec<String>,
     /// Scenario time 0: EVM_T0 on LiteSVM; the validator's clock at start in CP11's validator mode.
     t0: i64,
+    /// Validator mode only: how far the scripted timeline is shifted so that its first timed step is not already in
+    /// the past (setup takes real time). Fixed at the first warp, so every interval between timed steps stays as
+    /// scripted (e.g. the INDEX window's 10 s sample cadence).
+    shift: Option<i64>,
+    /// Validator mode only: the scripted time of the previous warp. Steps between warps take real time, so each
+    /// warp lasts at least its scripted interval from now.
+    prev_t: i64,
 }
 
 fn u(v: &Value, f: &str) -> u64 {
@@ -354,6 +361,8 @@ pub fn run_scenario_with(sc: &Value, hook: &mut dyn FnMut(&mut Env, Phase)) -> V
         ids: Vec::new(),
         lines: Vec::new(),
         t0,
+        shift: None,
+        prev_t: 0,
     };
     let mut seq = 0u64;
     let gov = r.env.governance.insecure_clone();
@@ -366,7 +375,17 @@ pub fn run_scenario_with(sc: &Value, hook: &mut dyn FnMut(&mut Env, Phase)) -> V
         let k = &r.k;
         match op {
             "warp" => {
-                let target = r.t0 + s["t"].as_i64().unwrap();
+                let mut target = r.t0 + s["t"].as_i64().unwrap();
+                if r.env.validator.is_some() {
+                    let t = s["t"].as_i64().unwrap();
+                    let shift = *r.shift.get_or_insert((r.env.now() - target).max(0));
+                    target += shift;
+                    // Every scripted interval lasts at least its length from now: real execution time between
+                    // warps may lengthen an interval, never shorten it (e.g. the INDEX window's coverage of the
+                    // first sample by trade time, or the 7-day reserve notice).
+                    target = target.max(r.env.now() + (t - r.prev_t));
+                    r.prev_t = t;
+                }
                 let long = r.env.validator.is_some() && target - r.env.now() > 60;
                 if long {
                     hook(&mut r.env, Phase::BeforeWarp);
@@ -765,7 +784,7 @@ fn cp11_validator_scenario() {
         Phase::End => {
             let index = cp11(env, serde_json::json!({"mode":"index","stateDir":state,"chainId":chain,"segment":segment}));
             let q = cp11(env, serde_json::json!({"mode":"query","stateDir":state,"chainId":chain}));
-            println!("CP11_FINAL:{}", serde_json::json!({"index":index,"segment":segment,"tables":q["tables"]}));
+            println!("CP11_FINAL:{}", serde_json::json!({"index":index,"segment":segment,"tables":q["tables"],"graphql":q["graphql"]}));
         }
     });
     println!("CP11_LINES:{}", serde_json::to_string(&lines).unwrap());
