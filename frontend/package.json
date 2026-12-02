@@ -20,12 +20,17 @@
     "test:e2e:browser": "playwright test"
   },
   "dependencies": {
-    "@eros/solana-clients": "file:../solana/clients",
-    "@solana/kit": "8.6.0",
     "@eros-oracle/oracle-sdk": "file:../oracle/packages/oracle-sdk",
+    "@eros/chain": "file:../packages/chain",
+    "@eros/solana-clients": "file:../solana/clients",
+    "@eros/solana-tx": "file:../packages/solana-tx",
     "@privy-io/node": "0.35.0",
     "@privy-io/react-auth": "3.47.0",
     "@privy-io/wagmi": "4.0.18",
+    "@solana-program/compute-budget": "0.20.0",
+    "@solana-program/system": "0.10.0",
+    "@solana-program/token": "0.18.0",
+    "@solana/kit": "8.6.0",
     "@stripe/stripe-js": "1.54.2",
     "@tanstack/react-query": "5.104.1",
     "@vercel/functions": "3.9.11",
@@ -36,11 +41,7 @@
     "react": "19.3.0",
     "react-dom": "19.3.0",
     "viem": "2.57.2",
-    "wagmi": "3.7.7",
-    "@eros/chain": "file:../packages/chain",
-    "@eros/solana-tx": "file:../packages/solana-tx",
-    "@solana-program/compute-budget": "0.20.0",
-    "@solana-program/token": "0.18.0"
+    "wagmi": "3.7.7"
   },
   "devDependencies": {
     "@playwright/test": "1.63.0",

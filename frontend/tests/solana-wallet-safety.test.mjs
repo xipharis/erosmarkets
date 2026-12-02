@@ -1,0 +1,88 @@
+// CP12 workflow test: wallet safety on Solana rejects a transaction aimed at another program or cluster, a
+// transaction the wallet altered, and a sequence whose wallet/cluster changed midway. Transactions are real
+// compiled v0 messages (@solana/kit), signed with real ed25519 keys; nothing is mocked except the wallet session.
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import {
+  appendTransactionMessageInstructions, compileTransaction, createTransactionMessage, generateKeyPairSigner,
+  getTransactionEncoder, pipe, setTransactionMessageFeePayer, setTransactionMessageLifetimeUsingBlockhash,
+  signTransaction, partiallySignTransaction, blockhash,
+} from '@solana/kit';
+import { COMPUTE_BUDGET_PROGRAM_ADDRESS as COMPUTE_BUDGET } from '@solana-program/compute-budget';
+import manifest from '../src/config/public-manifest.solana.json' with { type: 'json' };
+import {
+  allowedSolanaPrograms, assertSafeSolanaTransaction, assertSolanaCluster, assertWalletKeptMessage,
+  createSolanaWalletGuard,
+} from '../src/lib/solana/wallet-safety.ts';
+
+const engine = manifest.programs.engine.address;
+const lifetime = { blockhash: blockhash('11111111111111111111111111111111'), lastValidBlockHeight: 10n };
+
+async function wire(payer, programs) {
+  const message = pipe(
+    createTransactionMessage({ version: 0 }),
+    (m) => setTransactionMessageFeePayer(payer.address, m),
+    (m) => setTransactionMessageLifetimeUsingBlockhash(lifetime, m),
+    (m) => appendTransactionMessageInstructions(programs.map((programAddress) => ({ programAddress, accounts: [], data: new Uint8Array([1]) })), m),
+  );
+  return compileTransaction(message);
+}
+const bytes = (tx) => new Uint8Array(getTransactionEncoder().encode(tx));
+
+test('a deposit-shaped transaction to the manifest programs passes; any foreign program is rejected', async () => {
+  const payer = await generateKeyPairSigner();
+  const allowed = allowedSolanaPrograms(manifest);
+  const ok = await wire(payer, [COMPUTE_BUDGET, engine]);
+  assertSafeSolanaTransaction(bytes(ok), { feePayer: payer.address, allowed });
+
+  const stranger = (await generateKeyPairSigner()).address; // a program that is not in the manifest
+  for (const programs of [[stranger], [COMPUTE_BUDGET, engine, stranger], [stranger, engine]]) {
+    const tx = await wire(payer, programs);
+    assert.throws(() => assertSafeSolanaTransaction(bytes(tx), { feePayer: payer.address, allowed }),
+      /unexpected program/i, programs.join(','));
+  }
+});
+
+test('the fee payer must be the connected wallet (another payer cannot be slipped in)', async () => {
+  const [payer, other] = [await generateKeyPairSigner(), await generateKeyPairSigner()];
+  const tx = await wire(other, [engine]);
+  assert.throws(() => assertSafeSolanaTransaction(bytes(tx), { feePayer: payer.address, allowed: allowedSolanaPrograms(manifest) }),
+    /fee payer/i);
+});
+
+test('a wallet may add its signature but must not change the message', async () => {
+  const payer = await generateKeyPairSigner();
+  const sent = await wire(payer, [engine]);
+  const signed = await signTransaction([payer.keyPair], sent);
+  assertWalletKeptMessage(sent, bytes(signed));
+
+  // The wallet returns a different transaction (an extra instruction) carrying a valid signature for it.
+  const swapped = await signTransaction([payer.keyPair], await wire(payer, [engine, COMPUTE_BUDGET]));
+  assert.throws(() => assertWalletKeptMessage(sent, bytes(swapped)), /changed the transaction/i);
+  // Unsigned (the wallet declined silently) is not accepted either.
+  const unsigned = await partiallySignTransaction([], sent);
+  assert.throws(() => assertWalletKeptMessage(sent, bytes(unsigned)), /not signed/i);
+});
+
+test('the RPC and wallet must be on the manifest cluster (genesis hash and wallet-standard chain)', () => {
+  assertSolanaCluster(manifest, { rpcGenesisHash: manifest.genesisHash, walletChain: 'solana:localnet' });
+  assertSolanaCluster(manifest, { rpcGenesisHash: manifest.genesisHash, walletChain: undefined }); // embedded wallet: app-chosen RPC
+  const devnet = 'EtWTRABZaYq6iMfeYKouRu166VU2xqa1wcaWoxPkrZBG';
+  assert.throws(() => assertSolanaCluster(manifest, { rpcGenesisHash: devnet, walletChain: 'solana:localnet' }), /cluster/i);
+  assert.throws(() => assertSolanaCluster(manifest, { rpcGenesisHash: manifest.genesisHash, walletChain: 'solana:mainnet' }), /cluster/i);
+});
+
+test('a multi-step sequence stops when the wallet, its cluster or the login changes (base58 is case-sensitive)', async () => {
+  const payer = await generateKeyPairSigner();
+  let s = { ready: true, address: payer.address, chain: 'solana:localnet', walletId: 'privy:embedded', version: 0 };
+  const guard = createSolanaWalletGuard(() => s, payer.address, 'solana:localnet');
+  guard.assertCurrent();
+  s = { ...s, version: 1 };
+  assert.throws(() => guard.assertCurrent(), /changed/i);
+
+  const flipped = payer.address.replace(/[a-z]/, (c) => c.toUpperCase());
+  assert.throws(() => createSolanaWalletGuard(() => ({ ...s, version: 0, address: flipped }), payer.address, 'solana:localnet'),
+    /connected wallet/i);
+  assert.throws(() => createSolanaWalletGuard(() => ({ ...s, chain: 'solana:devnet' }), payer.address, 'solana:localnet'),
+    /switch your wallet/i);
+});

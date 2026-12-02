@@ -8,8 +8,13 @@ import { address, getProgramDerivedAddress } from "@solana/kit";
 import { getSetComputeUnitLimitInstruction } from "@solana-program/compute-budget";
 import { expectedSolanaPolicy, solanaPolicyMatches } from "../src/server/policy.ts";
 import { SolanaAutomation, validateSolanaIntent } from "../../services/automation/solana.ts";
-import { solanaPrivy } from "../src/server/privy.ts";
-import { PublicError } from "../src/lib/public-error.ts";
+import { createRequire } from "node:module";
+// SolanaAutomation (via services/automation, CommonJS) loads `src/server/privy` through require; an ESM import
+// here would be a second module instance with its own Privy client, so mocks would miss and calls reach Privy.
+const load = createRequire(import.meta.url);
+const { solanaPrivy } = load("../src/server/privy");
+// Likewise PublicError: the service recognises only its own module instance's class.
+const { PublicError } = load("../src/lib/public-error");
 
 const manifest = JSON.parse(readFileSync(new URL("../src/config/public-manifest.solana.json", import.meta.url)));
 const idl = JSON.parse(readFileSync(new URL("../../solana/idl/eros_engine.json", import.meta.url)));
