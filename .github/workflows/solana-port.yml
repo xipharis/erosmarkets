@@ -494,6 +494,57 @@ jobs:
           for line in '# fail 0' '# skipped 0' '# todo 0' '# cancelled 0'; do grep -qx "$line" "$RUNNER_TEMP/cp11.tap"; done
           test "$(sed -n 's/^# pass //p' "$RUNNER_TEMP/cp11.tap")" -ge 50
 
+  playwright:
+    # CP12: R12 Journeys A and B automated in a real browser on both chains. EVM: the existing local fixture
+    # (scripts/e2e/run.py: anvil, local services, Playwright). Solana: the private validator stack with the CP11
+    # indexer (frontend/scripts/solana-e2e.sh; a disposable local wallet signs, so no Privy secret is used).
+    name: Playwright - ${{ matrix.chain }}
+    needs: [solana-sbf, solana-host]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 75
+    strategy:
+      fail-fast: false
+      matrix:
+        chain: [evm, solana]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: true
+      - uses: actions/download-artifact@v4
+        with:
+          name: solana-preview-math
+          path: solana/clients/preview-math/pkg
+      - uses: ./.github/actions/prepare-solana-services
+        with:
+          workflow: frontend
+          validator: ${{ matrix.chain == 'solana' && 'true' || 'false' }}
+      - uses: foundry-rs/foundry-toolchain@v1
+        with:
+          version: v1.8.3
+      - name: Playwright browser (pinned by frontend/package-lock.json)
+        working-directory: frontend
+        run: npx playwright install --with-deps chromium
+      - name: EVM journeys on the local fixture
+        if: matrix.chain == 'evm'
+        working-directory: frontend
+        env:
+          NEXT_PUBLIC_CHAIN: evm
+        run: npm run test:e2e
+      - name: Solana journeys on the private validator with the indexer
+        if: matrix.chain == 'solana'
+        run: bash frontend/scripts/solana-e2e.sh
+      - name: Keep the browser evidence of a failed run
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: playwright-${{ matrix.chain }}
+          path: |
+            artifacts/port/CP12/playwright/
+            tmp/e2e-*/
+            tmp/solana-dev/*.log
+          if-no-files-found: ignore
+          retention-days: 7
+
   resolution-validator:
     name: Real panel and CRE simulation (requires CRE_API_KEY)
     needs: [solana-sbf, frontend]

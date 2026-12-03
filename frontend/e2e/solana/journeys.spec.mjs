@@ -155,7 +155,10 @@ test('Journey B: faucet, fund, limit order, cancel, crossing fill, close and wit
   await shot(page, 'b1-faucet');
 
   // 2. Fund 100.
-  await page.locator('details', { hasText: /manage collateral/i }).first().locator('summary').click().catch(() => {});
+  // Open on first use: the panel starts open for an unfunded account, so a click would close it (as the EVM spec).
+  const collateral = page.getByRole('main', { name: 'Trading terminal' }).getByRole('region', { name: 'Account', exact: true }).locator('details').filter({ hasText: 'Manage collateral' });
+  await expect(collateral).toBeVisible();
+  if (await collateral.getAttribute('open') === null) await collateral.locator('summary').click();
   await page.getByLabel(/amount \(tusdc\)/i).fill('100');
   await page.getByRole('button', { name: /^fund collateral$/i }).click();
   await status(/fund market confirmed/i);

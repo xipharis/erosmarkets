@@ -160,6 +160,7 @@ Run from `frontend/` unless noted.
 - Visual diff: the EVM `visual` Playwright project and Solana Journey A write `artifacts/port/CP12/visual/<chain>/layout.json` (+ 1440×900 market and ticket shots); `node scripts/compare-layout.mjs` fails on any x/width difference or any change inside the ticket and writes `report.json`.
 - Both builds: `NEXT_PUBLIC_CHAIN=evm npm run build` and `NEXT_PUBLIC_CHAIN=solana npm run build`.
 - Playwright, EVM: `NEXT_PUBLIC_CHAIN=evm npm run test:e2e`.
+- CI: job `playwright` in `solana-port.yml` runs both (matrix `evm`, `solana`) after the SBF build, with the restored program artifact for Solana, and keeps the Playwright results of a failed run.
 - Playwright, Solana: `npm run test:e2e:solana` (`scripts/solana-e2e.sh`). It starts its own validator stack, builds the app with the local test signer (`EROS_E2E_SOLANA=1`, distDir `.next-solana-e2e`) and runs `e2e/solana/journeys.spec.mjs`:
   - Journey A, read-only.
   - Journey B: faucet, deposit, rest, cancel, fill and close. After each step, the UI is checked against an SDK chain read.
