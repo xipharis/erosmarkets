@@ -95,6 +95,8 @@ export function solanaPolicyMatches(actual: unknown, mode: SignerMode, manifest:
   if (!actual || typeof actual !== "object") return false;
   const policy = actual as SolanaPolicy;
   if (policy.version !== "1.0" || policy.chain_type !== "solana" || !Array.isArray(policy.rules)) return false;
-  const normalized = (rules: SolanaPolicy["rules"]) => rules.map(({ action, method, conditions }) => ({ action, method, conditions }));
+  // Privy stores rules in its own order, and an allow-set has no order: compare the sorted canonical rules, so the
+  // same rules in any order match while any added, missing, repeated or changed rule does not.
+  const normalized = (rules: SolanaPolicy["rules"]) => rules.map(({ action, method, conditions }) => canonical({ action, method, conditions })).sort();
   return canonical(normalized(policy.rules)) === canonical(normalized(expectedSolanaPolicy(mode, manifest, maxPriorityFeeMicroLamports).rules));
 }

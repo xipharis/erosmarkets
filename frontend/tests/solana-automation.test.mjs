@@ -87,6 +87,23 @@ test("solana_delegation_policies_reject_widened_instructions_and_markets", () =>
   assert.equal(solanaPolicyMatches(protect, "protect", manifest, caps.protect), false);
 });
 
+// Privy stores a policy's rules in its own order (observed 2026-12-04 on the owner's app: trade came back as cancel,
+// set_compute_unit_limit, cancel_all, set_compute_unit_price, place_order). Rules are an allow-set, so the order
+// carries no meaning; the set itself must still match exactly.
+test("solana_policy_matches_privy_reordered_rules_but_not_a_different_set", () => {
+  const cap = "0";
+  for (const mode of ["trade", "protect"]) {
+    const policy = expectedSolanaPolicy(mode, manifest, cap);
+    const reordered = structuredClone(policy);
+    reordered.rules = [1, 3, 2, 4, 0].map(i => ({ id: `rule-${i}`, ...policy.rules[i] }));
+    assert.equal(solanaPolicyMatches({ ...reordered, id: "policy", owner_id: null, created_at: 1 }, mode, manifest, cap), true);
+    const swapped = structuredClone(policy); swapped.rules[0] = structuredClone(policy.rules[1]); // same count, one rule twice
+    assert.equal(solanaPolicyMatches(swapped, mode, manifest, cap), false);
+    const doubled = structuredClone(policy); doubled.rules.push(structuredClone(policy.rules[2]));
+    assert.equal(solanaPolicyMatches(doubled, mode, manifest, cap), false);
+  }
+});
+
 test("solana_request_validation_preserves_policy_bounds", () => {
   const input = { chain: "solana", wallet: manifest.configuration.governance, engine: manifest.markets[0].engine,
     previewSlot: "1000", clientNonce: "protection_request_001", action: "placeOrder",
