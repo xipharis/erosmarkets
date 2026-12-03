@@ -25,7 +25,9 @@ const LEASE_WAIT_MS = 45_000, LEASE_POLL_MS = 1_000
 
 const json = (v: unknown) => JSON.stringify(v, (_, x) => (typeof x === 'bigint' ? x.toString() : x))
 
-export type SourceConfig = { rpcUrl: string; manifest: unknown; trusted: ManifestTrust; journalPath: string; chainId: number }
+/** `startSlot`: as in `ChainOnlyConfig`, only for a private validator that no longer has the history before it;
+ *  it must be at or after the deployment and is refused while older history is still available. */
+export type SourceConfig = { rpcUrl: string; manifest: unknown; trusted: ManifestTrust; journalPath: string; chainId: number; startSlot?: number }
 
 /**
  * An engine-only deployment (no oracle, so no CP09 manifest), as the CP06 scenarios deploy: every value still comes
@@ -68,11 +70,18 @@ export class ChainSource {
     const chain = createSolanaChain({ rpcUrl: config.rpcUrl, signer: createNoopSigner(READ_ONLY), commitment: 'finalized' })
     const journal = new SolanaTxJournal({ path: config.journalPath, identity: { genesisHash: manifest.genesisHash, role: CONSUMER, payer: READ_ONLY }, budget: READ_ONLY_BUDGET })
     const programs = [want.engine, want.oracle, want.venue]
+    const start = config.startSlot
+    if (start !== undefined) {
+      const deployed = Math.max(...(['engine', 'oracle', 'venue'] as const).map((k) => Number(manifest.programs[k].deploySlot)))
+      const first = Number(await rpc.getFirstAvailableBlock().send())
+      if (!Number.isSafeInteger(start) || start < deployed) throw new Error('indexer: --start-slot is before the deployment')
+      if (start !== first) throw new Error(`indexer: --start-slot must be the first available block (${first}); older history would be skipped`)
+    }
     const scanners = programs.map((p, i) => new ProgramEventScanner({
       rpc, chain, journal, programAddress: address(p), consumer: CONSUMER,
-      startSlot: BigInt(manifest.programs[(['engine', 'oracle', 'venue'] as const)[i]!].deploySlot),
+      startSlot: BigInt(start ?? manifest.programs[(['engine', 'oracle', 'venue'] as const)[i]!].deploySlot),
     }))
-    return new ChainSource(rpc, manifest, env, journal, scanners, programs)
+    return new ChainSource(rpc, start === undefined ? manifest : { ...manifest, deploySlot: String(start) } as SolanaManifest, env, journal, scanners, programs)
   }
 
   static async openChainOnly(config: ChainOnlyConfig): Promise<ChainSource> {

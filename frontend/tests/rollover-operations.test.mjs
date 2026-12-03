@@ -49,7 +49,7 @@ function harness() {
       assert.equal(address, owner); writes.push(...actions);
     } }) },
     "@/lib/units": { qToMoney: () => ({ usdc: "0.00" }), lotsToClaims: String },
-    "./wallet": { useOwner: () => ({ address: owner, wrongChain: false }) },
+    "./wallet": { useOwner: () => ({ address: owner, wrongChain: false }) }, "@/components/wallet": { useOwner: () => ({ address: owner, wrongChain: false }) },
     "./ui": { Button: "button", Row: "row" },
     "./tx-feedback": { TxFeedback: "feedback" },
     "@/lib/read-errors": { isContractRevert: error => error.contractRevert === true },

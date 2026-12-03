@@ -5,7 +5,7 @@ import { useQuery } from "@tanstack/react-query";
 import type { Address } from "viem";
 import { engineAbi } from "@/abi/engine";
 import { chain } from "@/config/chain";
-import { client } from "./public-client";
+import { client } from "@/lib/public-client";
 import { canonicalRead } from "./deployment-check";
 import type { HistorySnapshot } from "./history";
 import { historyPositionFills } from "./history-direction";

@@ -369,6 +369,13 @@ async function handle(req: Input) {
     common = ['--quiet', '--ledger', ledger, '--bind-address', host, '--rpc-port', String(port), '--slots-per-epoch', '2000000',
       // One private epoch holds the CP06 scenarios' 7-day warp (2.5 slots/s); a warp may not leave the epoch.
       '--mint', payer, '--faucet-port', String(port + 2), '--gossip-port', String(port + 3), '--dynamic-port-range', `${port + 8}-${port + 39}`];
+    // Opt-in (CP12 dev stack): the test validator keeps only 10,000 shreds (~150 busy slots) by default, too few for an
+    // indexer to follow; the dev stack raises it. Unset for every test run, so test behaviour is unchanged.
+    const shreds = process.env.EROS_VALIDATOR_LEDGER_SHREDS;
+    if (shreds !== undefined) {
+      if (!/^[1-9]\d{0,8}$/.test(shreds)) throw new Error('EROS_VALIDATOR_LEDGER_SHREDS must be a positive shred count');
+      common.push('--limit-ledger-size', shreds);
+    }
     for (const name of ['eros_native', 'eros_engine', 'eros_oracle', 'eros_venue']) {
       const id = pubkey(parse(readFileSync(join(solana, 'idl', name + '.json'), 'utf8')).address);
       const file = join(solana, 'target/deploy', name + '.so');

@@ -4,7 +4,9 @@ import { readFileSync } from 'node:fs';
 import ts from 'typescript';
 import { QueryClient } from '@tanstack/react-query';
 import { zeroAddress, zeroHash } from 'viem';
-import { client } from '../src/lib/public-client.ts';
+import { createRequire } from 'node:module';
+// The code under test imports `@/lib/public-client`; load that same module instance so the test's stubs apply to it.
+const { client } = createRequire(import.meta.url)('@/lib/public-client');
 import { readPinned, pinnedReadCurrent } from '../src/lib/pinned-read.ts';
 
 // Register queries from actual production components, replacing rendering and
@@ -20,7 +22,7 @@ function options(file, name, props, count = 1) {
     viem: { zeroAddress, zeroHash, parseAbi: value => value },
     '@/lib/reads': { client }, '@/lib/pinned-read': { readPinned, pinnedReadCurrent },
     '@/lib/tx': { useTx: () => ({ state: { status: 'idle' } }) },
-    './wallet': { useOwner: () => ({ address: props.owner ?? zeroAddress }) },
+    './wallet': { useOwner: () => ({ address: props.owner ?? zeroAddress }) }, '@/components/wallet': { useOwner: () => ({ address: props.owner ?? zeroAddress }) },
     '@/config/deployment': { deployment: { oracle: { resolutionOracle: zeroAddress } } },
     '@/lib/oracle-actions': { ORACLE_ACTIONS: [] }, './feedback': { useFieldErrors: () => ({}) },
     '@/lib/capabilities': { verifiedProfile: () => ({}) },
@@ -77,7 +79,7 @@ test('an archived oracle action signs against the oracle carried by its verified
     viem: { zeroAddress, zeroHash, parseAbi: value => value },
     '@/lib/pinned-read': { readPinned, pinnedReadCurrent }, '@/lib/reads': { client },
     '@/lib/tx': { useTx: () => ({ state: { status: 'idle' }, run: async (...args) => { calls.push(args); } }) },
-    './wallet': { useOwner: () => ({ address: owner, wrongChain: false }) },
+    './wallet': { useOwner: () => ({ address: owner, wrongChain: false }) }, '@/components/wallet': { useOwner: () => ({ address: owner, wrongChain: false }) },
     '@/config/deployment': { deployment: { oracle: { resolutionOracle: zeroAddress } } },
     '@/lib/oracle-actions': { ORACLE_ACTIONS: [['finalizeMarket', 'Finalize']] },
     './feedback': { useFieldErrors: () => ({}) }, './ui': { Button: 'button' },

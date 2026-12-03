@@ -4,6 +4,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useHead } from "@/lib/reads";
 import { WalletButton } from "@/components/wallet";
+import { networkLabel } from "@/config/chain";
 import { cx } from "./ui";
 import { BrandImage } from "./brand-image";
 
@@ -20,7 +21,7 @@ function HeadIndicator() {
   const stale = head.data ? Date.now() - head.data.at > 10_000 : false;
   const down = head.isError && !head.data;
   return (
-    <div className="label hidden items-center gap-2 text-fg-3 lg:flex" title="Connection to Monad testnet">
+    <div className="label hidden items-center gap-2 text-fg-3 lg:flex" title={`Connection to ${networkLabel}`}>
       <span
         className={cx(
           "relative h-2 w-2",
@@ -29,7 +30,7 @@ function HeadIndicator() {
         )}
         aria-hidden
       />
-      <span>{down ? "RPC unreachable" : stale ? "RPC lagging" : "Monad testnet"}</span>
+      <span>{down ? "RPC unreachable" : stale ? "RPC lagging" : networkLabel}</span>
     </div>
   );
 }

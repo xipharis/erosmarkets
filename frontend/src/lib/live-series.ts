@@ -1,6 +1,6 @@
 import { parseAbiItem, type Address, type Hex } from "viem";
 import { LOG_BLOCK_CAP } from "@/config/chain";
-import { client } from "./public-client";
+import { client } from "@/lib/public-client";
 
 export type Point = { t: number; v: number; block: bigint; valid?: boolean };
 export type Trade = { t: number; tick: number; size: bigint; block: bigint; tx: Hex };

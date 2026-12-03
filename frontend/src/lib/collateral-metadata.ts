@@ -1,6 +1,6 @@
 import { parseAbi, type Address } from "viem";
 import { engineAbi } from "@/abi/engine";
-import type { client as publicClient } from "./public-client";
+import type { client as publicClient } from "@/lib/public-client";
 
 const metadataAbi = parseAbi(["function decimals() view returns (uint8)", "function symbol() view returns (string)", "function token() view returns (address)"]);
 type Assets = { vault: Address; token: Address; decimals: number; symbol: string };

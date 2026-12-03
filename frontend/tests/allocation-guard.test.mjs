@@ -5,7 +5,9 @@ import ts from "typescript";
 import { allocationBlocker, validateAllocation } from "../src/lib/allocation-guard.ts";
 import { amountWithinBalance, atomsToInput, canClaim, fundingPlan } from "../src/lib/funds.ts";
 import { atomsToUsdc, parseUsdcToAtoms } from "../src/lib/units.ts";
-import { client } from "../src/lib/public-client.ts";
+import { createRequire } from "node:module";
+// The code under test imports `@/lib/public-client`; load that same module instance so the test's stubs apply to it.
+const { client } = createRequire(import.meta.url)("@/lib/public-client");
 import { releaseRejection } from "../src/lib/enums.ts";
 
 const engine = `0x${"1".repeat(40)}`, owner = `0x${"2".repeat(40)}`;
@@ -67,7 +69,7 @@ function actions({ mode = "Fund", market = ready, read = async () => ready, free
     "@/lib/collateral-queries": { releasePreviewOptions: () => ({}) },
     "@/lib/pinned-read": { pinnedReadCurrent: () => !!releasePreview },
     "@/lib/tx": { useTx: () => ({ state: { status: "idle" }, run: async (_owner, value) => { calls.push(...value); } }) },
-    "./wallet": { useOwner: () => ({ address: owner, wrongChain: false }) },
+    "./wallet": { useOwner: () => ({ address: owner, wrongChain: false }) }, "@/components/wallet": { useOwner: () => ({ address: owner, wrongChain: false }) },
     "./ui": { Button: "button", cx: (...values) => values.filter(Boolean).join(" ") },
     "./feedback": { useFieldErrors: () => ({ props: () => ({}), errorId: () => "amount-error", message: () => "" }) },
   };

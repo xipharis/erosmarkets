@@ -1,4 +1,4 @@
-import { defineChain } from "viem";
+import { defineChain, isAddress } from "viem";
 import { monadTestnet as base } from "viem/chains";
 import { deployment } from "./deployment";
 
@@ -16,6 +16,10 @@ export const chain = defineChain({
 });
 
 /** Public RPC log reads are capped at 100 blocks. */
+/** True for a well-formed market (engine) address on this chain. */
+export const isEngineAddress = (a: string) => isAddress(a);
+/** The network name shown in the header and footer. */
+export const networkLabel = "Monad testnet";
 export const LOG_BLOCK_CAP = 100n;
 
 export const explorerAddress = (a: string) => `${EXPLORER_URL}/address/${a}`;

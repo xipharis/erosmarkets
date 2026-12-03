@@ -1,6 +1,6 @@
 import type { Address } from "viem";
 import { engineAbi } from "@/abi/engine";
-import { client } from "./public-client";
+import { client } from "@/lib/public-client";
 import { PublicError } from "./public-error";
 
 type AllocationState = {

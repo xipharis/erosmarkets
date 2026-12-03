@@ -10,7 +10,7 @@ type Manifest = { cluster: string; genesisHash: string; programs: Record<string,
 type RpcRequest = { jsonrpc: "2.0"; id: number | string; method: string; params: unknown[] };
 
 const READS = new Set([
-  "getAccountInfo", "getMultipleAccounts", "getBalance", "getTokenAccountBalance", "getSlot", "getBlockHeight", "getBlockTime",
+  "getAccountInfo", "getMultipleAccounts", "getBalance", "getTokenAccountBalance", "getTokenSupply", "getSlot", "getBlockHeight", "getBlockTime",
   "getLatestBlockhash", "isBlockhashValid", "getSignatureStatuses", "getTransaction", "getGenesisHash", "getEpochInfo",
   "getRecentPrioritizationFees", "getFeeForMessage", "getMinimumBalanceForRentExemption", "simulateTransaction",
 ]);

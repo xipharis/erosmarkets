@@ -1,6 +1,6 @@
 import { parseAbi, type Address } from "viem";
 import { engineAbi } from "@/abi/engine";
-import { client } from "./public-client";
+import { client } from "@/lib/public-client";
 import { readPinned } from "./pinned-read";
 
 export const reserveAbi = parseAbi(["function shares(address) view returns (uint256)", "function noticedShares(address) view returns (uint256)", "function noticeAt(address) view returns (uint64)", "function preparedAtoms(address) view returns (uint256)", "function maxRedeem(address) view returns (uint256)", "function holderCount() view returns (uint256)", "function totalShares() view returns (uint256)", "function notice()"]);

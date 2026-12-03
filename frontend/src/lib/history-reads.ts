@@ -2,7 +2,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { chain } from "@/config/chain";
 import { INDEXER_URL, readHistory } from "./history";
-import { readAssets } from "./market-discovery";
+import { readAssets } from "@/lib/market-discovery";
 import type { Address } from "viem";
 
 export function useHistory(engine: string, owner?: string, trader?: number, block?: bigint) {

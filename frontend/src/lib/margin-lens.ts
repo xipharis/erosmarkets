@@ -1,5 +1,5 @@
 import { marginLensAbi, marginLensCode } from "@/abi/marginLens";
-import { client } from "./public-client";
+import { client } from "@/lib/public-client";
 import { canonicalRead } from "./deployment-check";
 import type { RiskParams } from "./capabilities";
 

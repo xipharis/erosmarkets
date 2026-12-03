@@ -1,5 +1,5 @@
 import { isAddress, type Address, type Hex } from "viem";
-import { client } from "./public-client";
+import { client } from "@/lib/public-client";
 import { marketRegistryAbi } from "@/abi/marketRegistry";
 import { deployment, manifestForEngine, marketByEngine, markets, oracleMarkets, type MarketManifest } from "@/config/deployment";
 import { INDEXER_URL, indexerQuery } from "./history";

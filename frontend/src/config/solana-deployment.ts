@@ -6,7 +6,15 @@ import metadata from "./market-metadata.solana.json";
 
 const parsed = solanaManifest();
 /** `chainId` is the indexer label (see `solana-chain.ts`), so `lib/history`'s deployment binding works unchanged. */
-export const publicManifest = { ...parsed, chainId: Number(process.env.NEXT_PUBLIC_SOLANA_CHAIN_ID || 0) };
+export const publicManifest = { ...parsed, chainId: Number(process.env.NEXT_PUBLIC_SOLANA_CHAIN_ID || 0),
+  /** The EVM manifest's `contracts`, for the roles that exist on Solana: the engine program holds collateral in its
+   * vault PDA (SD-09), the oracle program and its registry PDA replace ResolutionOracle and MarketRegistry. */
+  contracts: {
+    CollateralVault: { address: parsed.pdas.collateralVault },
+    CollateralToken: { address: parsed.mints.collateral.address },
+    MarketRegistry: { address: parsed.pdas.registry },
+    ResolutionOracle: { address: parsed.programs.oracle.address },
+  } };
 export const deploymentManifests = [publicManifest];
 export function manifestForEngine(engine: string) {
   return deploymentManifests.find((m) => m.markets.some((x) => x.engine === engine));

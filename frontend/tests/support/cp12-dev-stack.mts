@@ -30,7 +30,7 @@ import { LOADER_V3_PROGRAM_ADDRESS, getExtendProgramInstruction } from '@solana-
 import { ADDRESS_LOOKUP_TABLE_PROGRAM_ADDRESS, getAddressLookupTableDecoder, getCreateLookupTableInstructionAsync,
   getExtendLookupTableInstruction } from '@solana-program/address-lookup-table';
 import { runManifestRoundTrip } from '../../../solana/clients/test/manifest-roundtrip.ts';
-import { decodeEngineServiceState } from '@eros/solana-clients/layouts';
+import { decodeBookOrders, decodeEngineServiceState } from '@eros/solana-clients/layouts';
 import { ed25519Instruction, signObservation } from '@eros-oracle/oracle-sdk/solana';
 import { solanaTrader } from '../../src/lib/solana/trader.ts';
 import { computeUnitLimitFor, simulateInstructions, simulateView } from '../../src/lib/solana/simulate.ts';
@@ -81,6 +81,17 @@ const keep = async () => {
     }
   }
   if (!activated) activated = await tryKeep(engine.getActivatePricingInstruction(trader.core));
+};
+// Resting orders belong to one market order epoch; after a rollover the old quotes no longer count, so re-post any
+// side that has no live order on the current epoch (same 500-lot quotes at 480 / 520).
+const requote = async () => {
+  const [m, b] = await Promise.all([address(f.market.market), trader.accounts.book].map((a) =>
+    rpc.getAccountInfo(a, { encoding: 'base64', commitment: 'confirmed' }).send()));
+  if (!m.value || !b.value) return;
+  const epoch = decodeEngineServiceState(engine.getMarketAccountDecoder().decode(Buffer.from(m.value.data[0], 'base64')).engine).marketOrderEpoch;
+  const live = decodeBookOrders(Buffer.from(b.value.data[0], 'base64')).filter((o) => o.marketEpoch === epoch);
+  if (!live.some((o) => o.isBuy)) await sendSized([trader.placeOrder({ kind: 2, isBuy: true, reduceOnly: false, tick: 480, size: 500n, maxFills: 8, expirySlot: 0n })]);
+  if (!live.some((o) => !o.isBuy)) await sendSized([trader.placeOrder({ kind: 2, isBuy: false, reduceOnly: false, tick: 520, size: 500n, maxFills: 8, expirySlot: 0n })]);
 };
 const sample = () => tryKeep(engine.getSamplePerpInstruction({ ...trader.core, book: trader.accounts.book }));
 
@@ -193,5 +204,5 @@ for (;;) {
   if (rounds === 0 || rounds % 30 === 0) log(`round ${rounds}: mark ${ready ? 'available' : 'not yet'}; rpc ${f.rpcUrl}; control ${controlUrl}`);
   rounds++;
   await new Promise((ok) => setTimeout(ok, 10_000));
-  try { await observe(await chainNow()); await keep(); await sample(); } catch (e) { log('keeping failed (retrying):', (e as Error).message); }
+  try { await observe(await chainNow()); await keep(); await requote(); await sample(); } catch (e) { log('keeping failed (retrying):', (e as Error).message); }
 }

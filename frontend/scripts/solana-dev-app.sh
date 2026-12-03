@@ -11,9 +11,19 @@ control="$(node -p "require('$stack').controlUrl")"
 registry="$(node -p "require('$dev/public-manifest.solana.json').pdas.registry")"
 label="${SOLANA_CHAIN_LABEL:-7565165}"   # the indexer's numeric chain label (CP11 local tests use the same)
 port_indexer="${INDEXER_PORT:-42069}"
+# The index belongs to one local chain: a restarted validator is a new chain (new genesis), so its index starts fresh.
+genesis="$(node -p "require('$stack').genesisHash")"
+if [ "$(cat "$dev/index.genesis" 2>/dev/null)" != "$genesis" ]; then
+  rm -f "$dev"/journal.sqlite* "$dev"/index.sqlite*
+  echo "$genesis" > "$dev/index.genesis"
+fi
+# A private test validator keeps a bounded ledger (solana-dev-stack.sh raises the limit) and deletes older blocks, so
+# the indexer starts at the first block still available (it refuses any other start); earlier prices are not charted.
+first="$(curl -s "$rpc" -H 'content-type: application/json' -d '{"jsonrpc":"2.0","id":1,"method":"getFirstAvailableBlock"}' | node -pe 'JSON.parse(require("fs").readFileSync(0,"utf8")).result')"
+start=(); [ "$first" -gt 0 ] && start=(--start-slot "$first")
 node24="$root/packages/pricefeed/node_modules/node/bin/node"  # node:sqlite needs the pinned Node 24
 ( cd "$root/solana/indexer" && exec "$node24" --import tsx src/main.ts --rpc "$rpc" --manifest "$dev/public-manifest.solana.json" \
-    --trust "$dev/trust.json" --chain-id "$label" --journal "$dev/journal.sqlite" --db "$dev/index.sqlite" --port "$port_indexer" ) \
+    --trust "$dev/trust.json" --chain-id "$label" --journal "$dev/journal.sqlite" --db "$dev/index.sqlite" --port "$port_indexer" "${start[@]}" ) \
   > "$dev/indexer.log" 2>&1 &
 indexer=$!
 trap 'kill $indexer 2>/dev/null' EXIT

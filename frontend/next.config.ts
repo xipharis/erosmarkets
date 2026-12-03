@@ -44,6 +44,9 @@ if (process.env.NEXT_PUBLIC_CHAIN === "solana") {
     "@/config/deployment": "src/config/solana-deployment.ts",
     "@/config/chain": "src/config/solana-chain.ts",
     "@/lib/reads": "src/lib/solana/reads.ts",
+    "@/lib/public-client": "src/lib/solana/public-client.ts",
+    "@/lib/market-discovery": "src/lib/solana/market-discovery.ts",
+    "@/server/price-history": "src/server/solana-price-history.ts",
     "@/components/providers": "src/components/solana/providers.tsx",
     "@/components/wallet": "src/components/solana/wallet.tsx",
     "@/components/wallet-tools": "src/components/solana/wallet-tools.tsx",
@@ -57,9 +60,9 @@ const config: NextConfig = {
   // The risk SDK lives outside this app (packages/risk-sdk); allow compiling it in place.
   turbopack: {
     root: repoRoot,
-    // Turbopack resolves aliases relative to its root (the repository); webpack below takes absolute paths.
+    // Turbopack resolves "./" aliases relative to this app directory; webpack below takes absolute paths.
     resolveAlias: { "@eros/risk-sdk": "../packages/risk-sdk/src/index.ts", ...e2eAliases,
-      ...Object.fromEntries(Object.entries(e2eAliases).filter(([name]) => name.startsWith("@/")).map(([name, file]) => [name, `./${path.relative(repoRoot, file)}`])) },
+      ...Object.fromEntries(Object.entries(e2eAliases).filter(([name]) => name.startsWith("@/")).map(([name, file]) => [name, `./${path.relative(__dirname, file)}`])) },
   },
   outputFileTracingRoot: repoRoot,
   reactStrictMode: true,
@@ -72,7 +75,7 @@ const config: NextConfig = {
     // Replace these exact requests before resolution so the test build cannot
     // silently connect the production provider or deployment to a local RPC.
     if (process.env.NEXT_PUBLIC_CHAIN === "solana") config.plugins.push(new webpack.NormalModuleReplacementPlugin(
-      /^@\/(?:config\/(?:deployment|chain)|lib\/reads|components\/(?:providers|wallet|wallet-tools))$/,
+      /^@\/(?:config\/(?:deployment|chain)|lib\/(?:reads|public-client|market-discovery)|server\/price-history|components\/(?:providers|wallet|wallet-tools))$/,
       (resource: { request: string }) => { resource.request = e2eAliases[resource.request]; },
     ));
     if (e2eManifest) config.plugins.push(new webpack.NormalModuleReplacementPlugin(

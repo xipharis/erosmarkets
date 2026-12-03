@@ -1,3 +1,4 @@
+import { isAddress as isSolanaAddress } from "@solana/kit";
 // CP12: the Solana build's `@/config/chain` (selected by next.config when NEXT_PUBLIC_CHAIN=solana). Same exports
 // as `config/chain.ts`. `chain.id` is the CAIP-2 style cluster name, used where the EVM app keys storage by chain.
 import { SOLANA_READ_RPC, solanaLinks, solanaManifest } from "./solana";
@@ -15,3 +16,7 @@ export const chain = { id: SOLANA_CHAIN_LABEL, name: manifest.cluster === "devne
 export const LOG_BLOCK_CAP = 100n;
 export const explorerAddress = (a: string) => solanaLinks().address(a);
 export const explorerTx = (h: string) => solanaLinks().tx(h);
+/** The network name shown in the header and footer. */
+export const networkLabel: string = chain.name;
+/** True for a well-formed market (engine) address on this chain (base58, 32 bytes). */
+export const isEngineAddress = (a: string) => isSolanaAddress(a);

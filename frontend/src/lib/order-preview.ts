@@ -1,6 +1,6 @@
 import type { Address } from "viem";
 import { engineAbi } from "@/abi/engine";
-import { client } from "./public-client";
+import { client } from "@/lib/public-client";
 import type { MarketSnapshot, TraderSnapshot } from "@/lib/reads";
 import { pinnedReadCurrent, readPinned } from "./pinned-read";
 
