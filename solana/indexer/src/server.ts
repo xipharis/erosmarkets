@@ -22,14 +22,17 @@ export function serve(api: Api, port: number, host = '127.0.0.1'): Promise<Serve
     })
     req.on('end', async () => {
       if (res.writableEnded) return
-      let body: { query?: unknown; variables?: unknown }
+      let body: { query?: unknown; variables?: unknown; operationName?: unknown }
       try { body = JSON.parse(Buffer.concat(chunks).toString('utf8')) } catch {
         res.writeHead(400, { 'content-type': 'application/json' }).end(JSON.stringify({ errors: [{ message: 'invalid JSON body' }] })); return
       }
       if (typeof body.query !== 'string') {
         res.writeHead(400, { 'content-type': 'application/json' }).end(JSON.stringify({ errors: [{ message: 'query is required' }] })); return
       }
-      const result = await api.execute(body.query, (body.variables ?? {}) as Record<string, unknown>)
+      if (body.operationName != null && typeof body.operationName !== 'string') {
+        res.writeHead(400, { 'content-type': 'application/json' }).end(JSON.stringify({ errors: [{ message: 'operationName must be a string' }] })); return
+      }
+      const result = await api.execute(body.query, (body.variables ?? {}) as Record<string, unknown>, body.operationName ?? undefined)
       res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify(result))
     })
   })

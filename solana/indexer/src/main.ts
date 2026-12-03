@@ -81,6 +81,16 @@ export async function prepareStores(args: Pick<Args, 'store' | 'journal' | 'repl
   return true
 }
 
+/** Waits `ms` or until `signal` aborts, whichever is first; leaves no listener behind either way (one per poll). */
+export function pause(ms: number, signal: AbortSignal): Promise<void> {
+  if (signal.aborted) return Promise.resolve()
+  return new Promise((ok) => {
+    const done = () => { clearTimeout(timer); signal.removeEventListener('abort', done); ok() }
+    const timer = setTimeout(done, ms)
+    signal.addEventListener('abort', done, { once: true })
+  })
+}
+
 export async function run(args: Args, log: (s: string) => void = (s) => console.log(s)) {
   const config = {
     rpcUrl: args.rpc, manifest: JSON.parse(readFileSync(args.manifest, 'utf8')), trusted: JSON.parse(readFileSync(args.trust, 'utf8')),
@@ -101,7 +111,7 @@ export async function run(args: Args, log: (s: string) => void = (s) => console.
       const r = await projector.round(round)
       log(`indexer: finalized ${round.finalizedSlot} head ${round.headSlot}: applied ${r.applied}, tentative ${r.tentative}, rolled back ${r.rolledBack}`)
       if (args.once) break
-      await new Promise((ok) => { const t = setTimeout(ok, args.intervalMs); stop.signal.addEventListener('abort', () => { clearTimeout(t); ok(null) }, { once: true }) })
+      await pause(args.intervalMs, stop.signal)
     } while (!stop.signal.aborted)
   } finally {
     process.off('SIGINT', abort); process.off('SIGTERM', abort)

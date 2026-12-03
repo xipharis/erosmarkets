@@ -561,7 +561,7 @@ Status values: `proposed` (chosen by the agent, conservative, no approval needed
   - **Trust:** `ensureDeployment` runs the CP09 verifier (`verifySolanaManifest`) with the reviewed manifest's own program pins and lookup tables, as EVM checks against its reviewed manifest.
 - **Spec:** none (frontend only; economics unchanged).
 - **Tests:** `generated_client_listing_layout_matches_canonical_rust` (CP12: the book, trader and listing layouts the reads decode), with the frontend tests `frontend/tests/solana-ui-calls.test.mjs` (real validator: funding without approve, validate at the current slot, rest and cancel) and `frontend/tests/solana-ticket-preview.test.mjs`.
-- **Approval:** pending owner review. **Status:** proposed.
+- **Approval:** **yes**. The owner approved this delta on 2026-12-04. **Status:** approved.
 
 ### SD-45 · Native spot terminal on OpenBook: settle, crank and a limit-price slippage bound
 - **EVM:** the spot terminal trades the YES/NO tokens on Kuru: market orders take `minAmountOut` and settle wallet-to-wallet after an ERC-20 approve; limit orders rest in Kuru's margin account (deposit first) and fills credit it at once; "Move Kuru balance to wallet" withdraws.
@@ -572,4 +572,4 @@ Status values: `proposed` (chosen by the agent, conservative, no approval needed
   - **No approvals:** the owner signs each transfer. Wallet safety additionally allows the pinned OpenBook program when the manifest names the native program.
 - **Spec:** none (frontend only; economics and units unchanged).
 - **Tests:** `openbook_instructions_match_official_sdk` (CP12: instructions equal the official OpenBook SDK), `spot_terminal_openbook_workflow_on_validator` (CP12: every balance and book level against hand arithmetic, including the crank).
-- **Approval:** pending owner review. **Status:** proposed.
+- **Approval:** **yes**. The owner approved this delta on 2026-12-04. **Status:** approved.

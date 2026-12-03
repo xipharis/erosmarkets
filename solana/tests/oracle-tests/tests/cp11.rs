@@ -8,7 +8,9 @@
 mod support;
 
 use eros_oracle::instruction as ixn;
-use eros_oracle::{DISPUTE_SEED, LEDGER_WATCHDOG_FLOAT, RESOLUTION_SEED, TREASURY_SEED, TREASURY_TOKEN_SEED};
+use eros_oracle::{
+    DISPUTE_SEED, LEDGER_WATCHDOG_FLOAT, RESOLUTION_SEED, TREASURY_SEED, TREASURY_TOKEN_SEED,
+};
 use serde_json::{json, Value};
 use solana_signer::Signer;
 use std::{cell::RefCell, rc::Rc};
@@ -40,7 +42,10 @@ fn cp11_validator_dispute() {
     w.env.warp_hook = Some(Box::new(move |v, before| {
         if before {
             let s = *seg.borrow();
-            let r = cp11(v, json!({"mode":"index","stateDir":st,"chainId":chain,"segment":s}));
+            let r = cp11(
+                v,
+                json!({"mode":"index","stateDir":st,"chainId":chain,"segment":s}),
+            );
             println!("CP11_SEGMENT:{s}:{r}");
         } else {
             *seg.borrow_mut() += 1;
@@ -78,7 +83,11 @@ fn cp11_validator_dispute() {
         },
         ixn::CloseDispute {},
     );
-    let m = w.env.ok("close_dispute (unrecorded)", std::slice::from_ref(&close), &[]);
+    let m = w.env.ok(
+        "close_dispute (unrecorded)",
+        std::slice::from_ref(&close),
+        &[],
+    );
     assert_eq!(m.return_data.data, [0]);
     w.deposit(LEDGER_WATCHDOG_FLOAT, TEAM_BOND);
     let dispute = |who: &Pk| {
@@ -102,7 +111,8 @@ fn cp11_validator_dispute() {
     let stranger = kp();
     w.env.fund(stranger.pubkey(), 10_000_000_000);
     let i = dispute(&stranger.pubkey());
-    w.env.fails("dispute (stranger)", &[i], &[&stranger], "Unauthorized");
+    w.env
+        .fails("dispute (stranger)", &[i], &[&stranger], "Unauthorized");
     let wd = w.watchdog.insecure_clone();
     let gov = w.env.governance.insecure_clone();
     let limit = ix(
@@ -113,27 +123,44 @@ fn cp11_validator_dispute() {
             event_authority: event_authority(),
             program: id(),
         },
-        ixn::SetLimits { max_per_market: 3 * BOND, max_open_disputes: 0 },
+        ixn::SetLimits {
+            max_per_market: 3 * BOND,
+            max_open_disputes: 0,
+        },
     );
     w.env.ok("disable new disputes", &[limit], &[&gov]);
     let i = dispute(&wd.pubkey());
-    w.env.fails("dispute at open limit", &[i], &[&wd], "TooManyOpenDisputes");
+    w.env
+        .fails("dispute at open limit", &[i], &[&wd], "TooManyOpenDisputes");
     w.set_limits(3 * BOND);
     let i = dispute(&wd.pubkey());
     w.env.ok("dispute_via_venue", &[i], &[&wd]);
-    let m = w.env.ok("close_dispute (unanswered)", std::slice::from_ref(&close), &[]);
+    let m = w.env.ok(
+        "close_dispute (unanswered)",
+        std::slice::from_ref(&close),
+        &[],
+    );
     assert_eq!(m.return_data.data, [0]);
 
     // Unanswered until the void deadline: Final INVALID, the team bond stuck.
     let r: eros_oracle::Resolution = w.env.anchor(&pda(&[RESOLUTION_SEED, &l.id]));
     w.env.set_time(r.void_deadline as i64);
-    w.env.ok("void_market", &[w.outcome_ix(&l, none, tt, ixn::VoidMarket {})], &[]);
+    w.env.ok(
+        "void_market",
+        &[w.outcome_ix(&l, none, tt, ixn::VoidMarket {})],
+        &[],
+    );
     let r: eros_oracle::Resolution = w.env.anchor(&pda(&[RESOLUTION_SEED, &l.id]));
     assert_eq!((r.state, r.outcome, r.final_reason), (10, 3, 3));
     let m = w.env.ok("close_dispute", std::slice::from_ref(&close), &[]);
     assert_eq!(m.return_data.data, [1]);
     let i = dispute(&wd.pubkey());
-    w.env.fails("dispute after assertion expired", &[i], &[&wd], "NoLiveAssertion");
+    w.env.fails(
+        "dispute after assertion expired",
+        &[i],
+        &[&wd],
+        "NoLiveAssertion",
+    );
 
     // The arbiter answers false later; the venue settles to the treasury; skim credits it.
     let arb = w.arbiter.insecure_clone();
@@ -149,7 +176,9 @@ fn cp11_validator_dispute() {
             },
             None,
         ),
-        data: anchor_lang::InstructionData::data(&eros_venue::instruction::ArbiterResolve { truthful: false }),
+        data: anchor_lang::InstructionData::data(&eros_venue::instruction::ArbiterResolve {
+            truthful: false,
+        }),
     };
     w.env.ok("arbiter_resolve", &[i], &[&arb]);
     let usdc = w.env.usdc;
@@ -181,16 +210,27 @@ fn cp11_validator_dispute() {
         ixn::Skim {},
     );
     let m = w.env.ok("skim", &[skim], &[]);
-    assert_eq!(m.return_data.data, (2 * TEAM_BOND - TEAM_BOND / 2).to_le_bytes());
+    assert_eq!(
+        m.return_data.data,
+        (2 * TEAM_BOND - TEAM_BOND / 2).to_le_bytes()
+    );
 
     // The end: catch up on the last segment and dump the database.
     w.env.warp_hook = None;
     let s = *segment.borrow();
     let v = w.env.validator.as_mut().unwrap();
-    let r = cp11(v, json!({"mode":"index","stateDir":state,"chainId":chain,"segment":s}));
+    let r = cp11(
+        v,
+        json!({"mode":"index","stateDir":state,"chainId":chain,"segment":s}),
+    );
     println!("CP11_SEGMENT:{s}:{r}");
     let q = cp11(v, json!({"mode":"query","stateDir":state,"chainId":chain}));
-    let hex = |b: &[u8]| format!("0x{}", b.iter().map(|x| format!("{x:02x}")).collect::<String>());
+    let hex = |b: &[u8]| {
+        format!(
+            "0x{}",
+            b.iter().map(|x| format!("{x:02x}")).collect::<String>()
+        )
+    };
     println!(
         "CP11_DISPUTE:{}",
         json!({

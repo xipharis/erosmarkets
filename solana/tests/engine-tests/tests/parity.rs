@@ -70,7 +70,11 @@ impl Run {
     /// The actor's keypair and token account (created on first use, empty).
     fn actor(&mut self, w: u64) -> (Keypair, Pk) {
         if !self.actors.contains_key(&w) {
-            let (kp, token) = if self.env.validator.is_some() { self.env.wallet(0) } else { self.env.fast_wallet(0) };
+            let (kp, token) = if self.env.validator.is_some() {
+                self.env.wallet(0)
+            } else {
+                self.env.fast_wallet(0)
+            };
             self.actors.insert(w, Actor { kp, token });
         }
         let a = &self.actors[&w];
@@ -83,7 +87,15 @@ impl Run {
             // A real mint_to by the mint authority (no direct account writes on a validator).
             let mint = self.env.mint;
             let auth = self.env.mint_auth.insecure_clone();
-            let ix = anchor_spl::token::spl_token::instruction::mint_to(&anchor_spl::token::spl_token::ID, &mint, token, &auth.pubkey(), &[], atoms).unwrap();
+            let ix = anchor_spl::token::spl_token::instruction::mint_to(
+                &anchor_spl::token::spl_token::ID,
+                &mint,
+                token,
+                &auth.pubkey(),
+                &[],
+                atoms,
+            )
+            .unwrap();
             self.env.ok("spl:mint_to", &[ix], &[&auth]);
             return;
         }
@@ -747,7 +759,11 @@ fn every_scenario_runs_on_the_program_and_meets_its_checkpoints() {
 
 /// One CP11 indexer request to the validator driver (op "cp11"); returns the runner's public result.
 fn cp11(env: &mut Env, request: Value) -> Value {
-    env.validator.as_mut().expect("CP11 needs the validator").call(serde_json::json!({"op":"cp11", "request":request}))["result"].clone()
+    env.validator
+        .as_mut()
+        .expect("CP11 needs the validator")
+        .call(serde_json::json!({"op":"cp11", "request":request}))["result"]
+        .clone()
 }
 
 /// CP11: the CP06 `halt_payout_chunks_claim_once` scenario on a private Agave validator with the indexer attached.
@@ -769,22 +785,49 @@ fn cp11_validator_scenario() {
         std::fs::create_dir_all(dir).unwrap();
         std::fs::set_permissions(dir, std::fs::Permissions::from_mode(0o700)).unwrap();
     }
-    let (state, replay) = (state.to_string_lossy().to_string(), replay.to_string_lossy().to_string());
+    let (state, replay) = (
+        state.to_string_lossy().to_string(),
+        replay.to_string_lossy().to_string(),
+    );
     let chain = 1; // a private local cluster
     let mut segment = 0;
     let lines = run_scenario_with(&sc, &mut |env, phase| match phase {
         Phase::BeforeWarp => {
-            let crash = cp11(env, serde_json::json!({"mode":"crash","stateDir":state,"chainId":chain,"segment":0,"after":3}));
-            let index = cp11(env, serde_json::json!({"mode":"index","stateDir":state,"chainId":chain,"segment":0}));
-            let rerun = cp11(env, serde_json::json!({"mode":"replay","stateDir":state,"replayDir":replay,"chainId":chain}));
-            let q = cp11(env, serde_json::json!({"mode":"query","stateDir":state,"replayDir":replay,"chainId":chain}));
-            println!("CP11_REPLAY:{}", serde_json::json!({"crash":crash,"index":index,"replay":rerun,"tables":q["tables"],"replayTables":q["replayTables"]}));
+            let crash = cp11(
+                env,
+                serde_json::json!({"mode":"crash","stateDir":state,"chainId":chain,"segment":0,"after":3}),
+            );
+            let index = cp11(
+                env,
+                serde_json::json!({"mode":"index","stateDir":state,"chainId":chain,"segment":0}),
+            );
+            let rerun = cp11(
+                env,
+                serde_json::json!({"mode":"replay","stateDir":state,"replayDir":replay,"chainId":chain}),
+            );
+            let q = cp11(
+                env,
+                serde_json::json!({"mode":"query","stateDir":state,"replayDir":replay,"chainId":chain}),
+            );
+            println!(
+                "CP11_REPLAY:{}",
+                serde_json::json!({"crash":crash,"index":index,"replay":rerun,"tables":q["tables"],"replayTables":q["replayTables"]})
+            );
         }
         Phase::AfterWarp => segment += 1,
         Phase::End => {
-            let index = cp11(env, serde_json::json!({"mode":"index","stateDir":state,"chainId":chain,"segment":segment}));
-            let q = cp11(env, serde_json::json!({"mode":"query","stateDir":state,"chainId":chain}));
-            println!("CP11_FINAL:{}", serde_json::json!({"index":index,"segment":segment,"tables":q["tables"],"graphql":q["graphql"]}));
+            let index = cp11(
+                env,
+                serde_json::json!({"mode":"index","stateDir":state,"chainId":chain,"segment":segment}),
+            );
+            let q = cp11(
+                env,
+                serde_json::json!({"mode":"query","stateDir":state,"chainId":chain}),
+            );
+            println!(
+                "CP11_FINAL:{}",
+                serde_json::json!({"index":index,"segment":segment,"tables":q["tables"],"graphql":q["graphql"]})
+            );
         }
     });
     println!("CP11_LINES:{}", serde_json::to_string(&lines).unwrap());

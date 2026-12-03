@@ -492,7 +492,7 @@ jobs:
           npm test 2>&1 | tee "$RUNNER_TEMP/cp11.tap"
           # A skipped, todo or cancelled journey is not a pass; the pass count catches a suite that silently shrank.
           for line in '# fail 0' '# skipped 0' '# todo 0' '# cancelled 0'; do grep -qx "$line" "$RUNNER_TEMP/cp11.tap"; done
-          test "$(sed -n 's/^# pass //p' "$RUNNER_TEMP/cp11.tap")" -ge 48
+          test "$(sed -n 's/^# pass //p' "$RUNNER_TEMP/cp11.tap")" -ge 50
 
   resolution-validator:
     name: Real panel and CRE simulation (requires CRE_API_KEY)

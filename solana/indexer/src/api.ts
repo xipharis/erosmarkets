@@ -12,7 +12,7 @@ const OPS: Record<string, string> = { _eq: '=', _neq: '<>', _gt: '>', _lt: '<', 
 
 export type Api = {
   schema: GraphQLSchema
-  execute(query: string, variables?: Record<string, unknown>): Promise<ExecutionResult>
+  execute(query: string, variables?: Record<string, unknown>, operationName?: string): Promise<ExecutionResult>
 }
 
 /** The column and field a bool_exp/order_by key names: plain fields by name, object refs as `<name>_id`. */
@@ -146,12 +146,13 @@ export function createApi(store: Store, entities: Entity[]): Api {
 
   return {
     schema,
-    async execute(query, variables = {}) {
+    async execute(query, variables = {}, operationName) {
       let document
       try { document = parse(query) } catch (e) { return { errors: [e as never] } }
       const errors = validate(schema, document)
       if (errors.length) return { errors }
-      return execute({ schema, document, variableValues: variables, fieldResolver: resolver })
+      // graphql-js selects the named operation, and refuses a multi-operation document without a name.
+      return execute({ schema, document, variableValues: variables, operationName, fieldResolver: resolver })
     },
   }
 }

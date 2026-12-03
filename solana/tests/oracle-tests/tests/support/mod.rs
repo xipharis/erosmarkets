@@ -340,7 +340,11 @@ impl Env {
             if let Some(h) = hook.as_mut() {
                 h(self.validator.as_mut().unwrap(), true);
             }
-            let response = self.validator.as_mut().unwrap().call(serde_json::json!({"op":"advance", "unixTimestamp":unix}));
+            let response = self
+                .validator
+                .as_mut()
+                .unwrap()
+                .call(serde_json::json!({"op":"advance", "unixTimestamp":unix}));
             validator::clock(self, &response);
             if let Some(mut h) = hook {
                 h(self.validator.as_mut().unwrap(), false);

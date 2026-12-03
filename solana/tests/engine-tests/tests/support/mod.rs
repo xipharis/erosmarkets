@@ -11,10 +11,10 @@
 )]
 
 pub mod leverage;
+pub mod tour;
 /// CP11: the real-validator transport (CP08's driver), shared with oracle-tests.
 #[path = "../../../oracle-tests/tests/support/validator.rs"]
 pub mod validator;
-pub mod tour;
 
 use anchor_lang::{
     AnchorDeserialize, AnchorSerialize, Discriminator, InstructionData, ToAccountMetas,
@@ -352,14 +352,22 @@ impl Env {
                 .account_keys
                 .iter()
                 .enumerate()
-                .filter(|(i, _)| msg.is_maybe_writable_with_reserved_addresses(*i, None::<&std::collections::HashSet<Pk>>))
+                .filter(|(i, _)| {
+                    msg.is_maybe_writable_with_reserved_addresses(
+                        *i,
+                        None::<&std::collections::HashSet<Pk>>,
+                    )
+                })
                 .map(|(_, k)| *k)
                 .collect();
             let response = self.validator.as_mut().unwrap().call(serde_json::json!({
                 "op":"send", "transaction":STANDARD.encode(bincode::serialize(&real).unwrap()),
                 "accounts":writable.iter().map(ToString::to_string).collect::<Vec<_>>()
             }));
-            for (key, value) in writable.iter().zip(response["accounts"].as_array().unwrap()) {
+            for (key, value) in writable
+                .iter()
+                .zip(response["accounts"].as_array().unwrap())
+            {
                 validator::account(self, *key, value);
             }
             validator::clock(self, &response);
@@ -1185,7 +1193,10 @@ impl Env {
     /// A wallet whose token account is written directly (no SPL transactions): for tests that
     /// need many traders. The vault's own balances still move only by real transfers.
     pub fn fast_wallet(&mut self, usdc: u64) -> (Keypair, Pk) {
-        assert!(self.validator.is_none(), "fast_wallet writes accounts directly; use wallet() on a validator");
+        assert!(
+            self.validator.is_none(),
+            "fast_wallet writes accounts directly; use wallet() on a validator"
+        );
         let w = kp();
         self.svm.airdrop(&w.pubkey(), 10_000_000_000).unwrap();
         let t = kp().pubkey();

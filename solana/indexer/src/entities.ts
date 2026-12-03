@@ -99,12 +99,6 @@ export async function rollbackTentative(sql: Sql, entities: ReadonlyMap<string, 
   return rows.length
 }
 
-/** Tentative writes become final once their slot is finalized: their undo images are no longer needed. */
-export async function finalizeThrough(sql: Sql, entities: ReadonlyMap<string, Entity>, slot: bigint): Promise<void> {
-  await sql.run('DELETE FROM "_undo" WHERE "slot" <= ?', [slot])
-  void entities
-}
-
 export async function ensureUndo(store: Store) {
   for (const s of UNDO_DDL) await store.run(s)
 }

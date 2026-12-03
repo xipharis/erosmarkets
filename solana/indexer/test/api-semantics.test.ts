@@ -108,3 +108,25 @@ test('the HTTP endpoint answers as Hasura does: POST /v1/graphql, data or errors
   await new Promise((r) => server.close(r))
   await store.close()
 })
+
+// A document with two named operations: the request's operationName selects one (as Hasura does); without it the
+// request is ambiguous and must be an error, not the first operation's answer.
+test('the HTTP endpoint selects the named operation and refuses an ambiguous document', async () => {
+  const { serve } = await import('../src/server.ts')
+  const { store, api } = await fixture()
+  const server = await serve(api, 0)
+  const port = (server.address() as { port: number }).port
+  try {
+  const post = async (body: unknown) => (await fetch(`http://127.0.0.1:${port}/v1/graphql`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) })).json() as Promise<{ data?: unknown; errors?: { message: string }[] }>
+  const query = 'query First { Market(order_by:[{id:asc}]) { id } } query Second($id:String!) { Market_by_pk(id:$id) { id state } }'
+  assert.deepEqual(await post({ query, operationName: 'Second', variables: { id: 'm2' } }), { data: { Market_by_pk: { id: 'm2', state: 10 } } })
+  assert.deepEqual(await post({ query, operationName: 'First' }), { data: { Market: [{ id: 'm1' }, { id: 'm2' }] } })
+  const ambiguous = await post({ query })
+  assert.equal(ambiguous.data, undefined)
+  assert.match(ambiguous.errors?.[0]?.message ?? '', /operation name/i)
+  assert.match((await post({ query, operationName: 'Third' })).errors?.[0]?.message ?? '', /Third/)
+  } finally {
+    await new Promise((r) => server.close(r))
+    await store.close()
+  }
+})
