@@ -9,6 +9,9 @@
 //    early-resolution journeys leave the market reduce-only.
 // 3. Copies the verified public manifest to `tmp/solana-dev/` (ignored) for `EROS_E2E_SOLANA_MANIFEST`.
 // 4. Serves a loopback-only control endpoint: POST /fund {address} airdrops 2 SOL and mints 1,000 test USDC.
+// 5. CP12 task 7: creates the native market's YES/NO OpenBook books (pricefeed `SpotDesk.createMarkets` steps),
+//    registers them with the native program, quotes both books from the stack's own account (480 / 520, 5 claims a
+//    side, from split pairs), writes `native-dex.json` for the CP08 trade route, and cranks fills every round.
 // It never exits by itself; stop it with Ctrl-C (the validator and its ledger are then removed).
 import { spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
@@ -16,7 +19,7 @@ import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { join, resolve } from 'node:path';
 import {
-  address, createKeyPairSignerFromBytes, getAddressEncoder, getProgramDerivedAddress, type Address, createSolanaRpc, getU256Encoder, isAddress, lamports, type Instruction,
+  address, createKeyPairSignerFromBytes, type Address, createSolanaRpc, getU256Encoder, isAddress, lamports, type Instruction,
 } from '@solana/kit';
 import {
   findAssociatedTokenPda, getCreateAssociatedTokenIdempotentInstruction, getMintToInstruction, TOKEN_PROGRAM_ADDRESS,
@@ -26,7 +29,7 @@ import * as engine from '@eros/solana-clients/engine';
 import * as oracle from '@eros/solana-clients/oracle';
 import * as venue from '@eros/solana-clients/venue';
 import * as native from '@eros/solana-clients/native';
-import { LOADER_V3_PROGRAM_ADDRESS, getExtendProgramInstruction } from '@solana-program/loader-v3';
+import { crankBooks, setupNativeVault, setupSpotBooks } from './cp12-native-spot.mts';
 import { ADDRESS_LOOKUP_TABLE_PROGRAM_ADDRESS, getAddressLookupTableDecoder, getCreateLookupTableInstructionAsync,
   getExtendLookupTableInstruction } from '@solana-program/address-lookup-table';
 import { runManifestRoundTrip } from '../../../solana/clients/test/manifest-roundtrip.ts';
@@ -114,23 +117,10 @@ const governance = await createKeyPairSignerFromBytes(Uint8Array.from(f.governan
 const admin = createSolanaChain({ rpcUrl: f.rpcUrl, wsUrl: ws.toString(), signer: payer, commitment: 'finalized' });
 const adminSend = async (instructions: readonly Instruction[]) =>
   admin.confirm(await admin.send(await admin.buildTx({ instructions, computeUnitLimit: 1_260_000 })));
-const pda = async (program: Address, ...seeds: (string | Uint8Array)[]) => (await getProgramDerivedAddress({ programAddress: program, seeds }))[0];
 const nativeProgram = native.EROS_NATIVE_PROGRAM_ADDRESS;
 const marketId = Uint8Array.from(f.market.id);
-{
-  const programData = await pda(LOADER_V3_PROGRAM_ADDRESS, Uint8Array.from(getAddressEncoder().encode(nativeProgram)));
-  const extended = await adminSend([getExtendProgramInstruction({ programDataAccount: programData, programAccount: nativeProgram,
-    payer, systemProgram: address('11111111111111111111111111111111'), additionalBytes: 10_240 })]);
-  while (await rpc.getSlot({ commitment: 'finalized' }).send() <= extended.block) await new Promise((ok) => setTimeout(ok, 200));
-  await adminSend([await native.getInitializeNativeInstructionAsync({ payer, upgradeAuthority: upgrade, program: nativeProgram, programData,
-    oracleProgram: oracle.EROS_ORACLE_PROGRAM_ADDRESS, collateral: address(f.mint), governance: governance.address })]);
-  const registryCore = await pda(oracle.EROS_ORACLE_PROGRAM_ADDRESS, 'market_core', marketId);
-  const core = (await admin.reads({ address: registryCore, decoder: oracle.getMarketCoreDecoder(), expectedOwner: oracle.EROS_ORACLE_PROGRAM_ADDRESS })).data;
-  await adminSend([await native.getCreateOutcomeVaultInstructionAsync({ payer, governance, collateral: address(f.mint), marketId,
-    rulesHash: core.rulesHash, scheduledT: core.tau, issuanceCap: getU256Encoder().encode(1_000_000_000_000n) })]);
-  await adminSend([native.getBindMarketInstruction({ config: (await native.findConfigPda())[0], vault: (await native.findVaultPda({ marketId }))[0],
-    registryCore, market: address(f.market.market), eventAuthority: await pda(nativeProgram, '__event_authority'), program: nativeProgram })]);
-}
+const ops = { rpc: rpc as never, reads: admin.reads as never, send: adminSend, payer };
+await setupNativeVault(ops, { upgrade, governance, mint: address(f.mint), market: address(f.market.market), marketId });
 // A lookup table of the market's trading accounts (CP12 task 4 sends through it).
 const altAddresses = [...new Set([trader.core.market, trader.core.traders, trader.core.observations, trader.core.reserve, trader.core.program,
   trader.core.eventAuthority, trader.accounts.book])];
@@ -160,6 +150,14 @@ writeFileSync(join(out, 'trust.json'), JSON.stringify(trusted, null, 2) + '\n');
 await runManifestRoundTrip({ rpc, cluster: 'localnet', trusted: trusted as never,
   marketIds: [marketId], altAddresses: [alt] }, { rpcUrl: f.rpcUrl, artifactsDir: join(root, 'solana/target/deploy'), outputPath: join(out, 'public-manifest.solana.json') });
 log('deployment verified; manifest written to tmp/solana-dev/');
+
+// 5. The YES/NO OpenBook books (CP12 task 7).
+const spot = await setupSpotBooks(ops, { governance, mintAuthority: await createKeyPairSignerFromBytes(Uint8Array.from(f.mintAuthority)),
+  mint: address(f.mint), market: address(f.market.market), marketId });
+writeFileSync(join(out, 'native-dex.json'), JSON.stringify({ genesisHash: f.genesisHash, markets: [{ marketId: Buffer.from(marketId).toString('hex'),
+  engine: f.market.market, vault: spot.vault, registration: spot.registration }] }, null, 2) + '\n', { mode: 0o600 });
+log(`spot books: YES ${spot.yes.address}, NO ${spot.no.address} (registration ${spot.registration})`);
+const crank = () => crankBooks(ops, spot, tryKeep);
 
 const markReady = async () => (await simulateView(rpc, owner.address, [trader.previewOrder(id, { isBuy: true, tick: 500, size: 2n, reduceOnly: false })],
   engine.getViewPreviewOrderReturnDecoder())).value.id.markAvailable;
@@ -204,5 +202,5 @@ for (;;) {
   if (rounds === 0 || rounds % 30 === 0) log(`round ${rounds}: mark ${ready ? 'available' : 'not yet'}; rpc ${f.rpcUrl}; control ${controlUrl}`);
   rounds++;
   await new Promise((ok) => setTimeout(ok, 10_000));
-  try { await observe(await chainNow()); await keep(); await requote(); await sample(); } catch (e) { log('keeping failed (retrying):', (e as Error).message); }
+  try { await observe(await chainNow()); await keep(); await requote(); await sample(); await crank(); } catch (e) { log('keeping failed (retrying):', (e as Error).message); }
 }

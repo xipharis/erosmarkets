@@ -25,7 +25,7 @@ import { ReservePanel } from "./reserve-panel";
 import { OperationsPanel } from "./operations-panel";
 import { OracleMarket } from "./resolution";
 import { ResolutionBanner, ResolutionStory } from "./resolution-story";
-import { SpotHeader, SpotWorkspace, VenueBar, useKuruTrades } from "./spot-terminal";
+import { SpotHeader, SpotWorkspace, VenueBar, useKuruTrades } from "@/components/spot-terminal";
 import { useSpot } from "@/lib/spot";
 import { nativeBinding } from "@/config/native";
 import { AccountHistory } from "./account-history";

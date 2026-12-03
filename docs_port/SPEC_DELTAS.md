@@ -560,5 +560,16 @@ Status values: `proposed` (chosen by the agent, conservative, no approval needed
   - **Writes:** each call's `validate(slot)` runs at the current confirmed slot before simulation, then the transaction is simulated, signed by the wallet and awaited to `finalized`; the result line comes from the landed transaction's engine events (same names and fields as EVM).
   - **Trust:** `ensureDeployment` runs the CP09 verifier (`verifySolanaManifest`) with the reviewed manifest's own program pins and lookup tables, as EVM checks against its reviewed manifest.
 - **Spec:** none (frontend only; economics unchanged).
-- **Tests:** `frontend/tests/solana-ui-calls.test.mjs` (real validator), `frontend/tests/solana-ticket-preview.test.mjs`, `solana/tests/engine-tests/tests/client_layouts.rs`.
+- **Tests:** `generated_client_listing_layout_matches_canonical_rust` (CP12: the book, trader and listing layouts the reads decode), with the frontend tests `frontend/tests/solana-ui-calls.test.mjs` (real validator: funding without approve, validate at the current slot, rest and cancel) and `frontend/tests/solana-ticket-preview.test.mjs`.
+- **Approval:** pending owner review. **Status:** proposed.
+
+### SD-45 · Native spot terminal on OpenBook: settle, crank and a limit-price slippage bound
+- **EVM:** the spot terminal trades the YES/NO tokens on Kuru: market orders take `minAmountOut` and settle wallet-to-wallet after an ERC-20 approve; limit orders rest in Kuru's margin account (deposit first) and fills credit it at once; "Move Kuru balance to wallet" withdraws.
+- **Solana (`frontend/src/lib/solana/spot*.ts`, `src/components/solana/spot-terminal.tsx`, `solana/clients/openbook*`, CP12):** the books are the CP08 OpenBook v2 markets read from the native registration (SD-37 units, so a price in lots is the engine tick).
+  - **Market orders** are OpenBook take orders that settle to the wallet's token accounts. OpenBook has no minimum-output argument, so the slippage tolerance becomes a limit price: the worst price the preview walks, moved by the tolerance (buy ⌈p·(1+s)⌉, sell ⌊p·(1−s)⌋). The preview states that price instead of a minimum amount.
+  - **Limit orders** lock their amount from the wallet when placed (no separate deposit); the first one also creates the wallet's OpenBook open-orders index and account in the same transaction.
+  - **Fills and cancels** credit the open-orders account; a maker is credited only when the fill event is consumed (`consumeEvents`, permissionless on these markets: the stack/keeper cranks). "Move OpenBook balance to wallet" is `settleFunds` per book.
+  - **No approvals:** the owner signs each transfer. Wallet safety additionally allows the pinned OpenBook program when the manifest names the native program.
+- **Spec:** none (frontend only; economics and units unchanged).
+- **Tests:** `openbook_instructions_match_official_sdk` (CP12: instructions equal the official OpenBook SDK), `spot_terminal_openbook_workflow_on_validator` (CP12: every balance and book level against hand arithmetic, including the crank).
 - **Approval:** pending owner review. **Status:** proposed.

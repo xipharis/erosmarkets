@@ -253,6 +253,7 @@ for (const fault of ['missing cursor', 'missing transaction'] as const) test(`sc
     const rpc = {
       getGenesisHash: () => ({ send: async () => f.identity.genesisHash }),
       getFirstAvailableBlock: () => ({ send: async () => 0n }), minimumLedgerSlot: () => ({ send: async () => 0n }),
+      getSlot: () => ({ send: async () => 2n }),
       getSignaturesForAddress: () => ({ send: async () => fault === 'missing cursor' ? [next] : [next, { ...anchor, err: null }] }),
     } as unknown as tx.SolanaRpc;
     const scanner = new tx.ProgramEventScanner({ journal, rpc, chain: { receiptAt: async () => undefined } as never,
@@ -261,6 +262,60 @@ for (const fault of ['missing cursor', 'missing transaction'] as const) test(`sc
     await assert.rejects(scanner.scan(async () => { effects++; }), fault === 'missing cursor' ? /cannot find its durable cursor/ : /transaction is missing/);
     assert.equal(effects, 0);
     assert.deepEqual(scanner.cursor(), anchor);
+  } finally { journal.close(); await rm(f.directory, { recursive: true, force: true }); }
+});
+
+// CP11 (found in CP12): a program with no activity never moves its signature cursor, so once the validator prunes
+// its early blocks the scan used to stop with "pruned before its durable cursor" although nothing was missed.
+// A complete scan proves every program transaction up to the finalized slot read before listing was processed,
+// so that slot is kept as a durable "scanned through" mark: later scans need history only after it.
+// Slots and the pruning points below are chosen by hand; each step states what must happen.
+test('scanner_quiet_program_survives_pruning_without_missing_or_repeating_events', async () => {
+  const f = await journalFixture();
+  const journal = new tx.SolanaTxJournal({ ...f, budget: TEST_BUDGET });
+  try {
+    const later = (await f.operation('later')).attempts[0].transaction.signature;
+    const chain = { first: 0n, finalized: 100n, listed: [] as { signature: string; slot: bigint; err: null }[] };
+    const rpc = {
+      getGenesisHash: () => ({ send: async () => f.identity.genesisHash }),
+      getFirstAvailableBlock: () => ({ send: async () => chain.first }), minimumLedgerSlot: () => ({ send: async () => chain.first }),
+      getSlot: () => ({ send: async () => chain.finalized }),
+      // The RPC lists only what it still has: pruned transactions disappear from the listing.
+      getSignaturesForAddress: () => ({ send: async () => chain.listed.filter(row => row.slot >= chain.first) }),
+    } as unknown as tx.SolanaRpc;
+    const receiptAt = async (sig: string) => sig === later
+      ? { block: 210n, events: [{ programAddress: engine.EROS_ENGINE_PROGRAM_ADDRESS, name: 'Deposit' }] } : undefined;
+    const scanner = () => new tx.ProgramEventScanner({ journal, rpc, chain: { receiptAt } as never,
+      programAddress: engine.EROS_ENGINE_PROGRAM_ADDRESS, consumer: 'quiet', startSlot: 5n });
+    const seen: string[] = [];
+    const processor = async (batch: { signature: string }) => { seen.push(batch.signature); };
+
+    // 1. Quiet from deployment (slot 5) to finalized slot 100: nothing to deliver.
+    assert.equal((await scanner().scan(processor)).transactions, 0);
+    // 2. Still quiet; the scanner keeps running (finalized 160), then the validator prunes everything before slot 150.
+    //    Slots up to 160 were scanned, so this is no gap: no false "pruned" error.
+    chain.finalized = 160n;
+    assert.equal((await scanner().scan(processor)).transactions, 0);
+    Object.assign(chain, { first: 150n, finalized: 200n });
+    assert.equal((await scanner().scan(processor)).transactions, 0);
+    // 3. One transaction lands at slot 210; finalized 220. A processor crash leaves both marks for replay.
+    Object.assign(chain, { finalized: 220n, listed: [{ signature: later, slot: 210n, err: null }] });
+    await assert.rejects(scanner().scan(async () => { throw new Error('crash'); }), /crash/);
+    assert.deepEqual(seen, []);
+    assert.equal(scanner().cursor(), undefined, 'nothing recorded after the crash');
+    // ...and the retry delivers it exactly once.
+    assert.equal((await scanner().scan(processor)).transactions, 1);
+    assert.deepEqual(seen, [later]);
+    // 4. Scanned at finalized 320, then pruned past that transaction (first slot 300, finalized 400): no repeat,
+    //    no "cannot find its durable cursor".
+    chain.finalized = 320n;
+    assert.equal((await scanner().scan(processor)).transactions, 0);
+    Object.assign(chain, { first: 300n, finalized: 400n });
+    assert.equal((await scanner().scan(processor)).transactions, 0);
+    assert.deepEqual(seen, [later], 'delivered once only');
+    // 5. A real gap is still refused: pruned beyond the scanned-through mark (400) while the scanner was away.
+    Object.assign(chain, { first: 450n, finalized: 500n });
+    await assert.rejects(scanner().scan(processor), /pruned before its durable cursor/);
   } finally { journal.close(); await rm(f.directory, { recursive: true, force: true }); }
 });
 

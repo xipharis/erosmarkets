@@ -31,4 +31,5 @@ cd "$root/frontend"
 env NEXT_PUBLIC_CHAIN=solana SOLANA_RPC_URL="$rpc" SOLANA_DEV_CONTROL_URL="$control" NEXT_PUBLIC_SOLANA_EXPLORER_RPC_URL="$rpc" \
   NEXT_PUBLIC_SOLANA_CHAIN_ID="$label" NEXT_PUBLIC_INDEXER_URL=/api/solana-indexer NEXT_PUBLIC_INDEXER_DEPLOYMENT="$label:$registry" \
   SOLANA_INDEXER_URL="http://127.0.0.1:$port_indexer/v1/graphql" \
+  SOLANA_NATIVE_MANIFEST="$dev/native-dex.json" SOLANA_NATIVE_RPC="$rpc" \
   EROS_E2E_SOLANA_MANIFEST="$dev/public-manifest.solana.json" npx next dev -p "${PORT:-3000}"

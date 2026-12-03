@@ -109,6 +109,7 @@ fn generated_client_listing_layout_matches_canonical_rust() {
     });
     let mut layout = layout;
     layout["oracleListingText"] = oracle_listing_text();
+    layout["venueAssertionId"] = venue_assertion_id();
     let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../clients/layouts.json");
     let bytes = serde_json::to_string_pretty(&layout).unwrap() + "\n";
     if std::env::var_os("EROS_CLIENT_LAYOUT_WRITE").is_some() {
@@ -144,5 +145,20 @@ fn oracle_listing_text() -> serde_json::Value {
         "listingArgsLen": args.len(),
         "sample": { "packPrefixHex": hex, "question": question, "rules": rules, "claimTemplate": template,
             "allowList": allow, "feedUrlTemplate": url, "feedUrlParam": param },
+    })
+}
+
+/// CP12: the venue's assertion id, computed by eros-venue itself, for the frontend's resolution actions (the
+/// proposal's venue assertion account is derived from it). Inputs: market id 0x13…13, payer key 0x07…07, nonce 2.
+fn venue_assertion_id() -> serde_json::Value {
+    let market_id = [0x13u8; 32];
+    let payer = anchor_lang::prelude::Pubkey::new_from_array([7u8; 32]);
+    let id = eros_venue::assertion_id(&market_id, &payer, 2);
+    let hex = |b: &[u8]| b.iter().map(|x| format!("{x:02x}")).collect::<String>();
+    serde_json::json!({
+        "marketIdHex": hex(&market_id),
+        "payer": payer.to_string(),
+        "nonce": 2,
+        "idHex": hex(&id),
     })
 }

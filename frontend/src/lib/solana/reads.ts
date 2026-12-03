@@ -26,6 +26,8 @@ import { ensureDeployment } from "./deployment-check";
 /** Shared code reads through the EVM-shaped client (`lib/reads` exports it on EVM too). */
 export { client } from "./public-client";
 const reader = createSolanaPinnedReader(rpc as never, {});
+/** Accounts at one slot, never older than a slot already shown (the shared reader). */
+export const readPinnedAccounts = (keys: Address[]) => reader.readAccounts(keys);
 /** Views are simulations; any existing account can pay. The deployment's upgrade authority is a funded, public one. */
 const viewPayer = () => {
   const m = solanaManifest();

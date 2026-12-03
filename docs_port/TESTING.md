@@ -147,6 +147,24 @@ The OpenBook fixture remains pinned and cached. The SBF and memo jobs explicitly
 
 For this audit the owner authorized focused final V validation: reuse valid final-code agent receipts and unchanged baselines, then run uncovered/affected checks, live integration and both production images. This does not remove standing CI checks. Record reused results separately from fresh runs and keep runner durations distinct from measured command wall time. The documented Node/Bun policy split is 162/11 at the prior checkpoint; the audit's 159/14 grouping appears to move the same three manifest-selection tests between runners (inference). Do not double-count them or add tests to force a total. Build the supervisor with `npm run build:solana --prefix oracle/services/market-ops`; its ignored output is `out/solana-main.js`.
 
+## CP12 frontend validation
+Run from `frontend/` unless noted.
+- `npm test` (inside R4) also runs the Solana frontend tests, against real account layouts from the generated encoders:
+  - `solana-oracle-reads.test.mjs`: the resolution snapshot read at one slot, including a trust set that changes mid-read. Bond and liveness are worked out by hand; the claim string is exact.
+  - `solana-oracle-actions.test.mjs`: the venue assertion id against eros-venue's own `assertion_id` (the vector is in `solana/clients/layouts.json`, written by `client_layouts.rs`). Also checks the bond and assertion accounts for `proposePermissionless` and `assertProposal`.
+  - `solana-delegation.test.mjs` (task 8): the client's delegated request passes the CP10 service's own validator; reconcile-until-final; the routes' "not configured", login, ownership and pending/rejected answers.
+- The SDK (`cd solana/clients && npm test`): `listing-text.test.ts` (the Rust Borsh vector plus malformed inputs) and `oracle-views.test.ts` (bond.json C.7, liveness boundaries, all 27 claim.json vectors).
+  - `openbook.test.ts` (task 7): the generated OpenBook client (`scripts/generate-openbook.mjs`; the IDL must hash to the pin's `idl_sha256`, `--check` for staleness) through `openbook-ix.ts` against the official OpenBook SDK that pricefeed uses: identical data bytes and account lists for place (buy and sell), take, cancel, settle, open-orders index/account, consume-events and native market creation; PDAs; admin/oracle markets refused. `openbook-book.ts` book levels against pricefeed's SDK decoder on the archived devnet book, including an order expiring at its expiry second.
+- Spot on a validator (task 7): `EROS_CP12_VALIDATOR=1 npx tsx --test tests/solana-spot.test.mjs` (CP09 fixture + `tests/support/cp12-spot-runner.mts`). A fresh wallet mints pairs, market-buys and -sells, rests/cancels/settles a limit order, redeems, and has a resting ask filled, cranked and settled; every balance and book level is checked against hand arithmetic in the test header.
+- Scanner (CP11, `packages/solana-tx`): `scanner_quiet_program_survives_pruning_without_missing_or_repeating_events` (the durable "scanned through" mark).
+- Visual diff: the EVM `visual` Playwright project and Solana Journey A write `artifacts/port/CP12/visual/<chain>/layout.json` (+ 1440×900 market and ticket shots); `node scripts/compare-layout.mjs` fails on any x/width difference or any change inside the ticket and writes `report.json`.
+- Both builds: `NEXT_PUBLIC_CHAIN=evm npm run build` and `NEXT_PUBLIC_CHAIN=solana npm run build`.
+- Playwright, EVM: `NEXT_PUBLIC_CHAIN=evm npm run test:e2e`.
+- Playwright, Solana: `npm run test:e2e:solana` (`scripts/solana-e2e.sh`). It starts its own validator stack, builds the app with the local test signer (`EROS_E2E_SOLANA=1`, distDir `.next-solana-e2e`) and runs `e2e/solana/journeys.spec.mjs`:
+  - Journey A, read-only.
+  - Journey B: faucet, deposit, rest, cancel, fill and close. After each step, the UI is checked against an SDK chain read.
+  - The script refuses a busy app port, and on exit kills its process groups and removes the build directory.
+
 ## Browser check protocol (R12)
 
 The agent uses the **`browser-skill`** skill (the `bsk` CLI driving a Chromium browser) to click through the app like a user. Load the skill first and follow its instructions. Playwright specs (`frontend/e2e`, `npm run test:e2e:browser`) are an additional automated layer, not a substitute for this hands-on pass.

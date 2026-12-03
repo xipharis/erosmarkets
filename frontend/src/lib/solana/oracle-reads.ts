@@ -79,6 +79,10 @@ export async function readSolanaOracleSnapshot(id: `0x${string}`, engine: string
       bond, liveness, claim: hexOf(claim),
       // The bond's unit: only the verified collateral mint has known decimals here; any other mint shows no amount.
       bondMint: c.uma.bondCurrency === m.mints.collateral.address ? { decimals: m.mints.collateral.decimals } : undefined,
+      // The raw accounts the resolution actions are built from (lib/solana/oracle-actions.ts), from this same read.
+      solana: { marketId, program, venueProgram, config: cfg, configAddress: config, core: c, coreAddress: core, resolution: res,
+        resolutionAddress: resolution, textAddress: text, trustSet: ts, trustSetAddress: trustSet, watchdogAddress: watchdog,
+        globalsAddress: globals, venueConfigAddress: venueConfig, market },
     };
   }
   throw new PublicError("The oracle accounts kept changing during the read. Refresh and retry.");

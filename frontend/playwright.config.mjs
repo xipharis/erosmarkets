@@ -9,6 +9,8 @@ export default defineConfig({
   // relying on filenames or incidental discovery order to keep leverage live.
   projects: [
     { name: 'application', testMatch: '**/application.spec.mjs' },
+    // CP12 visual diff input (EVM side); independent of the journey chain below.
+    { name: 'visual', testMatch: '**/visual-layout.spec.mjs' },
     { name: 'leverage', testMatch: '**/leverage.spec.mjs', dependencies: ['application'] },
     { name: 'profit', testMatch: '**/profit.spec.mjs', dependencies: ['leverage'] },
     { name: 'lifecycle', testMatch: '**/lifecycle.spec.mjs', dependencies: ['profit'] },

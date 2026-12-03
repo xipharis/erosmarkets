@@ -12,6 +12,7 @@ import { marketByEngine } from "@/config/deployment";
 import { insertProtectionRule } from "@/server/protection-rule-store";
 export const runtime = "nodejs";
 export async function GET(request: Request) {
+  if (process.env.NEXT_PUBLIC_CHAIN === "solana") return (await import("@/server/solana-delegation")).solanaProtectionGET(request);
   if (!configured("protect")) return Response.json({ configured: false, rules: [], journal: [], workerOnline: false });
   try {
     const user = await authenticate(request), address = new URL(request.url).searchParams.get("wallet") ?? "";
@@ -23,6 +24,7 @@ export async function GET(request: Request) {
   } catch (e) { return apiError(e); }
 }
 export async function POST(request: Request) {
+  if (process.env.NEXT_PUBLIC_CHAIN === "solana") return (await import("@/server/solana-delegation")).solanaProtectionPOST(request);
   if (!configured("protect")) return Response.json({ error: "Background protection is not configured." }, { status: 503 });
   try {
     const user = await authenticate(request), body = await jsonBody(request);

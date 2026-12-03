@@ -1,14 +1,18 @@
 "use client";
 // CP12 tasks 2 and 6: the Solana build's `@/components/wallet-tools`. Same sections and markup as the EVM panel:
 // gas balance and where to get it (SOL airdrop on localnet/devnet), the test USDC faucet, instant trading and
-// Privy wallet export. Background permissions (Privy Solana signers, task 8) show "not configured" until the
-// signer and policy ids are provisioned.
+// Privy wallet export, and background permissions (task 8: grant or revoke the Privy Solana signers; "not
+// configured" until the signer and policy ids and the automation service are set up).
 import { useState } from "react";
 import { useExportWallet } from "@privy-io/react-auth/solana";
-import { useQuery } from "@tanstack/react-query";
+import { useSigners } from "@privy-io/react-auth";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { address as toAddress } from "@solana/kit";
 import { findAssociatedTokenPda, TOKEN_PROGRAM_ADDRESS } from "@solana-program/token";
 import { deployment } from "@/config/deployment";
+import { chainCopy } from "@/config/solana-chain";
+import { usePermissions } from "@/lib/privy-api";
+import { PendingState } from "../feedback";
 import { rpc as client } from "@/lib/solana/rpc";
 import { atomsToUsdc } from "@/lib/units";
 import { Button, cx } from "../ui";
@@ -22,8 +26,17 @@ async function faucet(addr: string, kind: "sol" | "usdc") {
 }
 
 export function WalletTools({ address, embedded, close, reopen }: { address: string; embedded: boolean; close: () => void; reopen: () => void }) {
-  const { exportWallet } = useExportWallet();
+  const { exportWallet } = useExportWallet(), { addSigners, removeSigners } = useSigners();
   const session = useWalletSession();
+  const q = usePermissions(embedded ? address : undefined), qc = useQueryClient();
+  const [consent, setConsent] = useState<string>();
+  // As EVM: grant or revoke through Privy, then re-read the server's view (the server checks the policy itself).
+  async function signerAction(fn: () => Promise<unknown>) {
+    setBusy(true); setError(""); close();
+    try { await fn(); await qc.invalidateQueries({ queryKey: ["permissions"] }); setConsent(undefined); }
+    catch { setError("Wallet action could not be completed. No new permission is assumed; check its status and retry."); }
+    finally { setBusy(false); reopen(); }
+  }
   const [busy, setBusy] = useState(false), [error, setError] = useState(""), [note, setNote] = useState("");
   const { collateralSymbol: symbol } = deployment.risk;
   const balance = useQuery({ queryKey: ["native-balance", address], refetchInterval: 15000,
@@ -63,7 +76,17 @@ export function WalletTools({ address, embedded, close, reopen }: { address: str
       </button>
       <Button className="mt-3 w-full" disabled={busy} onClick={async () => { setBusy(true); close(); try { await exportWallet({ address }); } catch { setError("Wallet action could not be completed."); } finally { setBusy(false); reopen(); } }}>Export Privy wallet</Button>
       <details className="mt-4"><summary className="label cursor-pointer text-fg-2">Background permissions</summary>
-        <p className="mt-3 text-xs text-fg-3">Background protection (stop loss, take profit) needs the signing service, which is not configured on this server. Instant trading above works without it.</p>
+        {q.isPending ? <div className="mt-3"><PendingState>Checking trading permissions…</PendingState></div> : q.isError ? <p className="mt-3 text-xs text-ask">Permission verification failed. <button className="underline" onClick={() => q.refetch()}>Retry</button></p> : !q.data?.configured ? <p className="mt-3 text-xs text-fg-3">Background protection (stop loss, take profit) needs the signing service, which is not configured on this server. Instant trading above works without it.</p> : q.data.modes.map((p) => <div key={p.mode} className="mt-3 border border-line p-3">
+          <p className="text-sm font-medium">{p.mode === "trade" ? "Server-signed trading" : "Background protection"}</p>
+          <p className="mt-2 text-xs text-fg-3">{p.mode === "trade" ? "Place and cancel orders from this wallet." : "Place reduce-only orders and cancel orders from this wallet."} {chainCopy.network} only. Cannot transfer tokens, withdraw, release collateral, or post oracle bonds.</p>
+          <p className="mt-2 break-all text-xs text-fg-3">Signer: {p.signer}<br />Policy: {p.policy}<br />Markets: {p.engines.join(", ")}</p>
+          {p.granted ? <p className="mt-2 text-xs text-bid">Granted</p> : <>
+            <label className="mt-3 flex gap-2 text-xs"><input type="checkbox" checked={consent === p.mode} onChange={(e) => setConsent(e.target.checked ? p.mode : undefined)} />Allow these actions until I revoke this signer.</label>
+            <Button className="mt-2" disabled={busy || consent !== p.mode} onClick={() => signerAction(() => addSigners({ address, signers: [{ signerId: p.signer, policyIds: [p.policy] }] }))}>Grant permission</Button>
+          </>}
+        </div>)}
+        {q.data?.modes.some((p) => p.granted) && <Button className="mt-3 w-full" disabled={busy} onClick={() => signerAction(() => removeSigners({ address }))}>Revoke all additional signers</Button>}
+        <p className="mt-2 text-xs text-fg-3">Revocation prevents new signatures. Transactions already broadcast can still confirm.</p>
       </details>
     </>}
     {note && <p className="mt-3 text-xs text-fg-3">{note}</p>}

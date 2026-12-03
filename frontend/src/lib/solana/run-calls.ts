@@ -16,7 +16,10 @@ import { solanaTrader, type SolanaMarketAccounts } from "./trader";
 import { transactionEngineEvents, type EngineEvent, type TransactionRpc } from "./events";
 
 /** `validate(slot)`: the caller's own pre-sign check (EVM: `validate(block)`), run at the current confirmed slot. */
-export type SolanaCall = { address: string; functionName: string; args?: readonly unknown[]; label: string; validate?: (slot: bigint) => Promise<void> };
+export type SolanaCall = { address: string; functionName: string; args?: readonly unknown[]; label: string; validate?: (slot: bigint) => Promise<void>;
+  /** Prebuilt instructions, sent as one transaction (resolution actions; spot trading, e.g. create the token account
+   * then trade); they still go through simulation, wallet-safety and finality. */
+  build?: () => Promise<Instruction | readonly Instruction[]> };
 export type CallContext = {
   rpc: SendRpc & TransactionRpc;
   manifest: { cluster: string; genesisHash: string; programs: Record<string, { address: string }> };
@@ -44,7 +47,8 @@ function marketFor(ctx: CallContext, engineAddress: unknown) {
 const atoms = (v: unknown) => { if (typeof v !== "bigint" || v <= 0n) throw new Error("Enter an amount greater than zero."); return v; };
 
 /** The engine instruction for one call; `undefined` for a step that has nothing to sign on Solana. */
-export async function callInstruction(ctx: CallContext, call: SolanaCall): Promise<Instruction | undefined> {
+export async function callInstruction(ctx: CallContext, call: SolanaCall): Promise<Instruction | readonly Instruction[] | undefined> {
+  if (call.build) return call.build();
   const owner = createNoopSigner(address(ctx.owner)), mint = address(ctx.mint);
   const args = call.args ?? [];
   const custodyMarket = ctx.markets.values().next().value; // custody instructions use no market account
@@ -99,7 +103,7 @@ async function runOne(ctx: CallContext, call: SolanaCall, done: CallResult[]) {
     ctx.guard.assertCurrent();
     const silent = ctx.instant?.(call) ?? false;
     const sent = await sendSolanaTransaction({ rpc: ctx.rpc, manifest: ctx.manifest, owner: address(ctx.owner), guard: ctx.guard,
-      signTransaction: (wire) => ctx.signTransaction(wire, silent), instructions: [ix], waitFor: "finalized",
+      signTransaction: (wire) => ctx.signTransaction(wire, silent), instructions: Array.isArray(ix) ? ix : [ix as Instruction], waitFor: "finalized",
       lookupTables: ctx.lookupTables, maxPriorityFeeMicroLamports: ctx.maxPriorityFeeMicroLamports,
       onPhase: (phase) => ctx.onState?.({ phase, step: phase === "signing" ? `Confirm ${call.label} in your wallet`
         : phase === "simulating" ? `Simulating ${call.label}` : `${call.label}: waiting for finality` }) });

@@ -24,14 +24,25 @@ export class ProgramEventScanner {
 
   cursor(): EventCursor | undefined { return this.options.journal.cursor(this.scope) ?? this.options.initialCursor; }
 
+  /** The finalized slot through which every program transaction has been processed (saved after a complete scan;
+   * stored as a cursor row with no signature under its own scope). A quiet program never moves its signature
+   * cursor, so pruning would otherwise look like lost history. */
+  scannedThrough(): bigint | undefined { return this.options.journal.cursor(`${this.scope}:through`)?.slot; }
+
   async scan(process: IdempotentEventProcessor): Promise<{ transactions: number; events: number; cursor?: EventCursor }> {
     const { rpc, chain, journal, programAddress } = this.options;
     return journal.withLease(`scanner:${this.scope}`, async lease => {
       if (await rpc.getGenesisHash().send() !== journal.identity.genesisHash) throw new Error('Scanner RPC genesis changed.');
       const cursor = this.cursor();
       const startSlot = cursor?.slot ?? this.options.startSlot!;
+      // Everything at or before `through` was processed by an earlier complete scan, so only later history is needed.
+      const through = this.scannedThrough();
+      const covered = through !== undefined && through >= startSlot;
+      const needed = covered ? through + 1n : startSlot;
+      // Read before listing: every finalized program transaction at or before this slot is in the listing below.
+      const finalized = await rpc.getSlot({ commitment: 'finalized' }).send();
       const [firstBlock, ledgerSlot] = await Promise.all([rpc.getFirstAvailableBlock().send(), rpc.minimumLedgerSlot().send()]);
-      if (firstBlock > startSlot || ledgerSlot > startSlot) throw new Error('Scanner history has been pruned before its durable cursor.');
+      if (firstBlock > needed || ledgerSlot > needed) throw new Error('Scanner history has been pruned before its durable cursor.');
       // Empty-filename SQLite databases spill to a temporary file. Only one RPC
       // page plus SQLite's page cache stays in memory, however old the cursor is.
       const rows = new DatabaseSync('');
@@ -54,6 +65,7 @@ export class ProgramEventScanner {
               reached = true; break;
             }
             if (row.slot < startSlot) { reached = !cursor; boundary = true; break; }
+            if (covered && row.slot <= through) { reached = true; break; }
             append.run(row.signature, row.slot.toString(), row.err ? 1 : 0);
           }
           rows.exec('COMMIT');
@@ -62,7 +74,9 @@ export class ProgramEventScanner {
           if (next === before) throw new Error('Scanner RPC pagination did not advance.');
           before = next;
         }
-        if (cursor && !reached) throw new Error('Scanner cannot find its durable cursor in finalized history.');
+        // With the mark covering the cursor, an exhausted listing is complete: the pruning check above proved that
+        // all history after the mark is still available.
+        if (cursor && !reached && !covered) throw new Error('Scanner cannot find its durable cursor in finalized history.');
         let transactions = 0, events = 0;
         // Finish discovering the boundary before running a side effect: a pruned
         // cursor never silently converts a partial page into complete history.
@@ -85,6 +99,8 @@ export class ProgramEventScanner {
           journal.saveCursor(this.scope, { signature: row.signature, slot: row.slot }, lease);
           transactions++;
         }
+        // Saved only after every listed transaction was processed: a crash above leaves the old mark for replay.
+        if (finalized > (through ?? -1n)) journal.saveCursor(`${this.scope}:through`, { signature: '', slot: finalized }, lease);
         return { transactions, events, cursor: this.cursor() };
       } finally { rows.close(); }
     });

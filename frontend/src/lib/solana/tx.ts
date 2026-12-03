@@ -19,6 +19,8 @@ import { revertMessage } from "../transaction-errors";
 import { rpc } from "./rpc";
 import { runSolanaCalls, type CallResult, type SolanaCall } from "./run-calls";
 import type { DelegatedAttempt } from "../delegated-attempt";
+import { privyRequest } from "../privy-api";
+import { sendSolanaDelegated, solanaDelegatedIntent, type SolanaDelegatedResult } from "./delegated";
 export { revertMessage } from "../transaction-errors";
 export { summarizeOrder } from "./order-summary";
 
@@ -54,7 +56,7 @@ export function useTx() {
   const current = getSnapshot();
   const scope = `${current.address}:${current.connectorUid}:${current.version}`;
   const state: TxState = result.scope === scope ? result.state : { status: "idle" };
-  /** Background (delegated) trading is CP12 task 8; nothing is saved for recovery on Solana yet. */
+  /** Delegated requests are reconciled until final inside run(); none is saved across page loads on Solana yet. */
   const recovery = undefined as DelegatedAttempt | undefined;
 
   async function run(account: Address, calls: Call[], summarize?: (events: readonly unknown[]) => Summary, delegated?: { previewBlock: bigint }): Promise<boolean> {
@@ -63,7 +65,22 @@ export function useTx() {
     const setState = (s: TxState) => setResult({ scope, state: s });
     let terminal: TxState | undefined, landed = false, phase: TxPhase | undefined, sig: Hash | undefined;
     try {
-      if (delegated) throw new Error("Background trading is not configured on Solana yet. Turn it off to sign in your wallet.");
+      if (delegated) {
+        // CP12 task 8: the Privy trading permission signs on the server (CP10 automation); the wallet is not asked.
+        const c = calls[0];
+        if (calls.length !== 1 || !c || !["placeOrder", "cancel", "cancelAll"].includes(c.functionName)) throw new Error("This action requires wallet confirmation.");
+        const s0 = getSnapshot();
+        if (!s0.ready || s0.address !== account) throw new Error("Select a connected wallet before continuing.");
+        await ensureDeployment(c.address);
+        const intent = solanaDelegatedIntent(account, c, delegated.previewBlock, crypto.randomUUID());
+        const r = await sendSolanaDelegated((body) => privyRequest<SolanaDelegatedResult>("/api/trade", body), intent, (step, signature) => {
+          if (signature) { sig = signature as unknown as Hash; landed = true; setState({ status: "sent", hash: sig, step }); }
+          else setState({ status: "pending", step });
+        });
+        landed = true;
+        terminal = { status: "done", hash: (r.signature ?? "") as unknown as Hash, summary: `${c.label} confirmed`, tone: "neutral" };
+        return true;
+      }
       const initial = getSnapshot();
       if (!initial.ready || !initial.address || initial.address !== account || !signer || signer.address !== account)
         throw new Error("Select a connected wallet before continuing.");

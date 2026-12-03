@@ -14,6 +14,7 @@
 // Not covered here (needs Privy, as on EVM): the faucet *button* lives in the Privy wallet dialog, so the test calls
 // the same route it calls (/api/solana-faucet) from the page; the button itself is in the hand-run Journey B.
 import { test, expect } from '@playwright/test';
+import { captureLayout } from '../support/layout.mjs';
 import { readFileSync, mkdirSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { address, createSolanaRpc, generateKeyPairSigner, getTransactionDecoder, getTransactionEncoder, getU256Decoder, signTransaction } from '@solana/kit';
@@ -114,9 +115,11 @@ test('Journey A: markets, market, docs, resolution and portfolio render on Solan
   await expect(page.getByRole('button', { name: `Use bid price ${price(bestBid)}` })).toBeVisible();
   await expect(page.getByRole('button', { name: `Use ask price ${price(bestAsk)}` })).toBeVisible();
   await shot(page, 'a2-market');
+  await captureLayout(page, 'solana');
   for (const [path, name] of [['/docs', 'a3-docs'], ['/resolution', 'a4-resolution'], ['/portfolio', 'a5-portfolio']]) {
     await page.goto(path);
-    await expect(page.locator('main')).toBeVisible();
+    // Each page's top heading (docs and portfolio render no <main> landmark, on EVM too).
+    await expect(page.getByRole('heading', { level: 1 }).first()).toBeVisible();
     await page.waitForTimeout(8_000);
     await shot(page, name);
   }

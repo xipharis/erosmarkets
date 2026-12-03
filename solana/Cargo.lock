@@ -1502,6 +1502,7 @@ dependencies = [
  "eros-math",
  "eros-oracle",
  "eros-risk",
+ "eros-venue",
  "litesvm",
  "serde_json",
  "sha2 0.10.9",

@@ -57,6 +57,15 @@ LIBRARY_PROGRAM = {
 }
 ENGINE_ALIAS = {"RegistryBookRiskEngine": "BookRiskEngine"}
 
+# Notes on read rows (CP12: where the frontend's TypeScript port lives and what it is tested against).
+READ_NOTES = {
+    ("MarketRegistry", "getQuestion"): 'CP12: `decodeMarketListingText` (`@eros/solana-clients/layouts`); offsets from `client_layouts.rs` (`oracleListingText`)',
+    ("MarketRegistry", "getRules"): 'CP12: as getQuestion',
+    ("ResolutionOracle", "bondFor"): 'CP12: `bondFor` (`@eros/solana-clients/oracle-views`), vectors `oracle/vectors/bond.json`. Was listed as ported at CP09 but had no TypeScript port until CP12',
+    ("ResolutionOracle", "livenessFor"): 'CP12: `livenessFor` / `isWatchdogFresh` (`oracle-views`). Was listed as ported at CP09 but had no TypeScript port until CP12',
+    ("ResolutionOracle", "renderClaim"): 'CP12: `renderClaim` / `claimFor` (`oracle-views`), all 27 vectors pass; `{{CHAIN_ID}}` / `{{ORACLE}}` per SD-26. Was listed as ported at CP09 but had no TypeScript port until CP12',
+}
+
 # --------------------------------------------------------------------------- explicit rules
 
 # (contract, function) -> (Solana target, signer / authority, notes)
@@ -323,8 +332,8 @@ COMPUTED_VIEWS.update({
     ("ResolutionOracle", "eip712Domain"): "dropped (EIP-712, SD-08)",
     ("ResolutionOracle", "supportsInterface"): "dropped (ERC-165 is EVM-only; forwarder CPIs `on_report`)",
     ("ResolutionOracle", "getL1Job"): "`Resolution` + `MarketCore` account reads",
-    ("ResolutionOracle", "bondFor"): "SDK (pure over `Globals`)",
-    ("ResolutionOracle", "livenessFor"): "SDK (pure over `Globals`)",
+    ("ResolutionOracle", "bondFor"): 'SDK, pure over `Resolution` (trust set, `oiHaltLots`), `MarketCore.uma` and `VenueConfig.minimum_bond`',
+    ("ResolutionOracle", "livenessFor"): 'SDK, pure over `Resolution` (proposed, path), `MarketCore.uma`, and watchdog freshness (`Watchdog.last_heartbeat`, `TrustSet.watchdog_revoked`, `Globals.heartbeat_max_age_secs`)',
     ("ResolutionOracle", "watchdogOf"): "`TrustSet` account read",
     ("UmaAdapter", "statusOf"): "`Assertion` account read",
     ("ErosSandboxOracle", "requestId"): "SDK (pure)",
@@ -476,13 +485,13 @@ def classify(contract: str, project: str, kind: str, name: str, item: dict) -> t
                 raise KeyError(f"state-changing {contract}.{name} has no MUTATING rule")
             return rule
         if (key_contract, name) in COMPUTED_VIEWS or (contract, name) in COMPUTED_VIEWS:
-            return COMPUTED_VIEWS.get((key_contract, name)) or COMPUTED_VIEWS[(contract, name)], "read", ""
+            return COMPUTED_VIEWS.get((key_contract, name)) or COMPUTED_VIEWS[(contract, name)], "read", READ_NOTES.get((contract, name), "")
         if name.isupper() or re.fullmatch(r"[A-Z][A-Z0-9_]*", name):
             return f"IDL constant `{name}`", "read", ""
         if mut == "pure":
             return "SDK function (shared vectors); internal where used on-chain", "read", ""
         if (key_contract, name) in KEYED_READS:
-            return f"account read: {KEYED_READS[(key_contract, name)]}", "read", ""
+            return f"account read: {KEYED_READS[(key_contract, name)]}", "read", READ_NOTES.get((contract, name), "")
         if item.get("inputs"):
             first = item["inputs"][0]["type"]
             if first == "address":

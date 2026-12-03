@@ -51,6 +51,8 @@ test('public routes, dark theme and responsive terminal remain usable', async ({
   await page.setViewportSize({ width: 1440, height: 1000 });
   for (const route of ['/', '/portfolio', '/resolution', '/privacy', '/terms', '/thank-you', '/unknown-audit-page']) {
     const response = await page.goto(route);
+    // While streaming, the route's loading placeholder (components/feedback.tsx) is a second <main>; it must go away.
+    await expect(page.locator('main')).toHaveCount(1);
     await expect(page.locator('main')).toBeVisible();
     expect(response.status()).toBe(route === '/unknown-audit-page' ? 404 : 200);
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1)).toBe(true);
@@ -63,6 +65,8 @@ test('public routes, dark theme and responsive terminal remain usable', async ({
   expect(errors).toEqual([]);
 });
 
+// The demo event's market link is found by its destination: the app never had a link named "Open Local E2E demo event
+// trading terminal" (its card link reads "Trade with leverage", or "Open perp market" while loading).
 test('market search, navigation and browser storage controls', async ({ page }) => {
   const errors = [];
   page.on('pageerror', error => errors.push(error.message));
@@ -71,7 +75,7 @@ test('market search, navigation and browser storage controls', async ({ page }) 
   const search = page.getByRole('searchbox', { name: 'Search markets' });
   await search.fill('demo');
   await expect(page).toHaveURL(/\?q=demo$/);
-  await expect(page.getByRole('link', { name: 'Open Local E2E demo event trading terminal' }).filter({ visible: true })).toHaveCount(1);
+  await expect(page.locator(`a[href="/m/${demo.engine}"]`).filter({ visible: true })).toHaveCount(1);
   await search.fill('there-is-no-such-event');
   await expect(page.getByRole('heading', { name: 'No matching markets' })).toBeVisible();
   await search.press('Escape');
@@ -80,7 +84,7 @@ test('market search, navigation and browser storage controls', async ({ page }) 
   await search.fill('demo');
   await page.reload();
   await expect(search).toHaveValue('demo');
-  await page.getByRole('link', { name: 'Open Local E2E demo event trading terminal' }).filter({ visible: true }).click();
+  await page.locator(`a[href="/m/${demo.engine}"]`).filter({ visible: true }).click();
   await expect(page.getByRole('heading', { name: 'Local E2E demo event' })).toBeVisible();
   await page.getByRole('link', { name: 'Back to all markets' }).click();
   await expect(page.getByRole('heading', { name: 'Markets', exact: true })).toBeVisible();

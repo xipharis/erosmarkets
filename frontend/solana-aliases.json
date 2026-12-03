@@ -12,5 +12,9 @@
   "@/components/wallet-tools": "src/components/solana/wallet-tools.tsx",
   "@/lib/deployment-check": "src/lib/solana/deployment-check.ts",
   "@/lib/order-reads": "src/lib/solana/order-reads.ts",
-  "@/components/oracle-actions": "src/components/solana/oracle-actions.tsx"
+  "@/components/oracle-actions": "src/components/solana/oracle-actions.tsx",
+  "@/config/native": "src/config/solana-native.ts",
+  "@/lib/native": "src/lib/solana/native.ts",
+  "@/lib/spot": "src/lib/solana/spot.ts",
+  "@/components/spot-terminal": "src/components/solana/spot-terminal.tsx"
 }

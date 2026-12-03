@@ -9,14 +9,18 @@ import {
 import { COMPUTE_BUDGET_PROGRAM_ADDRESS } from "@solana-program/compute-budget";
 import { SYSTEM_PROGRAM_ADDRESS } from "@solana-program/system";
 import { ASSOCIATED_TOKEN_PROGRAM_ADDRESS, TOKEN_PROGRAM_ADDRESS } from "@solana-program/token";
+import { OPENBOOK_V2_PROGRAM_ADDRESS } from "@eros/solana-clients/openbook";
 
 type ManifestPrograms = { cluster: string; genesisHash: string; programs: Record<string, { address: string }> };
 
-/** The programs an Eros transaction may call: the manifest's programs plus the standard ones the app uses. */
+/** The programs an Eros transaction may call: the manifest's programs plus the standard ones the app uses. A
+ * deployment with the native program also trades its YES/NO books on the pinned OpenBook v2 program (CP08 DEX; the id
+ * is the generated client's, from solana/tests/fixtures/openbook-pin.json), CP12 task 7. */
 export function allowedSolanaPrograms(manifest: ManifestPrograms): ReadonlySet<string> {
   return new Set([
     ...Object.values(manifest.programs).map((p) => p.address),
     COMPUTE_BUDGET_PROGRAM_ADDRESS, SYSTEM_PROGRAM_ADDRESS, TOKEN_PROGRAM_ADDRESS, ASSOCIATED_TOKEN_PROGRAM_ADDRESS,
+    ...("native" in manifest.programs ? [OPENBOOK_V2_PROGRAM_ADDRESS] : []),
   ]);
 }
 

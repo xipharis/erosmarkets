@@ -85,6 +85,25 @@ export class SolanaAutomation {
     return new SolanaAutomation(config, manifest, store);
   }
   close() { this.store.close(); }
+  // CP12 task 8: what the /api routes need besides trade/reconcile/addRule.
+  /** The Privy user who made a request, so only its owner can reconcile it. */
+  requestUser(id: string): string | undefined {
+    return (this.store.prepare("SELECT user FROM requests WHERE id=?").get(id) as { user: string } | undefined)?.user;
+  }
+  rules(user: string, wallet: string) {
+    const rules = this.store.prepare("SELECT id,engine,body,status,message,request,checked FROM rules WHERE user=? AND wallet=? ORDER BY rowid DESC LIMIT 100").all(user, wallet);
+    const journal = this.store.prepare("SELECT j.* FROM journal j JOIN rules r ON r.id=j.rule_id WHERE r.user=? AND r.wallet=? ORDER BY j.id DESC LIMIT 100").all(user, wallet);
+    return { rules, journal };
+  }
+  cancelRule(user: string, id: string) {
+    this.store.prepare("UPDATE rules SET status='cancelled',message='Cancelled by owner' WHERE id=? AND user=? AND status='active'").run(id, user);
+  }
+  workerOnline(now = Date.now()) {
+    const beat = this.store.prepare("SELECT value FROM service WHERE id='heartbeat'").get() as { value: number } | undefined;
+    return !!beat && beat.value > now - 30_000;
+  }
+  maxPriorityFee(mode: SignerMode) { return this.config.budgets[mode].maxPriorityFeeMicroLamports; }
+  claimDelivery() { return !!this.config.claim; }
   private market(key: string) {
     const selected = this.manifest.markets.find(m => m.engine === key);
     if (!selected) throw new PublicError("Market is not in the verified Solana deployment.");
@@ -186,7 +205,10 @@ export class SolanaAutomation {
     } catch (error) {
       // W1 saves the signed wire before broadcasting. Without an operation the
       // signing-only Privy request cannot have submitted anything to the chain.
-      if (!journal.get(id)) this.store.prepare("UPDATE requests SET status='rejected' WHERE id=?").run(id);
+      const pending = !!journal.get(id);
+      if (!pending) this.store.prepare("UPDATE requests SET status='rejected' WHERE id=?").run(id);
+      // CP12: the route answers "pending" (reconcile this id, don't resend) or "rejected" (nothing reached the chain).
+      if (error instanceof Error) Object.assign(error, { delivery: pending ? "pending" : "rejected", requestId: id });
       throw error;
     } finally { journal.close(); }
   }
@@ -303,7 +325,7 @@ export class SolanaAutomation {
   private async claim(row: RuleRow, snapshot: Awaited<ReturnType<SolanaMarketChain["snapshot"]>>, slot: bigint) {
     if (!this.config.claim) throw new Error("Solana claim-delivery configuration missing.");
     await ownedSolanaWallet(row.user, row.wallet);
-    const keyPath = relative(fileURLToPath(new URL("../../../", import.meta.url)), realpathSync(this.config.claim.keypairPath));
+    const keyPath = relative(resolve(fileURLToPath(import.meta.url), "../../../.."), realpathSync(this.config.claim.keypairPath));
     if (!keyPath.startsWith("..") && !isAbsolute(keyPath)) throw new Error("Claim delivery keypair must be outside the repository.");
     const signer = await readSolanaRoleSigner({ path: this.config.claim.keypairPath, role: "automation-claim" });
     if (signer.address === row.wallet) throw new Error("Claim delivery fee payer must be separate from the embedded wallet.");

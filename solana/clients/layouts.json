@@ -319,5 +319,11 @@
   ],
   "traderAccountEpochOffset": 416,
   "traderClaimedOffset": 920,
-  "traderPositionVersionOffset": 424
+  "traderPositionVersionOffset": 424,
+  "venueAssertionId": {
+    "idHex": "371e0feb04289466b10f477ebdacbfcab715725f41cf199645c9dfe44c9b844f",
+    "marketIdHex": "1313131313131313131313131313131313131313131313131313131313131313",
+    "nonce": 2,
+    "payer": "US517G5965aydkZ46HS38QLi7UQiSojurfbQfKCELFx"
+  }
 }
