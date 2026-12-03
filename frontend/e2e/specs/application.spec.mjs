@@ -28,6 +28,8 @@ test('public routes, dark theme and responsive terminal remain usable', async ({
       await page.setViewportSize({ width, height: 1000 });
       for (const route of ['/markets', `/m/${demo.engine}`]) {
         await page.goto(route);
+        // The streaming placeholder (components/feedback.tsx) is a second <main> until the route renders; it must go away.
+        await expect(page.locator('main')).toHaveCount(1);
         await expect(page.locator('main')).toBeVisible();
         await expectDark(page);
         if (route.startsWith('/m/')) {
@@ -138,6 +140,7 @@ test('storage restrictions and reduced motion preserve public navigation', async
   });
   await page.emulateMedia({ reducedMotion: 'reduce', colorScheme: 'light' });
   await page.goto('/');
+  await expect(page.locator('main')).toHaveCount(1); // the streaming placeholder must go away
   await expect(page.locator('main')).toBeVisible();
   await expectDark(page);
   await dismissNotice(page);

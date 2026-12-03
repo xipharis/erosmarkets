@@ -19,6 +19,7 @@ import { readFileSync, mkdirSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { address, createSolanaRpc, generateKeyPairSigner, getTransactionDecoder, getTransactionEncoder, getU256Decoder, signTransaction } from '@solana/kit';
 import { findAssociatedTokenPda, TOKEN_PROGRAM_ADDRESS } from '@solana-program/token';
+import { getSetComputeUnitLimitInstruction } from '@solana-program/compute-budget';
 import * as engine from '@eros/solana-clients/engine';
 import { decodeBookOrders } from '@eros/solana-clients/layouts';
 
@@ -83,15 +84,17 @@ async function traderAccounts(owner) {
   const [traderIndex] = await getProgramDerivedAddress({ programAddress: engine.EROS_ENGINE_PROGRAM_ADDRESS, seeds: ['trader', seed(market.engine), seed(owner)] });
   return { traderIndex };
 }
-/** An engine view by simulation (unsigned; fee payer = the wallet, which holds SOL after the faucet). */
+/** An engine view by simulation (unsigned; fee payer = the wallet, which holds SOL after the faucet). With the
+ *  transaction maximum of 1.4M CU, as the app's `simulateView` (view_preview_account measures ≈ 412k CU, over the
+ *  200k default). */
 async function view(ix, decoder, payer) {
   const { appendTransactionMessageInstructions, compileTransaction, createTransactionMessage, getBase64EncodedWireTransaction, pipe,
     setTransactionMessageFeePayer, setTransactionMessageLifetimeUsingBlockhash } = await import('@solana/kit');
   const { value: lifetime } = await rpc.getLatestBlockhash({ commitment: 'confirmed' }).send();
   const tx = compileTransaction(pipe(createTransactionMessage({ version: 0 }), (m) => setTransactionMessageFeePayer(address(payer), m),
-    (m) => setTransactionMessageLifetimeUsingBlockhash(lifetime, m), (m) => appendTransactionMessageInstructions([ix], m)));
+    (m) => setTransactionMessageLifetimeUsingBlockhash(lifetime, m), (m) => appendTransactionMessageInstructions([getSetComputeUnitLimitInstruction({ units: 1_400_000 }), ix], m)));
   const sim = await rpc.simulateTransaction(getBase64EncodedWireTransaction(tx), { encoding: 'base64', sigVerify: false, replaceRecentBlockhash: true, commitment: 'confirmed' }).send();
-  if (sim.value.err || !sim.value.returnData) throw new Error(`view failed: ${JSON.stringify(sim.value.err)} ${sim.value.logs?.slice(-3)}`);
+  if (sim.value.err || !sim.value.returnData) throw new Error(`view failed: ${JSON.stringify(sim.value.err, (_, v) => (typeof v === 'bigint' ? v.toString() : v))} ${sim.value.logs?.slice(-3)}`);
   return decoder.decode(b64(sim.value.returnData.data[0]));
 }
 const until = async (fn, ok, ms = 120_000) => {
