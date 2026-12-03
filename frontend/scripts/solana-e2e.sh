@@ -32,12 +32,8 @@ registry="$(node -p "require('$dev/public-manifest.solana.json').pdas.registry")
 label="${SOLANA_CHAIN_LABEL:-7565165}"   # the indexer's numeric chain label (as solana-dev-app.sh)
 port_indexer="${INDEXER_PORT:-42169}"
 rm -f "$dev"/journal.sqlite* "$dev"/index.sqlite*   # a fresh validator is a new chain
-first="$(curl -s "$rpc" -H 'content-type: application/json' -d '{"jsonrpc":"2.0","id":1,"method":"getFirstAvailableBlock"}' | node -pe 'JSON.parse(require("fs").readFileSync(0,"utf8")).result')"
-start=(); [ "$first" -gt 0 ] && start=(--start-slot "$first")
-node24="$root/packages/pricefeed/node_modules/node/bin/node"  # node:sqlite needs the pinned Node 24
-( cd "$root/solana/indexer" && exec setsid "$node24" --import tsx src/main.ts --rpc "$rpc" --manifest "$dev/public-manifest.solana.json" \
-    --trust "$dev/trust.json" --chain-id "$label" --journal "$dev/journal.sqlite" --db "$dev/index.sqlite" --port "$port_indexer" "${start[@]}" ) \
-  > "$dev/e2e-indexer.log" 2>&1 &
+# Restarted if it exits (scripts/solana-indexer-supervised.sh); every exit is in the log.
+setsid "$root/frontend/scripts/solana-indexer-supervised.sh" "$rpc" "$dev" "$label" "$port_indexer" > "$dev/e2e-indexer.log" 2>&1 &
 pids+=($!)
 for _ in $(seq 1 60); do curl -s -o /dev/null "http://127.0.0.1:$port_indexer/v1/graphql" -H 'content-type: application/json' -d '{"query":"{__typename}"}' && break; sleep 2; done
 cd "$root/frontend"

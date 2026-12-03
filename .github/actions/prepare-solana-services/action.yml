@@ -2,7 +2,7 @@ name: Prepare Solana services
 description: Build local package dependencies and optionally restore this run's validator programs.
 inputs:
   workflow:
-    description: 'Dependencies for frontend, cp09, transport-publisher, market-ops, native, or resolution.'
+    description: 'Dependencies for frontend, cp09, transport-publisher, market-ops, native, indexer, or resolution.'
     required: true
   validator:
     description: Install Agave and restore verified SBF artifacts for real validator workflows.
@@ -40,11 +40,13 @@ runs:
         PREPARE_WORKFLOW: ${{ inputs.workflow }}
       run: |
         case "$PREPARE_WORKFLOW" in
-          frontend) packages=(packages/risk-sdk packages/pricefeed frontend solana/tests/cp09) ;;
+          frontend) packages=(packages/risk-sdk packages/pricefeed frontend solana/tests/cp09 solana/indexer) ;;
           cp09) packages=(packages/risk-sdk packages/pricefeed solana/tests/cp09) ;;
           # The shared validator driver uses pricefeed's Node and CP09's tsx loader.
           transport-publisher|market-ops) packages=(packages/pricefeed solana/tests/cp09) ;;
           native) packages=(packages/pricefeed frontend) ;;
+          # CP11: the validator driver (pricefeed's Node, CP09's tsx loader) and the indexer's own runner.
+          indexer) packages=(packages/pricefeed solana/tests/cp09 solana/indexer) ;;
           resolution) packages=() ;;
           *) echo "Unknown service workflow: $PREPARE_WORKFLOW" >&2; exit 1 ;;
         esac

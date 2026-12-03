@@ -21,9 +21,10 @@
 //   F. settle the YES book: free quote 0; USDC 6,440,000.
 //   G. redeem 1 pair: USDC 7,440,000; YES 4,000,000; NO 1,000,000.
 //   H. the wallet asks 1,000 YES lots at 510 (wallet YES 3,000,000); the operator takes 1,000 lots with a 510 limit,
-//      so only the wallet's order fills. Before the crank the wallet's order account has 0 free quote; the crank names
-//      the wallet's order account (1 account) and credits 510 × 1,000 = 510,000; settle → USDC 7,950,000, YES
-//      3,000,000, NO 1,000,000.
+//      so only the wallet's order fills. Before the crank the wallet's order account has 0 free quote. No crank ran
+//      between steps, so the queues hold every fill so far: YES has B's (maker's YES order account) and H's (the
+//      wallet's); NO has C's (maker's NO order account). The crank names exactly those, empties both queues and
+//      credits the wallet 510 × 1,000 = 510,000; settle → USDC 7,950,000, YES 3,000,000, NO 1,000,000.
 //   9 wallet signatures in all (A–G one each, H two). Every UI transaction lands.
 import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
@@ -86,7 +87,8 @@ test('spot_terminal_openbook_workflow_on_validator', { timeout: 1_800_000 }, asy
 
   assert.deepEqual(r.H.placed, one);
   assert.equal(r.H.freeBeforeCrank, '0', 'a maker is credited only when the fill event is consumed');
-  assert.equal(r.H.crankNamed, 1);
+  assert.deepEqual(r.H.crankNamed, { yes: ['maker YES', 'wallet YES'], no: ['maker NO'] });
+  assert.deepEqual(r.H.heapsAfterCrank, { yes: 0, no: 0 });
   assert.equal(r.H.freeAfterCrank, '510000');
   assert.deepEqual(r.H.settled, one);
   assert.deepEqual(r.H.balances, bal(7_950_000, 3_000_000, 1_000_000));

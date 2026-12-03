@@ -52,7 +52,9 @@ export class ChainSource {
     private readonly programs: string[],
   ) {}
 
-  static async open(config: SourceConfig): Promise<ChainSource> {
+  /** Every check `open` makes before it touches the journal: the manifest, its trust, the RPC's genesis, the
+   *  generated program ids, the venue config and `startSlot`. Read-only. */
+  static async verify(config: SourceConfig) {
     const manifest = parseSolanaManifest(config.manifest)
     const rpc = createSolanaRpc(config.rpcUrl)
     if ((await rpc.getGenesisHash().send()) !== manifest.genesisHash) throw new Error('indexer: RPC genesis does not match the manifest')
@@ -67,9 +69,6 @@ export class ChainSource {
     const env: Env = {
       chainId: config.chainId, programs: want, collateralVault: manifest.pdas.collateralVault, bondMint, collateralMint: manifest.mints.collateral.address,
     }
-    const chain = createSolanaChain({ rpcUrl: config.rpcUrl, signer: createNoopSigner(READ_ONLY), commitment: 'finalized' })
-    const journal = new SolanaTxJournal({ path: config.journalPath, identity: { genesisHash: manifest.genesisHash, role: CONSUMER, payer: READ_ONLY }, budget: READ_ONLY_BUDGET })
-    const programs = [want.engine, want.oracle, want.venue]
     const start = config.startSlot
     if (start !== undefined) {
       const deployed = Math.max(...(['engine', 'oracle', 'venue'] as const).map((k) => Number(manifest.programs[k].deploySlot)))
@@ -77,6 +76,14 @@ export class ChainSource {
       if (!Number.isSafeInteger(start) || start < deployed) throw new Error('indexer: --start-slot is before the deployment')
       if (start !== first) throw new Error(`indexer: --start-slot must be the first available block (${first}); older history would be skipped`)
     }
+    return { manifest, rpc, env, want, start }
+  }
+
+  static async open(config: SourceConfig): Promise<ChainSource> {
+    const { manifest, rpc, env, want, start } = await ChainSource.verify(config)
+    const chain = createSolanaChain({ rpcUrl: config.rpcUrl, signer: createNoopSigner(READ_ONLY), commitment: 'finalized' })
+    const journal = new SolanaTxJournal({ path: config.journalPath, identity: { genesisHash: manifest.genesisHash, role: CONSUMER, payer: READ_ONLY }, budget: READ_ONLY_BUDGET })
+    const programs = [want.engine, want.oracle, want.venue]
     const scanners = programs.map((p, i) => new ProgramEventScanner({
       rpc, chain, journal, programAddress: address(p), consumer: CONSUMER,
       startSlot: BigInt(start ?? manifest.programs[(['engine', 'oracle', 'venue'] as const)[i]!].deploySlot),

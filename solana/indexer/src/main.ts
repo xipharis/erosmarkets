@@ -6,8 +6,11 @@
 //
 // --once runs a single round (backfill to the finalized head plus the confirmed tail) and exits; otherwise rounds
 // repeat every --interval-ms while --port serves the GraphQL API. --replay wipes the database and the scanner
-// cursors first, so the next round backfills from the manifest's deploySlot (CP11 task 4).
-import { existsSync, readFileSync, rmSync } from 'node:fs'
+// cursors first, so the next round backfills from the manifest's deploySlot (CP11 task 4). The two stores are reset
+// only after the manifest and RPC verify, behind a durable marker: a start that finds the marker (an interrupted
+// replay) finishes the reset before reading or serving anything, so an empty database never pairs with advanced cursors.
+import { closeSync, existsSync, fsyncSync, openSync, readFileSync, rmSync, writeSync } from 'node:fs'
+import { dirname } from 'node:path'
 import { loadEntities } from './schema.ts'
 import { openStore, q, type StoreConfig } from './store.ts'
 import { createApi } from './api.ts'
@@ -36,27 +39,57 @@ export function parseArgs(argv: string[]): Args {
   }
 }
 
-/** Removes every indexed row and bookkeeping table and the scanner cursors: the next round starts at deploySlot. */
-export async function wipe(args: Pick<Args, 'store' | 'journal'>) {
+/** The durable "replay in progress" marker, next to the journal. */
+export const replayMarker = (journal: string) => `${journal}.replay`
+
+const durable = (path: string) => {
+  const fd = openSync(path, 'w'); writeSync(fd, 'replay in progress\n'); fsyncSync(fd); closeSync(fd)
+  const dir = openSync(dirname(path), 'r'); fsyncSync(dir); closeSync(dir)
+}
+
+/**
+ * Removes every indexed row and bookkeeping table and the scanner cursors: the next round starts at deploySlot.
+ * The marker is written (and synced) first and removed last; the journal goes before the database, so even without
+ * the marker an interruption leaves rows with reset cursors (replay is idempotent: `_applied`), never the reverse.
+ * `remove` is injectable only so tests can interrupt the reset.
+ */
+export async function wipe(args: Pick<Args, 'store' | 'journal'>, remove: (file: string) => void = (f) => rmSync(f)) {
+  const marker = replayMarker(args.journal)
+  durable(marker)
+  for (const f of [args.journal, `${args.journal}-wal`, `${args.journal}-shm`]) if (existsSync(f)) remove(f)
   if (args.store.kind === 'sqlite') {
-    for (const f of [args.store.path, `${args.store.path}-wal`, `${args.store.path}-shm`]) if (existsSync(f)) rmSync(f)
+    for (const f of [args.store.path, `${args.store.path}-wal`, `${args.store.path}-shm`]) if (existsSync(f)) remove(f)
   } else {
     const entities = loadEntities()
     const store = await openStore(args.store, entities)
-    for (const t of [...entities.map((e) => e.name), '_meta', '_undo', '_applied', '_pending']) await store.run(`DROP TABLE IF EXISTS ${q(t)}`)
-    await store.close()
+    try {
+      for (const t of [...entities.map((e) => e.name), '_meta', '_undo', '_applied', '_pending']) await store.run(`DROP TABLE IF EXISTS ${q(t)}`)
+    } finally { await store.close() }
   }
-  for (const f of [args.journal, `${args.journal}-wal`, `${args.journal}-shm`]) if (existsSync(f)) rmSync(f)
+  rmSync(marker)
+}
+
+/**
+ * Before the stores are opened: resets them when `--replay` asks or an interrupted replay left its marker, but only
+ * after `verify` (the chain source's manifest, trust and RPC checks) passes, so a refused replay keeps the last
+ * usable projection. Returns whether it reset.
+ */
+export async function prepareStores(args: Pick<Args, 'store' | 'journal' | 'replay'>, verify: () => Promise<unknown>) {
+  if (!args.replay && !existsSync(replayMarker(args.journal))) return false
+  await verify()
+  await wipe(args)
+  return true
 }
 
 export async function run(args: Args, log: (s: string) => void = (s) => console.log(s)) {
-  if (args.replay) await wipe(args)
-  const entities = loadEntities()
-  const store = await openStore(args.store, entities)
-  const source = await ChainSource.open({
+  const config = {
     rpcUrl: args.rpc, manifest: JSON.parse(readFileSync(args.manifest, 'utf8')), trusted: JSON.parse(readFileSync(args.trust, 'utf8')),
     journalPath: args.journal, chainId: args.chainId, ...(args.startSlot === undefined ? {} : { startSlot: args.startSlot }),
-  })
+  }
+  if (await prepareStores(args, () => ChainSource.verify(config))) log('indexer: database and scanner cursors reset; backfilling from the deploy slot')
+  const entities = loadEntities()
+  const store = await openStore(args.store, entities)
+  const source = await ChainSource.open(config)
   const projector = await Projector.open(store, source.env, Number(source.manifest.deploySlot))
   const server = args.port === undefined ? undefined : await serve(createApi(store, entities), args.port)
   const stop = new AbortController()

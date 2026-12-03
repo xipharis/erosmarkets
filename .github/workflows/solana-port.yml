@@ -118,6 +118,10 @@ jobs:
           npm run check:generated --prefix solana/clients
           npm run check:manifest-schema --prefix solana/clients
           npm test --prefix solana/clients
+      - name: CP11 indexer types, handlers, projector, API and replay (validator journeys run in service-validators)
+        run: |
+          npm run typecheck --prefix solana/indexer
+          npm test --prefix solana/indexer
       - name: Generated Privy policy artifacts (live enforcement remains unverified)
         working-directory: frontend
         run: |
@@ -443,7 +447,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        workflow: [cp09, transport-publisher, market-ops, native]
+        workflow: [cp09, transport-publisher, market-ops, native, indexer]
     steps:
       - uses: actions/checkout@v4
         with:
@@ -476,6 +480,19 @@ jobs:
       - name: CP08/CP10 native services on Agave and OpenBook
         if: matrix.workflow == 'native'
         run: bash solana/scripts/native-validator.sh
+      - name: CP11 lifecycle projection (CP06 + CP07), restart/replay and query compatibility on Agave
+        if: matrix.workflow == 'indexer'
+        working-directory: solana/indexer
+        shell: bash
+        env:
+          EROS_CP11_VALIDATOR: '1'
+        run: |
+          # Fresh validator runs only: saved journey logs would re-check an earlier run.
+          unset EROS_CP11_TRADING_LOG EROS_CP11_DISPUTE_LOG
+          npm test 2>&1 | tee "$RUNNER_TEMP/cp11.tap"
+          # A skipped, todo or cancelled journey is not a pass; the pass count catches a suite that silently shrank.
+          for line in '# fail 0' '# skipped 0' '# todo 0' '# cancelled 0'; do grep -qx "$line" "$RUNNER_TEMP/cp11.tap"; done
+          test "$(sed -n 's/^# pass //p' "$RUNNER_TEMP/cp11.tap")" -ge 48
 
   resolution-validator:
     name: Real panel and CRE simulation (requires CRE_API_KEY)

@@ -85,14 +85,14 @@ export async function setupSpotBooks(a: Admin, i: { governance: KeyPairSigner; m
   return { yes: books.yes, no: books.no, registration, vault, yesMint: v.yes, noMint: v.no, makerOrders };
 }
 
-/** Consumes pending events on both books (credits makers so they can settle); returns how many accounts it named. */
+/** Consumes pending events on both books (credits makers so they can settle); returns the accounts it named per book. */
 export async function crankBooks(a: Pick<Admin, 'rpc'>, books: Pick<SpotBooks, 'yes' | 'no'>, send: (ix: Instruction) => Promise<unknown>) {
-  let named = 0;
+  const named = { yes: [] as Address[], no: [] as Address[] };
   for (const side of ['yes', 'no'] as const) {
     const heap = await a.rpc.getAccountInfo(books[side].data.eventHeap, { encoding: 'base64', commitment: 'confirmed' }).send();
     if (!heap.value) continue;
-    const makers = obx.eventHeapAccounts(Buffer.from(heap.value.data[0], 'base64'));
-    if (makers.length) { await send(obx.consumeEvents(books[side], makers.slice(0, 20))); named += makers.length; }
+    const makers = obx.eventHeapAccounts(Buffer.from(heap.value.data[0], 'base64')).slice(0, 20);
+    if (makers.length) { await send(obx.consumeEvents(books[side], makers)); named[side] = makers; }
   }
   return named;
 }

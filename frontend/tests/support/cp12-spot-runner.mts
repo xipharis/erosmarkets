@@ -128,8 +128,14 @@ const freeBeforeCrank = String(dex.yes.openOrders!.data.position.quoteFreeNative
 const named = await crankBooks(ops, books, (ix) => adminSend([ix]));
 await refreshOrders();
 const freeAfterCrank = String(dex.yes.openOrders!.data.position.quoteFreeNative);
+// Who the crank named, by role (no crank ran between steps, so B's and C's fills are still queued), and what is left.
+const role = (a: Address) => a === books.makerOrders.yes ? 'maker YES' : a === books.makerOrders.no ? 'maker NO' : a === dex.yes.openOrders!.address ? 'wallet YES' : a === dex.no.openOrders?.address ? 'wallet NO' : 'unknown';
+const crankNamed = { yes: named.yes.map(role).sort(), no: named.no.map(role).sort() };
+const queued = async (o: 'yes' | 'no') => ob.getEventHeapDecoder().decode(await read(books[o].data.eventHeap)).header.count;
+const heapsAfterCrank = { yes: await queued('yes'), no: await queued('no') };
 const hs = await run('settle YES book to wallet', () => spot.settle(binding, user.address, dex, 'yes'));
-result.H = { placed: h, freeBeforeCrank, crankNamed: named, freeAfterCrank, settled: hs, balances: await balances() };
+result.H = { placed: h, freeBeforeCrank, crankNamed, heapsAfterCrank, freeAfterCrank, settled: hs, balances: await balances() };
 result.signs = signs;
 assert.ok(signs > 0);
-console.log('CP09_RESULT:' + JSON.stringify(result));
+// The CP09 fixture checks `passed` and prints `trade` as its own CP09_RESULT line.
+console.log('CP09_RESULT:' + JSON.stringify({ passed: true, trade: result }, (_, v) => (typeof v === 'bigint' ? v.toString() : v)));
