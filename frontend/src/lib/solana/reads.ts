@@ -21,6 +21,8 @@ import { asEvm, readSolanaMarket, type SolanaMarketSnapshot } from "./market-sna
 import { simulateView } from "./simulate";
 
 import { rpc } from "./rpc";
+import { readSolanaOracleSnapshot } from "./oracle-reads";
+import { ensureDeployment } from "./deployment-check";
 /** Shared code reads through the EVM-shaped client (`lib/reads` exports it on EVM too). */
 export { client } from "./public-client";
 const reader = createSolanaPinnedReader(rpc as never, {});
@@ -200,10 +202,13 @@ export function useLiveSeries(_engine: string, _head: bigint | undefined): LiveS
   return series;
 }
 
-export function useOracleMarket(_id: string, _engine?: string) {
+export function useOracleMarket(id: `0x${string}`, engine?: string) {
   return useQuery({
-    queryKey: ["oracle-market", _id],
-    queryFn: async (): Promise<never> => { throw new Error("Resolution status is not available on Solana yet."); },
-    retry: false,
+    queryKey: ["oracle-market", id, engine],
+    refetchInterval: 15000,
+    queryFn: async () => {
+      await ensureDeployment(engine ?? solanaManifest().pdas.registry);
+      return readSolanaOracleSnapshot(id, engine, (keys) => reader.readAccounts(keys));
+    },
   });
 }

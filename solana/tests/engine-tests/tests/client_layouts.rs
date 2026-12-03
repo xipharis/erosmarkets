@@ -107,10 +107,42 @@ fn generated_client_listing_layout_matches_canonical_rust() {
             field!(funding_enabled, "fundingEnabled", "u8"),
         ]
     });
+    let mut layout = layout;
+    layout["oracleListingText"] = oracle_listing_text();
     let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../clients/layouts.json");
     let bytes = serde_json::to_string_pretty(&layout).unwrap() + "\n";
     if std::env::var_os("EROS_CLIENT_LAYOUT_WRITE").is_some() {
         std::fs::write(&path, &bytes).unwrap();
     }
     assert_eq!(std::fs::read_to_string(path).unwrap(), bytes);
+}
+
+/// CP12: `MarketText` holds a Borsh `ListingPack` after its header: `ListingArgs` (fixed size: no
+/// vectors or options), then `ListingText` (question, rules, claim template: each a u32 length and bytes;
+/// the allow-list: a u32 count of those; then the feed, starting with its URL template and parameter).
+/// The frontend reads the question and rules at these offsets; `sample` is a pack prefix encoded
+/// here by Borsh, the decoder's test vector.
+fn oracle_listing_text() -> serde_json::Value {
+    use anchor_lang::AnchorSerialize;
+    use eros_oracle::listing::{FeedSpecArgs, ListingArgs, ListingText};
+    let borsh = |x: &dyn Fn(&mut Vec<u8>)| { let mut v = Vec::new(); x(&mut v); v };
+    let args = borsh(&|v| ListingArgs::default().serialize(v).unwrap());
+    let (question, rules) = ("Will the sample close above 0.5?", "YES if the sample's final value exceeds 0.5; otherwise NO.");
+    let (template, allow, url, param) = ("Claim {{QUESTION}} {{OUTCOME}}", ["a.example", "b.example"], "https://feed.example/v1?id={id}", "42");
+    let text = ListingText {
+        question: question.as_bytes().to_vec(),
+        rules: rules.as_bytes().to_vec(),
+        claim_template: template.as_bytes().to_vec(),
+        allow_list: allow.iter().map(|a| a.as_bytes().to_vec()).collect(),
+        feed: FeedSpecArgs { url_template: url.as_bytes().to_vec(), url_param: param.as_bytes().to_vec(), ..Default::default() },
+    };
+    let mut pack = args.clone();
+    pack.extend(borsh(&|v| text.serialize(v).unwrap()));
+    let hex: String = pack.iter().map(|b| format!("{b:02x}")).collect();
+    json!({
+        "marketTextHeader": eros_oracle::state::MARKET_TEXT_HEADER,
+        "listingArgsLen": args.len(),
+        "sample": { "packPrefixHex": hex, "question": question, "rules": rules, "claimTemplate": template,
+            "allowList": allow, "feedUrlTemplate": url, "feedUrlParam": param },
+    })
 }

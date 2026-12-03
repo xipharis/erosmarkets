@@ -17,6 +17,10 @@ import {
   getBookAccountDecoder,
   getTraderTableDecoder,
 } from './engine/index.js';
+import {
+  MARKET_TEXT_DISCRIMINATOR,
+  getMarketTextDecoder,
+} from './oracle/index.js';
 export const ENGINE_ACCOUNT_LAYOUT = {
   bookFixedBytes: 48320,
   headerBytes: 48,
@@ -250,6 +254,65 @@ export function decodeTraderRowState(
     orderEpoch: getU64Decoder().decode(bytes, row + 416),
     positionVersion: getU64Decoder().decode(bytes, row + 424),
     claimed: bytes[row + 920] !== 0,
+  };
+}
+/** A listed market's text from its consumed MarketText (EVM getQuestion / getRules / the claim template). The account
+ * holds a Borsh ListingPack after its header: fixed-size ListingArgs, then ListingText (question, rules, claim template:
+ * u32 length + bytes; allow-list: u32 count of those; the feed, starting with its URL template and parameter).
+ * question and rules are UTF-8 for display; raw keeps the bytes the on-chain claim is rendered from. */
+export type MarketListingText = {
+  question: string;
+  rules: string;
+  raw: {
+    question: Uint8Array;
+    rules: Uint8Array;
+    claimTemplate: Uint8Array;
+    allowList: Uint8Array[];
+    feed: { urlTemplate: Uint8Array; urlParam: Uint8Array };
+  };
+};
+export function decodeMarketListingText(
+  bytes: ReadonlyUint8Array,
+): MarketListingText {
+  if (!MARKET_TEXT_DISCRIMINATOR.every((byte, i) => bytes[i] === byte))
+    throw new Error('Invalid market text discriminator');
+  const header = getMarketTextDecoder().decode(bytes);
+  if (!header.consumed) throw new Error('Market text is not a listed market');
+  const end = 77 + header.totalLen;
+  if (end > bytes.length) throw new Error('Invalid market text length');
+  let at = 77 + 462;
+  const u32 = () => {
+    if (at + 4 > end) throw new Error('Invalid market text');
+    const n = getU32Decoder().decode(bytes, at);
+    at += 4;
+    return n;
+  };
+  const vec = () => {
+    const n = u32();
+    if (at + n > end) throw new Error('Invalid market text');
+    const v = Uint8Array.from(bytes.slice(at, at + n));
+    at += n;
+    return v;
+  };
+  const question = vec(),
+    rules = vec(),
+    claimTemplate = vec();
+  const count = u32();
+  if (count * 4 > end - at) throw new Error('Invalid market text');
+  const allowList = Array.from({ length: count }, vec);
+  const urlTemplate = vec(),
+    urlParam = vec();
+  const utf8 = new TextDecoder('utf-8', { fatal: true });
+  return {
+    question: utf8.decode(question),
+    rules: utf8.decode(rules),
+    raw: {
+      question,
+      rules,
+      claimTemplate,
+      allowList,
+      feed: { urlTemplate, urlParam },
+    },
   };
 }
 export type BookOrder = {

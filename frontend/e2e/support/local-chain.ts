@@ -9,3 +9,6 @@ export const EXPLORER_URL = "";
 export const LOG_BLOCK_CAP = 100n;
 export const explorerAddress = (address: string) => `/portfolio#${address}`;
 export const explorerTx = (hash: string) => `/thank-you?tx=${hash}`;
+// The EVM wording and address check are the real EVM values (relative import: next.config replaces only the exact
+// `@/config/chain` request), so the test build shows the same text as before chainCopy existed.
+export { chainCopy, networkLabel, isEngineAddress } from "../../src/config/chain";

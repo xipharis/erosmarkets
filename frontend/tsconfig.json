@@ -42,7 +42,9 @@
     ".next-solana-dev/types/**/*.ts",
     ".next-solana-dev/dev/types/**/*.ts",
     ".next-solana/types/**/*.ts",
-    ".next-solana/dev/types/**/*.ts"
+    ".next-solana/dev/types/**/*.ts",
+    ".next-solana-e2e/types/**/*.ts",
+    ".next-solana-e2e/dev/types/**/*.ts"
   ],
   "exclude": [
     "node_modules"

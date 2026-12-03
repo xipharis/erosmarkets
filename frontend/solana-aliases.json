@@ -11,5 +11,6 @@
   "@/components/wallet": "src/components/solana/wallet.tsx",
   "@/components/wallet-tools": "src/components/solana/wallet-tools.tsx",
   "@/lib/deployment-check": "src/lib/solana/deployment-check.ts",
-  "@/lib/order-reads": "src/lib/solana/order-reads.ts"
+  "@/lib/order-reads": "src/lib/solana/order-reads.ts",
+  "@/components/oracle-actions": "src/components/solana/oracle-actions.tsx"
 }

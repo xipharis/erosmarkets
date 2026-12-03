@@ -9,6 +9,8 @@ description = "LiteSVM workflow tests of the eros-engine program's SBF build (CP
 
 [dev-dependencies]
 eros-engine = { path = "../../programs/eros-engine", features = ["no-entrypoint"] }
+# CP12: the oracle listing-pack layout the frontend decodes (MarketText question and rules).
+eros-oracle = { path = "../../programs/eros-oracle", features = ["no-entrypoint"] }
 eros-book = { path = "../../crates/eros-book" }
 eros-math = { path = "../../crates/eros-math" }
 eros-risk = { path = "../../crates/eros-risk" }

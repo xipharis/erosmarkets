@@ -963,8 +963,8 @@ Source: `oracle/src/MarketRegistry.sol` → **eros-oracle**
 | `fn MarketRegistry.getClaimTemplate` getClaimTemplate(bytes32) | account read: `MarketText(market_id)` listing pack | read | |
 | `fn MarketRegistry.getFeedSpec` getFeedSpec(bytes32) | account read: `MarketCore(market_id)` | read | |
 | `fn MarketRegistry.getMarketCore` getMarketCore(bytes32) | account read: `MarketCore(market_id)` | read | |
-| `fn MarketRegistry.getQuestion` getQuestion(bytes32) | account read: `MarketText(market_id)` listing pack | read | |
-| `fn MarketRegistry.getRules` getRules(bytes32) | account read: `MarketText(market_id)` listing pack | read | |
+| `fn MarketRegistry.getQuestion` getQuestion(bytes32) | account read: `MarketText(market_id)` listing pack | read | CP12: `decodeMarketListingText` (`@eros/solana-clients/layouts`); offsets from `client_layouts.rs` (`oracleListingText`) |
+| `fn MarketRegistry.getRules` getRules(bytes32) | account read: `MarketText(market_id)` listing pack | read | CP12: as getQuestion |
 | `fn MarketRegistry.getSpecHash` getSpecHash(bytes32) | account read: `MarketCore(market_id)` | read | |
 | `fn MarketRegistry.getUMAConfig` getUMAConfig(bytes32) | account read: `MarketCore(market_id)` | read | |
 | `fn MarketRegistry.globals` globals() | account read: `OracleConfig`.globals | read | |
@@ -1349,7 +1349,7 @@ Source: `oracle/src/ResolutionOracle.sol` → **eros-oracle**
 | `fn ResolutionOracle.activateTrustSet` activateTrustSet(uint32) | `eros-oracle::activate_trust_set` | governance | |
 | `fn ResolutionOracle.activeTrustSetId` activeTrustSetId() | account read: `OracleConfig`.active_trust_set_id | read | |
 | `fn ResolutionOracle.assertProposal` assertProposal(bytes32) | `eros-oracle::assert_proposal` | permissionless | CPIs `eros-venue::assert_outcome`; bond funded from the treasury ledger. |
-| `fn ResolutionOracle.bondFor` bondFor(bytes32) | SDK (pure over `Globals`) | read | |
+| `fn ResolutionOracle.bondFor` bondFor(bytes32) | SDK, pure over `Resolution` (trust set, `oiHaltLots`), `MarketCore.uma` and `VenueConfig.minimum_bond` | read | CP12: `bondFor` (`@eros/solana-clients/oracle-views`), vectors `oracle/vectors/bond.json`. Was listed as ported at CP09 but had no TypeScript port until CP12 |
 | `fn ResolutionOracle.createTrustSet` createTrustSet(tuple) | `eros-oracle::create_trust_set` | governance | Keys are ed25519 pubkeys (SD-08), at most 16 members (SD-27) and threshold at most six (SD-30). |
 | `fn ResolutionOracle.domainSeparator` domainSeparator() | SDK domain constant (program id + cluster tag, SD-08) | read | |
 | `fn ResolutionOracle.eip712Domain` eip712Domain() | dropped (EIP-712, SD-08) | read | |
@@ -1369,14 +1369,14 @@ Source: `oracle/src/ResolutionOracle.sol` → **eros-oracle**
 | `fn ResolutionOracle.isMemberRevoked` isMemberRevoked(uint32,address) | account read: `TrustSet(id)` revocation bitmap | read | |
 | `fn ResolutionOracle.isSimRelayer` isSimRelayer(address) | account read: `SimRelayer(key).allowed` | read | |
 | `fn ResolutionOracle.lastHeartbeat` lastHeartbeat(address) | account read: `Resolution(market_id)` | read | |
-| `fn ResolutionOracle.livenessFor` livenessFor(bytes32) | SDK (pure over `Globals`) | read | |
+| `fn ResolutionOracle.livenessFor` livenessFor(bytes32) | SDK, pure over `Resolution` (proposed, path), `MarketCore.uma`, and watchdog freshness (`Watchdog.last_heartbeat`, `TrustSet.watchdog_revoked`, `Globals.heartbeat_max_age_secs`) | read | CP12: `livenessFor` / `isWatchdogFresh` (`oracle-views`). Was listed as ported at CP09 but had no TypeScript port until CP12 |
 | `fn ResolutionOracle.lockProduction` lockProduction() | `eros-oracle::lock_production` | governance | One-way, as on EVM. |
 | `fn ResolutionOracle.monadChainSelector` monadChainSelector() | account read: `OracleConfig`.monad_chain_selector | read | |
 | `fn ResolutionOracle.onReport` onReport(bytes,bytes) | `eros-oracle::on_report` | Keystone Forwarder `forwarder_authority` PDA (CPI) | Pinned forwarder program/state and signer PDA; 64-byte metadata binds workflow ID, owner and optional name (SD-10). |
 | `fn ResolutionOracle.openAfterDeadline` openAfterDeadline(bytes32) | `eros-oracle::open_after_deadline` | permissionless | |
 | `fn ResolutionOracle.proposePermissionless` proposePermissionless(bytes32,uint8,string,bytes32) | `eros-oracle::propose_permissionless` | proposer (posts bond) | |
 | `fn ResolutionOracle.registry` registry() | account read: `OracleConfig`.registry | read | |
-| `fn ResolutionOracle.renderClaim` renderClaim(bytes32) | SDK claim renderer (vectors from `oracle/vectors/claim.json`) | read | |
+| `fn ResolutionOracle.renderClaim` renderClaim(bytes32) | SDK claim renderer (vectors from `oracle/vectors/claim.json`) | read | CP12: `renderClaim` / `claimFor` (`oracle-views`), all 27 vectors pass; `{{CHAIN_ID}}` / `{{ORACLE}}` per SD-26. Was listed as ported at CP09 but had no TypeScript port until CP12 |
 | `fn ResolutionOracle.requestEarlyCheck` requestEarlyCheck(bytes32) | `eros-oracle::request_early_check` | `MarketCore.monitor` | |
 | `fn ResolutionOracle.requestResolution` requestResolution(bytes32) | `eros-oracle::request_resolution` | permissionless | Emits `ResolutionRequested` for the CRE listener. |
 | `fn ResolutionOracle.revokeAttestor` revokeAttestor(uint32) | `eros-oracle::revoke_attestor` | guardian | |

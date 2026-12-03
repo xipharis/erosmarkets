@@ -107,7 +107,12 @@ test('Journey A: markets, market, docs, resolution and portfolio render on Solan
   await shot(page, 'a1-markets');
   await page.locator(`a[href="/m/${market.engine}"]`).first().click();
   await expect(page.getByRole('region', { name: 'Order ticket' }).or(page.locator('section[aria-label="Order ticket"]'))).toBeVisible();
-  await expect(page.getByText(/0\.\d{3} \/ 0\.\d{3}/).first()).toBeVisible();
+  // The book panel's best bid and ask equal the book account read with the SDK (ticks are thousandths).
+  const book = decodeBookOrders(await account(market.book));
+  const bestBid = Math.max(...book.filter((o) => o.isBuy).map((o) => o.tick)), bestAsk = Math.min(...book.filter((o) => !o.isBuy).map((o) => o.tick));
+  const price = (t) => `0.${String(t).padStart(3, '0')}`;
+  await expect(page.getByRole('button', { name: `Use bid price ${price(bestBid)}` })).toBeVisible();
+  await expect(page.getByRole('button', { name: `Use ask price ${price(bestAsk)}` })).toBeVisible();
   await shot(page, 'a2-market');
   for (const [path, name] of [['/docs', 'a3-docs'], ['/resolution', 'a4-resolution'], ['/portfolio', 'a5-portfolio']]) {
     await page.goto(path);
@@ -133,7 +138,7 @@ test('Journey B: faucet, fund, limit order, cancel, crossing fill, close and wit
 
   await page.goto(`/m/${market.engine}`); await dismiss(page);
   await page.getByRole('button', { name: /^log in$/i }).first().click();
-  await expect(page.getByRole('button', { name: new RegExp(`^${wallet.address.slice(0, 6)}`) }).first()).toBeVisible();
+  await expect(page.getByRole('button', { name: `Manage wallet ${wallet.address}` })).toBeVisible();
 
   // 1. Faucet.
   const faucet = await page.evaluate(async (owner) => {

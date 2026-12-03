@@ -1500,6 +1500,7 @@ dependencies = [
  "eros-book",
  "eros-engine",
  "eros-math",
+ "eros-oracle",
  "eros-risk",
  "litesvm",
  "serde_json",
