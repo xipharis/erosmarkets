@@ -7,7 +7,7 @@ import type { Hash } from "viem";
 import { client } from "@/lib/reads";
 import { canonicalFinalizedReceipt } from "@/lib/finality";
 import { ensureNetwork } from "@/lib/deployment-check";
-import { explorerTx } from "@/config/chain";
+import { chainCopy, explorerTx } from "@/config/chain";
 import { PendingState, ReadError } from "./feedback";
 
 export function ThankYou({ hash }: { hash?: string }) {
@@ -21,9 +21,9 @@ export function ThankYou({ hash }: { hash?: string }) {
       </div>
       <section aria-label="Visit summary" className="border border-line-strong bg-panel p-5 sm:p-7">
         <div aria-hidden className="mb-8 grid h-16 w-16 place-items-center bg-signal text-on-signal">{confirmed ? <Check size={32} /> : <ArrowUpRight size={32} />}</div>
-        {!hash ? <><h2 className="text-xl font-semibold">There’s more to explore.</h2><p className="mt-3 text-sm leading-relaxed text-fg-2">Browse an event market, inspect its order book, or revisit your positions. This page does not confirm a transaction.</p></> : !valid ? <ReadError message="That transaction reference is invalid. Open the confirmation link from your transaction result." retry={() => window.location.assign("/portfolio")} /> : receipt.isPending ? <PendingState>Checking the transaction on Monad testnet…</PendingState> : receipt.isError ? <ReadError message="We couldn’t verify this transaction yet. It may still be pending, or the connection may be unavailable." retry={() => { void receipt.refetch(); }} /> : <>
+        {!hash ? <><h2 className="text-xl font-semibold">There’s more to explore.</h2><p className="mt-3 text-sm leading-relaxed text-fg-2">Browse an event market, inspect its order book, or revisit your positions. This page does not confirm a transaction.</p></> : !valid ? <ReadError message="That transaction reference is invalid. Open the confirmation link from your transaction result." retry={() => window.location.assign("/portfolio")} /> : receipt.isPending ? <PendingState>Checking the transaction on {chainCopy.network}…</PendingState> : receipt.isError ? <ReadError message="We couldn’t verify this transaction yet. It may still be pending, or the connection may be unavailable." retry={() => { void receipt.refetch(); }} /> : <>
           <h2 className="text-xl font-semibold">{confirmed ? "Transaction confirmed." : "Transaction reverted."}</h2>
-          <p role="status" className="mt-3 text-sm leading-relaxed text-fg-2">{confirmed ? "Recorded on Monad testnet. A confirmed transaction does not necessarily mean an order filled; review the result in your portfolio." : "The transaction was included, but its changes were reverted. Network fees may still apply."}</p>
+          <p role="status" className="mt-3 text-sm leading-relaxed text-fg-2">{confirmed ? `Recorded on ${chainCopy.network}. A confirmed transaction does not necessarily mean an order filled; review the result in your portfolio.` : "The transaction was included, but its changes were reverted. Network fees may still apply."}</p>
           <p className="label mt-5 text-fg-3">Block {receipt.data?.blockNumber.toString()}</p>
         </>}
         {valid && <a className="mt-5 inline-flex min-h-11 items-center gap-2 text-xs text-fg underline" href={explorerTx(hash as Hash)} target="_blank" rel="noreferrer">View transaction <ArrowUpRight size={14} aria-hidden /></a>}

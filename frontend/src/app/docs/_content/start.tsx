@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { Cards, Note, Table, type DocGroup } from "./kit";
+import { chainCopy } from "@/config/chain";
 
 export const introduction: DocGroup = {
   title: "Introduction",
@@ -7,12 +8,12 @@ export const introduction: DocGroup = {
     {
       slug: "",
       title: "Overview",
-      summary: "Eros Markets is a protocol for leveraged long and short exposure to real-world event outcomes, built on a fully on-chain order book on Monad.",
+      summary: `Eros Markets is a protocol for leveraged long and short exposure to real-world event outcomes, built on a fully on-chain order book on ${chainCopy.builtOn}.`,
       sections: [
         { id: "introduction", title: "Introduction", body: <>
           <p>Each Eros market is a binary question with a scheduled resolution time, for example &ldquo;Will the Golden State Warriors beat the Miami Heat on 5 November 2026?&rdquo; The YES price trades between 0 and 1 and represents the market&apos;s implied probability of the event.</p>
           <p>Traders take a <strong>long</strong> position to gain from a rising YES price or a <strong>short</strong> position to gain from a falling one. A position can be closed at any time before the market halts, or held to resolution and settled against the actual outcome. Eligible markets support leverage of up to 5×.</p>
-          <p>Order matching, margin checks, the reserve that backs leverage, and settlement are all executed by contracts on Monad.</p>
+          <p>Order matching, margin checks, the reserve that backs leverage, and settlement are all executed by {chainCopy.contracts} on {chainCopy.builtOn}.</p>
         </> },
         { id: "design", title: "Design principles", body: <>
           <p>A YES claim pays 1 if the event occurs and 0 if it does not. At resolution, its price does not converge gradually: it moves to 0 or 1 in a single block. A leveraged position on the losing side cannot be liquidated in time, so its loss cannot be recovered from the trader. Eros addresses this with two rules:</p>
@@ -24,10 +25,10 @@ export const introduction: DocGroup = {
         </> },
         { id: "market-types", title: "Market types", body: <>
           <Table rows={[
-            ["", "Event perpetual", "Spot (Kuru)"],
+            ["", "Event perpetual", `Spot (${chainCopy.venue})`],
             ["Instrument", "Long or short position on the YES price", "YES and NO outcome tokens"],
             ["Leverage", "Up to the market's cap (maximum 5×)", "None"],
-            ["Venue", "Eros on-chain order book", "Kuru order books on Monad"],
+            ["Venue", "Eros on-chain order book", `${chainCopy.venue} order books on ${chainCopy.builtOn}`],
             ["Price reference", "External index (Polymarket or a Kuru book) and the Eros book", "Kuru book prices"],
             ["Settlement", "Claim from the market engine", "Redeem winning tokens through the vault"],
           ]} />
@@ -44,7 +45,7 @@ export const introduction: DocGroup = {
           ["Trading app", "Market discovery, wallet connection, trading and account management"],
         ]} /> },
         { id: "testnet", title: "Network status", body: <>
-          <p>Eros is deployed on Monad testnet (chain ID 10143). The current deployment has the following properties:</p>
+          <p>Eros is deployed on {chainCopy.networkDetail}. The current deployment has the following properties:</p>
           <ul>
             <li>Collateral is <strong>tUSDC</strong>, a test token with no monetary value.</li>
             <li>Risk parameters use a synthetic calibration.</li>
@@ -114,7 +115,7 @@ export const gettingStarted: DocGroup = {
         { id: "guided", title: "Guided setup", body: <p>The <Link href="/start">Start</Link> page walks through the steps below and marks each one complete as it detects the result on chain. The steps can also be performed manually, as described here.</p> },
         { id: "prerequisites", title: "Prerequisites", body: <ul>
           <li>An email address, a Google account, or an existing EVM wallet.</li>
-          <li>Testnet MON for gas, available from the <a href="https://faucet.monad.xyz/" target="_blank" rel="noreferrer">Monad testnet faucet</a>. 0.2 MON covers a first funded trade.</li>
+          <li>{chainCopy.testnetGas[0].toUpperCase() + chainCopy.testnetGas.slice(1)} for gas, available from <>{chainCopy.gasFaucetUrl ? <a href={chainCopy.gasFaucetUrl} target="_blank" rel="noreferrer">{chainCopy.network} faucet</a> : "the wallet menu"}</>.{chainCopy.firstTradeGas}</li>
         </ul> },
         { id: "log-in", title: "1. Log in", body: <>
           <p>Select <strong>Log in</strong> in the header and choose a method:</p>
@@ -124,9 +125,9 @@ export const gettingStarted: DocGroup = {
           </ul>
           <p>Market data is available without logging in. An account is only required to sign transactions.</p>
         </> },
-        { id: "get-gas", title: "2. Obtain testnet MON", body: <>
-          <p>Every transaction requires MON for gas. Copy the selected address from the wallet menu and request testnet MON from the <a href="https://faucet.monad.xyz/" target="_blank" rel="noreferrer">Monad faucet</a>. The wallet menu displays the current gas balance.</p>
-          <Note>Mainnet MON cannot pay testnet gas. Send testnet MON to the address selected in Eros.</Note>
+        { id: "get-gas", title: `2. Obtain ${chainCopy.testnetGas}`, body: <>
+          <p>Every transaction requires {chainCopy.gas} for gas. Copy the selected address from the wallet menu and request {chainCopy.testnetGas} from <>{chainCopy.gasFaucetUrl ? <a href={chainCopy.gasFaucetUrl} target="_blank" rel="noreferrer">{chainCopy.gasFaucetName}</a> : "the wallet menu"}</>. The wallet menu displays the current gas balance.</p>
+          <Note>{chainCopy.mainnetGasNote} Send {chainCopy.testnetGas} to the address selected in Eros.</Note>
         </> },
         { id: "get-tusdc", title: "3. Obtain test collateral", body: <p>Mint 1,000 tUSDC from the Start page, or 1,000 or 10,000 tUSDC from the <strong>tUSDC faucet</strong> in the wallet menu. Minting is a transaction and requires gas.</p> },
         { id: "trade", title: "4. Place an order", body: <>
@@ -161,7 +162,7 @@ export const gettingStarted: DocGroup = {
           <p>Balances, positions and orders are scoped to the <strong>selected address</strong>. Creating or switching wallets does not transfer funds or positions.</p>
           <Note tone="warn">Changing the wallet, network or login session during a multi-step sequence (for example approve, deposit, allocate) cancels the remaining steps. A transaction that was already submitted can still execute; verify balances and the explorer before retrying.</Note>
         </> },
-        { id: "network", title: "Network", body: <p>Eros operates on Monad testnet (chain ID 10143) only. When the wallet is connected to another network, actions display <strong>Switch to Monad testnet</strong>, and the wallet menu can switch networks.</p> },
+        { id: "network", title: "Network", body: <p>Eros operates on {chainCopy.networkDetail} only. When the wallet is connected to another network, actions display <strong>Switch to {chainCopy.network}</strong>, and the wallet menu can switch networks.</p> },
         { id: "export", title: "Wallet export", body: <p>An embedded wallet can be exported with <strong>Export Privy wallet</strong> in the wallet menu. The private key is displayed in Privy&apos;s secure interface for import into another wallet. Do not share the key with any person or website, including the Eros team.</p> },
         { id: "instant-trading", title: "Instant trading", body: <>
           <p>With an embedded wallet, <strong>Instant trading</strong> is enabled by default. Allowlisted calls are signed in the browser without Privy&apos;s confirmation screen:</p>
@@ -180,7 +181,7 @@ export const gettingStarted: DocGroup = {
             ["Server-signed trading", "Placing and cancelling orders", "Token transfers, withdrawals, collateral release or oracle bonds"],
             ["Background protection", "Reduce-only orders and cancellations when a protection rule triggers", "Token transfers, withdrawals, collateral release or oracle bonds"],
           ]} />
-          <p>Each permission is a separate signer constrained by a policy. The signer ID, policy ID and covered markets are displayed before the permission is granted. Permissions are valid on Monad testnet only.</p>
+          <p>Each permission is a separate signer constrained by a policy. The signer ID, policy ID and covered markets are displayed before the permission is granted. Permissions are valid on {chainCopy.network} only.</p>
           <p><strong>Revoke all additional signers</strong> removes every delegated permission and prevents new signatures immediately; transactions already broadcast may still confirm. Logging out or disconnecting does not revoke a permission.</p>
           <Note>If the signing service is not configured for the deployment, the panel says so. Instant trading does not depend on it.</Note>
         </> },

@@ -1,4 +1,4 @@
-import { canonicalRead } from "./deployment-check";
+import { canonicalRead } from "@/lib/deployment-check";
 import { client } from "@/lib/public-client";
 import { PublicError } from "./public-error";
 

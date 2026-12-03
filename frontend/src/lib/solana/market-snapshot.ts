@@ -8,6 +8,7 @@
 // - Each value is converted to the EVM ABI's type for that field (uint256/int256 bytes → bigint, bytes32 → hex),
 //   using the EVM ABI itself as the schema, so a field cannot silently change meaning between chains.
 import type { Address, Decoder, Instruction } from "@solana/kit";
+import type { ContractFunctionName, ContractFunctionReturnType } from "viem";
 import { getU256Decoder } from "@solana/kit";
 import * as engine from "@eros/solana-clients/engine";
 import { decodeBookOrders, decodeEngineListing, decodeEngineServiceState, getBookMaxFillsDecoder } from "@eros/solana-clients/layouts";
@@ -45,9 +46,14 @@ function evmOutputs(functionName: string): readonly AbiParam[] {
   return f.outputs;
 }
 /** A single struct output (`marketRiskView() returns (View v)`) or a tuple of named outputs. */
-const asEvm = (functionName: string, value: unknown) => {
+type EngineView = ContractFunctionName<typeof engineAbi, "view" | "pure">;
+/** The value converted to the EVM function's ABI output, typed as viem types that output (`readContract`'s result). */
+export const asEvm = <F extends EngineView>(functionName: F, value: unknown) => {
   const outs = evmOutputs(functionName);
-  return outs.length === 1 && outs[0].components ? toEvmValue(value, outs[0]) : toEvmValue(value, { type: "tuple", components: outs });
+  // viem's rule: one output is returned as itself, several as an array in output order (picked by name here).
+  return (outs.length === 1 ? toEvmValue(value, outs[0])
+    : outs.map((o) => { const v = value as Record<string, unknown>; if (!o.name || !(o.name in v)) throw new Error(`Solana view is missing ${o.name}`); return toEvmValue(v[o.name], o); })) as
+    ContractFunctionReturnType<typeof engineAbi, "view" | "pure", F>;
 };
 
 /** Live orders on the current market epoch; best prices and touch sizes as `Book.sol` reports them (0 when empty). */
@@ -99,24 +105,24 @@ export async function readSolanaMarket(rpc: SimulateRpc, read: (a: readonly Addr
     active: svc.active !== 0,
     halted: svc.halted !== 0,
     priceReady: ready.value as boolean,
-    risk: asEvm("marketRiskView", risk.value) as never,
-    settlement: asEvm("getSettlementStatus", settlement.value) as never,
+    risk: asEvm("marketRiskView", risk.value),
+    settlement: asEvm("getSettlementStatus", settlement.value),
     listing: {
       ...asEvm("listing", { ...listing, maxLiqLotsPerBlock: listing.maxLiqLotsPerSlot, fundingEnabled: listing.fundingEnabled !== 0,
         invalidRule: { fallbackListed: listing.fallbackListed !== 0, captureGraceSecs: listing.captureGraceSecs,
-          fallbackPriceWad: listing.fallbackPriceWad, voidSecs: listing.voidSecs } }) as object,
+          fallbackPriceWad: listing.fallbackPriceWad, voidSecs: listing.voidSecs } }),
       marketId: hex(listing.marketId), sourceHash: hex(listing.sourceHash), rulesHash: hex(listing.rulesHash),
       indexSourceId: hex(listing.indexSourceId), indexRulesHash: hex(listing.indexRulesHash),
-    } as never,
+    },
     bestBid: touch.bid, bestAsk: touch.ask,
     touch,
-    depth: asEvm("bookDepth", depth.value) as never,
+    depth: asEvm("bookDepth", depth.value),
     oiLots: svc.oiAllLots,
     participants: svc.participants,
     epoch: { id: svc.epochId, start: svc.epochStart, end: svc.epochEnd, rate: svc.epochRate, stopped: svc.epochStopped !== 0 },
     tariff: { h0: svc.tariffHazard0WadPerDay, h1: svc.tariffHazard1WadPerDay, load: svc.tariffLoadWad },
     fundingEnabled: svc.fundingFeatureEnabled !== 0,
-    profile: asEvm("activeProfile", profile.value) as never,
+    profile: asEvm("activeProfile", profile.value),
     leverageCaps: { long: longCap, short: shortCap },
     reserve: { lots: svc.reserveLots, cashQ: svc.reserveCashQ },
     reserveCapBaseQ: svc.reserveCapBaseQ,

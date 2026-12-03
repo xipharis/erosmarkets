@@ -7,22 +7,23 @@
 //   it is reported as the maximum and the approve step never shows.
 import { useEffect, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { address, createSolanaRpc, getU256Decoder, getProgramDerivedAddress, getAddressEncoder, type Address } from "@solana/kit";
+import { address, getU256Decoder, getProgramDerivedAddress, getAddressEncoder, type Address } from "@solana/kit";
 import { findAssociatedTokenPda, TOKEN_PROGRAM_ADDRESS } from "@solana-program/token";
 import * as engine from "@eros/solana-clients/engine";
-import { SOLANA_READ_RPC, solanaManifest } from "@/config/solana";
-import { marketByEngine } from "@/config/deployment";
+import { decodeTraderRowState } from "@eros/solana-clients/layouts";
+import { solanaManifest } from "@/config/solana";
+import { deployment, marketByEngine } from "@/config/deployment";
 import { bookTicks } from "../book-depth";
 import type { LiveSeries } from "../live-series";
 const emptySeries = (): LiveSeries => ({ index: [], perp: [], trades: [] });
-import { createSolanaPinnedReader } from "./pinned-read";
-import { readSolanaMarket, toEvmValue, type SolanaMarketSnapshot } from "./market-snapshot";
+import { createSolanaPinnedReader, type SolanaAccount, type SolanaPinnedRead } from "./pinned-read";
+import { asEvm, readSolanaMarket, type SolanaMarketSnapshot } from "./market-snapshot";
 import { simulateView } from "./simulate";
-import { engineAbi } from "@/abi/engine";
 
-const rpcUrl = SOLANA_READ_RPC.startsWith("/") && typeof window !== "undefined" ? new URL(SOLANA_READ_RPC, window.location.origin).toString() : SOLANA_READ_RPC;
-export const client = createSolanaRpc(rpcUrl);
-const reader = createSolanaPinnedReader(client as never, {});
+import { rpc } from "./rpc";
+/** Shared code reads through the EVM-shaped client (`lib/reads` exports it on EVM too). */
+export { client } from "./public-client";
+const reader = createSolanaPinnedReader(rpc as never, {});
 /** Views are simulations; any existing account can pay. The deployment's upgrade authority is a funded, public one. */
 const viewPayer = () => {
   const m = solanaManifest();
@@ -44,8 +45,8 @@ export function useHead() {
   return useSticky(useQuery({
     queryKey: ["head"],
     queryFn: async () => {
-      const slot = await client.getSlot({ commitment: "finalized" }).send();
-      const time = await client.getBlockTime(slot).send();
+      const slot = await rpc.getSlot({ commitment: "finalized" }).send();
+      const time = await rpc.getBlockTime(slot).send();
       if (time === null) throw new Error("RPC finalized slot has no block time.");
       const age = Date.now() - Number(time) * 1000;
       if (age < -5000 || age > 30000) throw new Error("RPC finalized head is stale or has an invalid timestamp.");
@@ -73,49 +74,54 @@ export function marketOptions(engineAddress: string, block: bigint | undefined) 
     enabled: block !== undefined,
     refetchInterval: 4000,
     staleTime: 3500,
-    queryFn: () => readSolanaMarket(client as never, (a) => reader.readAccounts(a), refFor(engineAddress), viewPayer()),
+    queryFn: () => readSolanaMarket(rpc as never, (a) => reader.readAccounts(a), refFor(engineAddress), viewPayer()),
   };
 }
 
 const limbs = (xs: readonly bigint[]) => xs.reduce((acc, x, i) => acc | (BigInt(x) << BigInt(64 * i)), 0n);
-const evm = (fn: string, v: unknown) => {
-  const f = (engineAbi as readonly { type: string; name?: string; outputs?: readonly { type: string; components?: never }[] }[])
-    .find((x) => x.type === "function" && x.name === fn)!;
-  return toEvmValue(v, f.outputs![0] as never);
-};
-
-async function readTrader(engineAddress: string, owner: string, minSlot: bigint) {
+async function traderKeys(engineAddress: string, owner: string) {
   const ref = refFor(engineAddress);
-  const m = solanaManifest();
   const program = engine.EROS_ENGINE_PROGRAM_ADDRESS;
   const seed = (a: string) => getAddressEncoder().encode(address(a));
   const [traderIndex] = await getProgramDerivedAddress({ programAddress: program, seeds: ["trader", seed(ref.engine), seed(owner)] });
   const [vaultAccount] = await engine.findVaultAccountPda({ owner: address(owner) });
-  const mint = address(m.mints.collateral.address);
+  const mint = address(solanaManifest().mints.collateral.address);
   const [ownerToken] = await findAssociatedTokenPda({ owner: address(owner), mint, tokenProgram: TOKEN_PROGRAM_ADDRESS });
-  const read = await reader.readAccounts([traderIndex, vaultAccount, ownerToken]);
+  return [traderIndex, vaultAccount, ownerToken, address(ref.traders)];
+}
+async function readTrader(engineAddress: string, owner: string, minSlot: bigint) {
+  const read = await reader.readAccounts(await traderKeys(engineAddress, owner));
   if (read.slot < minSlot) throw new Error("Account read is older than the market snapshot.");
-  const [idx, vault, token] = read.value;
-  const assets = { vault: m.pdas.collateralVault, token: m.mints.collateral.address };
+  return decodeTrader(engineAddress, owner, read);
+}
+/** The trader snapshot from one account batch (`traderKeys` order); `block` is that batch's slot. */
+async function decodeTrader(engineAddress: string, owner: string, read: { slot: bigint; value: readonly ({ owner: string; data: Uint8Array } | null)[] }) {
+  const ref = refFor(engineAddress);
+  const m = solanaManifest();
+  const program = engine.EROS_ENGINE_PROGRAM_ADDRESS;
+  const [idx, vault, token, table] = read.value;
+  const assets = { vault: m.pdas.collateralVault, token: m.mints.collateral.address, decimals: deployment.risk.collateralDecimals,
+    symbol: deployment.risk.collateralSymbol };
   const free = vault && vault.owner === program ? limbs(engine.getVaultAccountDecoder().decode(vault.data).freeAtoms) : 0n;
   // SPL token account: amount is the u64 at byte 64.
   const wallet = token && token.owner === TOKEN_PROGRAM_ADDRESS ? new DataView(token.data.buffer, token.data.byteOffset).getBigUint64(64, true) : 0n;
   const base = { block: read.slot, assets, free, wallet, allowance: MAX_U256 };
   if (!idx || idx.owner !== program) return { ...base, traderId: 0, account: null };
   const traderId = engine.getTraderIndexDecoder().decode(idx.data).id;
+  if (!table || table.owner !== program) throw new Error("Trader table not found for this deployment.");
+  const row = decodeTraderRowState(table.data, traderId);
   const core = { market: address(ref.engine), traders: address(ref.traders), observations: address(ref.observations), reserve: address(ref.reserve) };
   const opts = { minContextSlot: read.slot };
   const [preview, riskView, claimable] = await Promise.all([
-    simulateView(client as never, viewPayer(), [engine.getViewPreviewAccountInstruction({ ...core, trader: traderId })], engine.getViewPreviewAccountReturnDecoder(), opts),
-    simulateView(client as never, viewPayer(), [engine.getViewAccountRiskInstruction({ ...core, trader: traderId })], engine.getViewAccountRiskReturnDecoder(), opts),
-    simulateView(client as never, viewPayer(), [engine.getViewClaimableAtomsInstruction({ ...core, owner: address(owner) })], engine.getViewClaimableAtomsReturnDecoder(), opts),
+    simulateView(rpc as never, viewPayer(), [engine.getViewPreviewAccountInstruction({ ...core, trader: traderId })], engine.getViewPreviewAccountReturnDecoder(), opts),
+    simulateView(rpc as never, viewPayer(), [engine.getViewAccountRiskInstruction({ ...core, trader: traderId })], engine.getViewAccountRiskReturnDecoder(), opts),
+    simulateView(rpc as never, viewPayer(), [engine.getViewClaimableAtomsInstruction({ ...core, owner: address(owner) })], engine.getViewClaimableAtomsReturnDecoder(), opts),
   ]);
   return { ...base, traderId, account: {
-    preview: evm("previewAccount", preview.value) as never, riskView: evm("accountRiskView", riskView.value) as never,
+    preview: asEvm("previewAccount", preview.value), riskView: asEvm("accountRiskView", riskView.value),
     claimable: getU256Decoder().decode(Uint8Array.from(claimable.value as ArrayLike<number>)),
-    // Not yet read on Solana (TraderTable row bridge): reported as not claimed and no position version, which
-    // disables only the position-basis estimate. Recorded in STATUS as an open CP12 item.
-    claimed: false, positionVersion: undefined as bigint | undefined,
+    // From the same pinned batch: the TraderTable row (compiler-derived offsets, `decodeTraderRowState`).
+    claimed: row.claimed, positionVersion: row.positionVersion as bigint | undefined,
   } };
 }
 export type TraderSnapshot = Awaited<ReturnType<typeof readTrader>>;
@@ -138,10 +144,19 @@ export function tradingSnapshotOptions(engineAddress: string, owner: string | un
     refetchInterval: 4000,
     staleTime: 3500,
     queryFn: async () => {
-      const market = await readPublicMarket();
-      if (!owner) return { market, trader: undefined, accountError: false };
+      if (!owner) return { market: await readPublicMarket(), trader: undefined, accountError: false };
+      // EVM reads the market and the account at one block (the ticket and funding controls require equal blocks).
+      // Solana cannot read a past slot, so both come from ONE getMultipleAccounts batch: the market snapshot's
+      // accounts plus the trader's, at the same slot; their views are simulated at or after that slot.
+      const keys = await traderKeys(engineAddress, owner);
+      let mine: SolanaPinnedRead<(SolanaAccount | null)[]> | undefined;
+      const market = await readSolanaMarket(rpc as never, async (a) => {
+        const r = await reader.readAccounts([...a, ...keys]);
+        mine = { ...r, value: r.value.slice(a.length) };
+        return { ...r, value: r.value.slice(0, a.length) };
+      }, refFor(engineAddress), viewPayer());
       try {
-        return { market, trader: await readTrader(engineAddress, owner, market.block), accountError: false };
+        return { market, trader: await decodeTrader(engineAddress, owner, mine!), accountError: false };
       } catch {
         return { market, trader: undefined, accountError: true };
       }
@@ -167,7 +182,7 @@ export function ladderOptions(engineAddress: string, block: bigint | undefined, 
     staleTime: 3500,
     queryFn: async (): Promise<Level[]> => {
       if (bestBid === 0 && bestAsk === 0) return [];
-      const snap = await readSolanaMarket(client as never, (a) => reader.readAccounts(a), refFor(engineAddress), viewPayer());
+      const snap = await readSolanaMarket(rpc as never, (a) => reader.readAccounts(a), refFor(engineAddress), viewPayer());
       const epoch = snap.orders.length ? undefined : undefined;
       void epoch;
       return bookTicks(bestBid, bestAsk, span).map((tick) => ({ tick,

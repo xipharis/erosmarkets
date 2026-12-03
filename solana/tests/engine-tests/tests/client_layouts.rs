@@ -2,7 +2,7 @@
 //! for its immutable listing: every offset is computed by the Rust compiler.
 use eros_risk::pod::ValueS;
 use eros_risk::state::{
-    AccountS, AcctState, ConfigState, EpochS, ListingS, Market, PriceState, TariffS, TraderRow,
+    AccountS, AcctState, ConfigState, EpochS, ListingS, Market, PriceState, SettleRow, TariffS, TraderRow,
 };
 use serde_json::json;
 use std::mem::{offset_of, size_of};
@@ -33,6 +33,9 @@ fn generated_client_listing_layout_matches_canonical_rust() {
             "marketEpoch": offset_of!(eros_book::Order, market_epoch),
             "accountEpoch": offset_of!(eros_book::Order, account_epoch),
             "expirySlot": offset_of!(eros_book::Order, expiry_slot),
+            // CP12 open orders: a reduce-only order is stale once the position version moves.
+            "reduceVersion": offset_of!(eros_book::Order, reduce_version),
+            "reduceOnlyFlag": eros_book::FLAG_REDUCE_ONLY,
             "liveFlag": eros_book::FLAG_LIVE,
             "buyFlag": eros_book::FLAG_BUY,
             "slotMask": eros_book::SLOT_MASK,
@@ -43,6 +46,9 @@ fn generated_client_listing_layout_matches_canonical_rust() {
         "listingBytes": size_of::<ListingS>(),
         "bookMaxFillsOffset": offset_of!(eros_book::BookHeader, max_fills),
         "traderAccountEpochOffset": offset_of!(TraderRow, acct) + offset_of!(AccountS, order_epoch),
+        // CP12 trader snapshot (EVM `account().positionVersion`, `traderClaimed`).
+        "traderPositionVersionOffset": offset_of!(TraderRow, acct) + offset_of!(AccountS, position_version),
+        "traderClaimedOffset": offset_of!(TraderRow, settle) + offset_of!(SettleRow, trader_claimed),
         "serviceFields": [
             {"name":"participants", "kind":"u64", "offset":offset_of!(Market, acct) + offset_of!(AcctState, participant_count)},
             {"name":"marketOrderEpoch", "kind":"u64", "offset":offset_of!(Market, acct) + offset_of!(AcctState, market_order_epoch)},

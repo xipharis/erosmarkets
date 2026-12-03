@@ -10,7 +10,7 @@ import { readOracleSnapshot } from "./oracle-reads";
 
 import { client } from "@/lib/public-client";
 import { readAssets } from "./market-discovery";
-import { ensureNetwork, ensureDeployment, canonicalRead } from "./deployment-check";
+import { ensureNetwork, ensureDeployment, canonicalRead } from "@/lib/deployment-check";
 import { bookTicks } from "./book-depth";
 import { emptySeries, readLiveSeries } from "./live-series";
 export { client };

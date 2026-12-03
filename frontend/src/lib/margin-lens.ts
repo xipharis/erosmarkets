@@ -1,6 +1,6 @@
 import { marginLensAbi, marginLensCode } from "@/abi/marginLens";
 import { client } from "@/lib/public-client";
-import { canonicalRead } from "./deployment-check";
+import { canonicalRead } from "@/lib/deployment-check";
 import type { RiskParams } from "./capabilities";
 
 export function healthAt(cash: bigint, lots: bigint, tick: number, secsToT: bigint, now: bigint, profile: RiskParams, block: bigint) {

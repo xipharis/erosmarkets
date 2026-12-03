@@ -31,7 +31,7 @@ import { TxFeedback } from "./tx-feedback";
 import { Check, ChevronDown } from "lucide-react";
 import { useLoginAction, useOwner } from "@/components/wallet";
 import { useSwitchChain } from "wagmi";
-import { chain } from "@/config/chain";
+import { chain, chainCopy } from "@/config/chain";
 import { marketByEngine } from "@/config/deployment";
 import { Button, Row, cx, selectionKeys } from "./ui";
 
@@ -489,7 +489,7 @@ export function Ticket({ engine, market, trader, intent, bookPrice, levels, read
           </Button>
         ) : owner.wrongChain ? (
           <Button variant="secondary" size="lg" onClick={() => switchChain({ chainId: chain.id })}>
-            Switch to Monad testnet
+            Switch to {chainCopy.network}
           </Button>
         ) : (
           <Button variant={side === "buy" ? "bid" : "ask"} size="lg" arrow disabled={!!blocker || tx.state.status === "pending" || tx.state.status === "sent"} onClick={submit}>

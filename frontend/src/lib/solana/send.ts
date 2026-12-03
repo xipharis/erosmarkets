@@ -4,6 +4,7 @@
 // wallet-safety on the exact bytes → wallet signs → the wallet kept the message → guard → send → `confirmed` →
 // optionally `finalized`. Errors carry the phase so the UI keeps its existing wording.
 import {
+  compressTransactionMessageUsingAddressLookupTables, type AddressesByLookupTableAddress,
   appendTransactionMessageInstructions, compileTransaction, createTransactionMessage, getBase64EncodedWireTransaction,
   getSignatureFromTransaction, getTransactionDecoder, getTransactionEncoder, pipe, setTransactionMessageFeePayer,
   setTransactionMessageLifetimeUsingBlockhash, type Address, type Instruction, type Signature,
@@ -33,12 +34,15 @@ const active = new Set<string>();
 const phaseError = (phase: SolanaSendPhase, error: unknown) => Object.assign(error instanceof Error ? error : new Error(String(error)), { phase });
 
 export async function sendSolanaTransaction({ rpc, manifest, owner, guard, signTransaction, instructions, onPhase,
-  waitFor = "confirmed", maxPriorityFeeMicroLamports = 0n }: {
+  waitFor = "confirmed", maxPriorityFeeMicroLamports = 0n, lookupTables }: {
   rpc: SendRpc; manifest: Manifest; owner: Address; guard: Guard;
   /** Privy's `signTransaction`: wire bytes in, signed wire bytes out. */
   signTransaction: (wire: Uint8Array) => Promise<Uint8Array>;
   instructions: readonly Instruction[]; onPhase?: (phase: SolanaSendPhase) => void;
   waitFor?: "confirmed" | "finalized"; maxPriorityFeeMicroLamports?: bigint;
+  /** The deployment's verified lookup tables (manifest `addressLookupTables`, re-read by `ensureDeployment`). Program
+   * ids and signers always stay static keys (kit never moves them into a lookup). */
+  lookupTables?: AddressesByLookupTableAddress;
 }) {
   // Same rule and wording as `lockWalletTransaction`; base58 keys compare exactly.
   const key = `${manifest.genesisHash}:${owner}`;
@@ -67,9 +71,10 @@ export async function sendSolanaTransaction({ rpc, manifest, owner, guard, signT
       ...(fee.microLamports > 0n ? [getSetComputeUnitPriceInstruction({ microLamports: fee.microLamports })] : [])];
     const unsigned = compileTransaction(pipe(createTransactionMessage({ version: 0 }), (m) => setTransactionMessageFeePayer(owner, m),
       (m) => setTransactionMessageLifetimeUsingBlockhash(lifetime as never, m),
-      (m) => appendTransactionMessageInstructions([...budget, ...instructions], m)));
+      (m) => appendTransactionMessageInstructions([...budget, ...instructions], m),
+      (m) => (lookupTables && Object.keys(lookupTables).length ? compressTransactionMessageUsingAddressLookupTables(m, lookupTables) : m)));
     const wire = new Uint8Array(getTransactionEncoder().encode(unsigned));
-    assertSafeSolanaTransaction(wire, { feePayer: owner, allowed });
+    assertSafeSolanaTransaction(wire, { feePayer: owner, allowed, lookupTables: new Set(Object.keys(lookupTables ?? {})) });
 
     onPhase?.("signing");
     let signed: Uint8Array;

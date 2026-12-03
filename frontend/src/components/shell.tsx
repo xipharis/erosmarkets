@@ -4,7 +4,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useHead } from "@/lib/reads";
 import { WalletButton } from "@/components/wallet";
-import { networkLabel } from "@/config/chain";
+import { chainCopy, networkLabel } from "@/config/chain";
 import { cx } from "./ui";
 import { BrandImage } from "./brand-image";
 
@@ -82,7 +82,7 @@ export function TestnetStrip() {
       <span className="font-semibold text-signal-text">// Testnet</span>
       <span>Collateral is a test token, not USDC</span>
       <span aria-hidden className="text-line max-md:hidden">/</span>
-      <span>Polymarket + Eros native (Kuru) prices · testnet oracle sandbox</span>
+      <span>Polymarket + Eros native ({chainCopy.venue}) prices · testnet oracle sandbox</span>
       <span aria-hidden className="text-line max-md:hidden">/</span>
       <span>Synthetic risk calibration · dynamic leverage up to 5×</span>
     </div>

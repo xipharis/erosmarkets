@@ -20,3 +20,12 @@ export const explorerTx = (h: string) => solanaLinks().tx(h);
 export const networkLabel: string = chain.name;
 /** True for a well-formed market (engine) address on this chain (base58, 32 bytes). */
 export const isEngineAddress = (a: string) => isSolanaAddress(a);
+/** Chain-specific words in shared UI copy (`config/chain.ts` has the EVM values). Gas is SOL; the native market's
+ * venue is OpenBook v2 (SD-12). Devnet SOL comes from the public Solana faucet; on localnet the app's own faucet
+ * airdrops it (no external faucet). */
+export const chainCopy = { network: networkLabel, gas: "SOL", testGas: "test SOL", testnetGas: manifest.cluster === "devnet" ? "devnet SOL" : "test SOL",
+  venue: "OpenBook", gasFaucetUrl: (manifest.cluster === "devnet" ? "https://faucet.solana.com/" : undefined) as string | undefined,
+  gasFaucetName: "Solana faucet", builtOn: "Solana",
+  contracts: "programs", networkDetail: `${networkLabel} (genesis ${manifest.genesisHash.slice(0, 8)}…)`, explorerHost: "explorer.solana.com",
+  // No measured SOL amount for a first trade is recorded, so no figure is shown.
+  firstTradeGas: "", mainnetGasNote: "Mainnet SOL cannot pay devnet or local test fees." };

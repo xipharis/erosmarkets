@@ -6,7 +6,7 @@ import type { Address } from "viem";
 import { engineAbi } from "@/abi/engine";
 import { chain } from "@/config/chain";
 import { client } from "@/lib/public-client";
-import { canonicalRead } from "./deployment-check";
+import { canonicalRead } from "@/lib/deployment-check";
 import type { HistorySnapshot } from "./history";
 import { historyPositionFills } from "./history-direction";
 import { advancePositionBasis, reconstructPositionBasis, type PositionBasis, type PositionVersionSnapshot } from "./trade-estimate";

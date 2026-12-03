@@ -27,5 +27,12 @@ export function solanaManifest() {
 }
 
 /** Browser reads go through the server's RPC proxy (the provider key stays server-side, `SOLANA_RPC_URL`). */
+/** Highest compute-unit price (micro-lamports) the app will add to a user transaction; the CP10 quote rule picks the
+ * largest recent fee up to this cap. An operator setting, never a built-in guess: 0 (no priority fee) unless set. */
+export const SOLANA_MAX_PRIORITY_FEE_MICROLAMPORTS = (() => {
+  const v = process.env.NEXT_PUBLIC_SOLANA_MAX_PRIORITY_FEE_MICROLAMPORTS ?? "0";
+  if (!/^\d{1,12}$/.test(v)) throw new Error("NEXT_PUBLIC_SOLANA_MAX_PRIORITY_FEE_MICROLAMPORTS must be a whole number.");
+  return BigInt(v);
+})();
 export const SOLANA_READ_RPC = process.env.NEXT_PUBLIC_SOLANA_READ_RPC_URL || "/api/solana-rpc";
 export const solanaLinks = () => solanaExplorer(solanaManifest().cluster, process.env.NEXT_PUBLIC_SOLANA_EXPLORER_RPC_URL);

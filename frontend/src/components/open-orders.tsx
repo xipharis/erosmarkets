@@ -9,6 +9,7 @@ import { useOwner } from "@/components/wallet";
 import { LoadingPanel } from "./feedback";
 import { Button } from "./ui";
 import { TxFeedback } from "./tx-feedback";
+import { chainCopy } from "@/config/chain";
 
 export function OpenOrders({ engine, traderId, block, readUnavailable = false }: { engine: Address; traderId?: number; block?: bigint; readUnavailable?: boolean }) {
   const owner = useOwner();
@@ -38,7 +39,7 @@ export function OpenOrders({ engine, traderId, block, readUnavailable = false }:
         </tr>)}</tbody>
       </table></div>}
     {q.data && !q.data.complete && <p className="mt-3 text-xs text-fg-3">Older orders from other sessions may be missing. Cancel all cancels every resting order for this wallet in this market.</p>}
-    {owner.wrongChain && <p className="mt-2 text-xs text-signal-text">Switch to Monad testnet to cancel orders.</p>}
+    {owner.wrongChain && <p className="mt-2 text-xs text-signal-text">Switch to {chainCopy.network} to cancel orders.</p>}
     <div className="mt-2"><TxFeedback state={tx.state} /></div>
   </section>;
 }

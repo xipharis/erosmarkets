@@ -30,6 +30,12 @@ export function parseSolanaRpcRequests(body: unknown, allowed: ReadonlySet<strin
       const [wire, config] = params as [unknown, { encoding?: unknown } | undefined];
       if (typeof wire !== "string" || config?.encoding !== "base64") throw new Error("Send a base64-encoded signed transaction");
       assertAllowedPrograms(new Uint8Array(getBase64Encoder().encode(wire)), allowed);
+    } else if (r.method === "getBlock") {
+      // Header only (blockhash, parent, time): the frontend's deployment check and canonical reads. Full blocks with
+      // transactions or rewards are heavy and refused.
+      const [slot, config] = params as [unknown, { transactionDetails?: unknown; rewards?: unknown } | undefined];
+      if (typeof slot !== "number" && typeof slot !== "bigint" || config?.transactionDetails !== "none" || config?.rewards !== false)
+        throw new Error("Only block headers can be read");
     } else if (!READS.has(r.method)) throw new Error("Unsupported RPC request");
     return { jsonrpc: "2.0", id: r.id as number | string, method: r.method, params };
   });

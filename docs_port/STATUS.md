@@ -1221,6 +1221,59 @@ Status values: `not_started` · `in_progress` · `blocked` (say on what) · `unv
 - **Disk:** the validator ledger (2.5 GB) and Next dev cache (4 GB) grew quickly; both generated directories of my own runs were removed between runs (7.9 GB free after).
 - **Still open for CP12:** Solana `@/lib/tx` write path (deposit/allocate/place/cancel/withdraw from the UI), resolution reads and `resolution-events`, trader `claimed`/`positionVersion`, spot UI (task 7), delegated signers (task 8), devnet faucet (testnet build), copy that names Monad/Kuru (ticker, docs), production builds for both chains, Playwright on both chains, EVM Journey A screenshots, Journey B (needs a wallet), visual diffs, R1–R10.
 
+### 2026-12-03 Claude: CP12 Solana write path (UI transactions) on a real validator
+- **Did:**
+  - Solana `@/lib/tx` (`lib/solana/tx.ts` + `run-calls.ts`): the EVM `useTx` state machine over Solana transactions. Each call's `validate(slot)` runs at the current confirmed slot, then simulate → wallet signs → wait for `finalized` → engine events of the landed transaction. Delegated trading refused (task 8). `approve` has nothing to sign on Solana and is skipped.
+  - Solana `@/lib/trader` (`trader-sdk.ts`): same call descriptions as the EVM SDK, so the components are unchanged.
+  - `@/lib/public-client` is now an adapter: the viem-shaped reads the trading path uses (engine views by simulation, participant id, market flags, `maxFills`, vault free balance, token balance, block header); anything else throws by name. `lib/solana/rpc.ts` holds the shared RPC.
+  - `@/lib/deployment-check` (Solana): genesis check, CP09 `verifySolanaManifest` against the reviewed manifest's own pins (5 min cache), `canonicalRead` by real blockhash. RPC proxy allows `getBlock` only without transactions/rewards.
+  - `@/lib/order-reads` (Solana): the trader's open orders from one read of book + market + trader table (complete list), liveness by the unchanged `orderStatus` rule.
+  - Layout bridge (`client_layouts.rs`) + generator: order `reduce_version`/reduce-only flag, trader row `position_version`/`trader_claimed` (`decodeTraderRowState`). Trader snapshot now reads real `claimed`/`positionVersion` (was a placeholder).
+  - `src/proxy.ts` (Next 16 proxy): on the Solana build only, EVM-only API routes (kuru/dex trades, trade, permissions, protection, resolution-events, Monad rpc) answer 404 "Not available on Solana yet."; EVM build passes through.
+  - Aliases moved to `frontend/solana-aliases.json` (one table for Turbopack, webpack and `npm run typecheck:solana`).
+- **Bug found by the validator test:** the frontend event decoder kept only entries named `EngineEvents`, but the generated `decodeAnchorEvents` already flattens each batch, so every event was dropped (a fill showed "No fill"; a resting order had no id, so cancel sent a bad id and got `NotLive`). Fixed in `lib/solana/events.ts`. The indexer decodes the flattened form correctly (checked).
+- **Tests (command → exit code):**
+  - `EROS_CP12_VALIDATOR=1 node --import tsx --test tests/solana-ui-calls.test.mjs` (frontend; real Agave validator, CP09 fixture, runner `tests/support/cp12-ui-calls-runner.mts`) → 0. Hand values: funding = 2 signatures, cash 3,000,000·10^18 Q, free 0; IOC buy 4 lots at 0.520 → one Fill, ask level 500 → 496, "Filled 0.004 claims at avg 0.520"; refusing validate → 0 signatures; deposit then oversized withdraw → 1 signature, error at step "withdraw" with the deposit completed, free 1,000,000; post-only bid rests as order 3 ("resting 0.002 claims (order 3)"), cancel removes it. Log: `artifacts/port/CP12/ui-calls-workflow.log`. Earlier runs failed (setup: tsx tsconfig path; harness forwards only `result.trade`; then the decoder bug above).
+  - `cargo test -p eros-engine-tests --test client_layouts` → 0 (regenerated with `EROS_CLIENT_LAYOUT_WRITE=1`, then checked).
+  - `npx tsc --noEmit` (frontend) → 0. `npm run typecheck:solana` → 38 errors (was 99): resolution/oracle screens (not ported), EVM-only Privy and server files. Trading path clean.
+  - `npm test` (frontend) → 189 tests, 185 pass, 2 fail (`delegated-retry` 6 and 9, pre-existing at `4cbae7d`), 2 skipped (validator opt-ins).
+- **Note:** an oversized withdraw is refused by the engine as `Arith` (not a balance message); the UI shows that text. Not asserted.
+- Real vs mock: validator, programs, SPL token, wallet signing (real keypair in Privy's place): real.
+- Spec deltas: SD-44 proposed (reads at a minimum slot, orders from the book, no approve step). Awaiting owner approval.
+- Next: Journey B in the browser with the owner's Privy test login; resolution on Solana; builds and Playwright on both chains; spot (task 7); delegated (task 8); R1–R10.
+
+### 2026-12-03 Claude: CP12 Journey B in the browser (owner's Privy test login), partial
+- **Run:** `solana-dev-stack.sh` + `solana-dev-app.sh`; Playwright (headless Chromium, persistent profile in my scratch dir) logged in with the owner's Privy test account (email + fixed code, read from git-ignored `frontend/.env.local`, never printed). Privy created a Solana embedded wallet; it signed without dialogs. Screenshots and step log: `artifacts/port/CP12/browser/solana/journey-b/`.
+- **Passed by hand:**
+  1. Faucet: "get 1,000 test tokens confirmed", wallet 1,000.00 tUSDC.
+  2. Fund 100 (twice, see 429 below): wallet 800 + market 200 = 1,000.
+  3. Passive limit buy 1 claim at 0.490: open orders show order 5, Buy YES 0.490, 1.000, Resting.
+  4. Cancel: "cancel order 5 confirmed", "No open orders".
+  5. Market buy 1 claim: "Filled 0.500 claims at avg 0.520; 1 maker removed (Failed re-check)" (the ask held 500 lots; market remainder dropped). Position Long YES 0.500; value 199.99, if YES 200.24 / if NO 199.74, all equal to hand arithmetic (cost 0.26).
+- **Not reached:** close and withdraw. The disk filled (validator ledger 3.9 GB in ~1 h at 400,000 shreds + Next dev cache 2.8 GB); the validator died. I stopped my processes and deleted only my own validator ledger and `.next-solana-dev` (7.3 GB free after). Re-run from the faucet is needed (new chain).
+- **Bugs found and fixed:**
+  - Funding and ticket stayed on "Reading balances…" / "Refreshing account…": they require the account and market reads at the same block, but the Solana account read returned its own later slot. Fixed honestly: the logged-in trading snapshot reads the market's and the trader's accounts in ONE `getMultipleAccounts` batch (one slot), as EVM reads both at one block (`lib/solana/reads.ts`).
+  - HTTP 429 from `/api/solana-rpc` (6 requests in flight per server, same as the EVM proxy; EVM stays under it by batching). The browser's Solana transport now keeps at most 4 requests open per tab and retries a 429 up to 3 times after Retry-After (`lib/solana/rpc.ts`, test `tests/solana-rpc-transport.test.mjs` → 0). The 429 had hit while waiting for confirmation, so the UI showed an error for a "fund market" that had landed, and this browser's money ledger missed that funding ("+99.99 since funding").
+- **Found, not fixed (CP11 indexer):** the event scanner keeps one cursor per program (`packages/solana-tx/src/scanner.ts`). A program with no activity keeps its cursor at the start slot; once the validator prunes its first blocks (first available 149 at slot ~2,100), the scan stops with "history pruned before its durable cursor" although nothing was missed. Effect in the app: price-history 503, indexer proxy 502, no average entry, "No trades yet". Needs a CP11 fix (advance a quiet program's scanned-through slot), not a larger ledger.
+- **Copy still naming Monad:** faucet hint "Test MON is needed for gas", wrong-chain label "Switch to Monad testnet", ticker "Kuru" (open CP12 item).
+
+### 2026-12-03 Claude: CP12 task 4/5 gaps closed, both production builds
+- **Checked against `CP12-frontend.md` (gaps flagged):**
+  - Task 4 "uses ALTs": the frontend send path did not. Now `send.ts` compresses each message with the deployment's verified lookup tables (manifest `addressLookupTables`, re-read on chain by `ensureDeployment`); wallet-safety accepts lookups only into those tables and none by default, program ids stay static keys.
+  - Task 4 "priority fee": the UI always sent 0 (no cap passed). Now the CP10 quote rule runs with `NEXT_PUBLIC_SOLANA_MAX_PRIORITY_FEE_MICROLAMPORTS` (default 0; an operator setting, never a built-in number; SD-40 rule).
+  - **Missing fail-closed check:** the Solana `useTx` did not call `ensureDeployment(target)` before signing, as the EVM `useTx` does. Added (each target plus the market named by `allocate`).
+  - Task 5 copy: shared UI, docs, metadata, terms and privacy named Monad/MON/Kuru. Now from `chainCopy` in each chain config; EVM text unchanged. Spot terminal (Kuru) wording stays for task 7. Built pages: "Monad testnet" in 0 Solana pages, "Solana localnet" in 0 EVM pages.
+  - **`browser-skill` / `bsk` is not installed** on this machine (TESTING.md R12 requires it). Browser checks were done with Playwright directly; R12 by the prescribed tool is `unverified` until it is installed.
+  - Journey B step 4 ("check UI numbers against an on-chain read made with the SDK"): the partial run compared against hand arithmetic only; the re-run must add SDK reads.
+- **Tests (command → exit code):**
+  - `EROS_CP12_VALIDATOR=1 node --import tsx --test tests/solana-ui-calls.test.mjs` → 0, now through a real lookup table (the market buy loaded 6 accounts from it).
+  - `npx tsx --test tests/solana-wallet-safety.test.mjs tests/solana-send.test.mjs` → 0 (12), new case: verified table accepted, foreign table and unlisted lookups refused, program id stays static.
+  - `npm test` → 192 tests, **190 pass, 0 fail**, 2 skipped (validator opt-ins). `tests/open-orders-actions.test.mjs` needed a stub for `@/config/chain` (setup only; no assertion changed).
+  - `delegated-retry` 6 and 9 fixed (they also fail at `cadc119`, before the port): the test imported `public-error` and `finality` by relative path while the code under test uses `@/`; under tsx those are two module instances, so `instanceof PublicError` / `FinalizedOwnerRevert` failed. The test now loads the `@/` instance (setup only; no assertion or app code changed).
+  - Solana Playwright added, **not yet run**: `e2e/support/solana-local-providers.tsx` (test wallet; signs in the Playwright process, no key in the page; selected only with `EROS_E2E_SOLANA=1` + the local manifest), `e2e/solana/journeys.spec.mjs` (Journeys A and B, UI vs SDK chain reads each step, exact 8 signatures), `scripts/solana-e2e.sh` / `npm run test:e2e:solana`. Gaps: the faucet button is in the Privy dialog (the test calls `/api/solana-faucet`, as the button does); the final wallet balance is checked UI = chain, not as a hand figure, because funding and premium accrue while the position is open (DEC-02/03).
+  - `npm run typecheck` → 0. `npm run typecheck:solana` → 38 (resolution/oracle, EVM-only Privy/server files).
+  - `NEXT_PUBLIC_CHAIN=evm npm run build` → 0; `NEXT_PUBLIC_CHAIN=solana npm run build` → 0. Note: the owner's `.env.local` sets `NEXT_PUBLIC_CHAIN=solana`, so a plain `npm run build` builds Solana; the EVM build must set `NEXT_PUBLIC_CHAIN=evm` explicitly.
+
 Add newest entries at the bottom. Copy this template:
 
 ```

@@ -172,6 +172,9 @@ export type BookServiceOrder = {
   marketEpoch: bigint;
   accountEpoch: bigint;
   expirySlot: bigint;
+  flags: number;
+  reduceOnly: boolean;
+  reduceVersion: bigint;
 };
 /** Physical live rows, including invalidated epochs, so maker cleanup can remove them. */
 export function decodeBookOrders(
@@ -197,6 +200,9 @@ export function decodeBookOrders(
       marketEpoch: getU64Decoder().decode(bytes, base + 32),
       accountEpoch: getU64Decoder().decode(bytes, base + 40),
       expirySlot: getU64Decoder().decode(bytes, base + 48),
+      flags,
+      reduceOnly: !!(flags & 2),
+      reduceVersion: getU64Decoder().decode(bytes, base + 24),
     });
   }
   return orders;
@@ -221,6 +227,30 @@ export function getTraderAccountEpochDecoder(
       ];
     },
   });
+}
+/** One trader row: order epoch, position version and claimed flag (EVM account() and traderClaimed). */
+export type TraderRowState = {
+  orderEpoch: bigint;
+  positionVersion: bigint;
+  claimed: boolean;
+};
+export function decodeTraderRowState(
+  bytes: ReadonlyUint8Array,
+  traderId: number,
+): TraderRowState {
+  if (!Number.isInteger(traderId) || traderId < 1)
+    throw new Error('Invalid trader id');
+  if (!TRADER_TABLE_DISCRIMINATOR.every((byte, i) => bytes[i] === byte))
+    throw new Error('Invalid trader table discriminator');
+  const header = getTraderTableDecoder().decode(bytes);
+  if (bytes.length !== 48 + header.rows * 928 || traderId > header.rows)
+    throw new Error('Invalid trader table length or id');
+  const row = 48 + (traderId - 1) * 928;
+  return {
+    orderEpoch: getU64Decoder().decode(bytes, row + 416),
+    positionVersion: getU64Decoder().decode(bytes, row + 424),
+    claimed: bytes[row + 920] !== 0,
+  };
 }
 export type BookOrder = {
   owner: number;

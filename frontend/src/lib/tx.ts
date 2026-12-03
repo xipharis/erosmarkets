@@ -14,7 +14,7 @@ import { useWalletSession } from "@/components/wallet-session";
 import { createWalletGuard, runWalletCalls } from "./wallet-safety";
 import { privyRequest } from "./privy-api";
 import { rememberOrders } from "./orders";
-import { ensureDeployment } from "./deployment-check";
+import { ensureDeployment } from "@/lib/deployment-check";
 import { ensureNativeTarget } from "./native";
 import { nativeBindingForTarget } from "@/config/native";
 import { KURU_MARGIN } from "@/abi/kuru";

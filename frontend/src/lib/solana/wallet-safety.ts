@@ -20,10 +20,15 @@ export function allowedSolanaPrograms(manifest: ManifestPrograms): ReadonlySet<s
   ]);
 }
 
-/** Rejects a wire transaction that calls an unexpected program or is paid for by anyone but the wallet. */
-export function assertSafeSolanaTransaction(wire: Uint8Array, { feePayer, allowed }: { feePayer: string; allowed: ReadonlySet<string> }) {
+/** Rejects a wire transaction that calls an unexpected program, is paid for by anyone but the wallet, or loads
+ * accounts from a lookup table outside `lookupTables` (the deployment's verified tables; none allowed by default). */
+export function assertSafeSolanaTransaction(wire: Uint8Array, { feePayer, allowed, lookupTables = new Set<string>() }:
+  { feePayer: string; allowed: ReadonlySet<string>; lookupTables?: ReadonlySet<string> }) {
   const keys = assertAllowedPrograms(wire, allowed);
   if (keys[0] !== feePayer) throw new Error("Transaction fee payer is not the connected wallet. Nothing was signed.");
+  const message = getCompiledTransactionMessageDecoder().decode(getTransactionDecoder().decode(wire).messageBytes);
+  const lookups = message.version === 0 ? (message as { addressTableLookups?: readonly { lookupTableAddress: string }[] }).addressTableLookups ?? [] : [];
+  if (lookups.some((l) => !lookupTables.has(l.lookupTableAddress))) throw new Error("Transaction uses an unknown address lookup table. Nothing was signed.");
 }
 
 /** Every instruction targets an allowed program (program ids are static keys); returns the static keys. */

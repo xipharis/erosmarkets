@@ -16,6 +16,7 @@ import type { Tone } from "@/lib/enums";
 import { chipFor } from "./market-parts";
 import { Chip, Num, SectionRule, cx } from "./ui";
 import { WarmingUp } from "./warming-up";
+import { chainCopy } from "@/config/chain";
 
 /** One question, traded as a perp, as Kuru YES/NO tokens, or both (same question text). */
 type Question = { key: string; title: string; category?: string; perp?: MarketManifest; spot?: MarketManifest };
@@ -45,7 +46,7 @@ function summarize(q: Question, perp: MarketSnapshot | undefined, spot: SpotSnap
   const spotMid = yesBid !== undefined && yesAsk !== undefined ? (yesBid + yesAsk) / 2000 : undefined;
   const odds = perp?.risk.indexAvailable ? { p: wadToUnit(perp.risk.indexWad), source: "Index" }
     : perp?.risk.markAvailable ? { p: wadToUnit(perp.risk.markWad), source: "Mark" }
-    : spotMid !== undefined ? { p: spotMid, source: "Kuru mid" } : undefined;
+    : spotMid !== undefined ? { p: spotMid, source: `${chainCopy.venue} mid` } : undefined;
   const raw: { label: string; tone: Tone } | undefined = perp ? chipFor(perp)
     : spot ? (spot.resolved ? { label: "Resolved", tone: "muted" } : spot.issuanceOpen ? { label: "Trading", tone: "neutral" } : { label: "Halted", tone: "warn" })
     : undefined;
@@ -53,7 +54,7 @@ function summarize(q: Question, perp: MarketSnapshot | undefined, spot: SpotSnap
   const chip = raw && (raw.label === "Trading" ? { ...raw, tone: "signal" as Tone } : raw.tone === "signal" ? raw : { ...raw, tone: "muted" as Tone });
   // Both sides of a quote come from one venue, named.
   const quote = perp && (perp.bestBid || perp.bestAsk) ? { bid: perp.bestBid, ask: perp.bestAsk, venue: "Perp" }
-    : yesBid || yesAsk ? { bid: yesBid, ask: yesAsk, venue: "Kuru" } : undefined;
+    : yesBid || yesAsk ? { bid: yesBid, ask: yesAsk, venue: chainCopy.venue } : undefined;
   const scheduledT = perp?.listing.scheduledT ?? (q.spot ? BigInt(nativeBinding(q.spot.engine)!.scheduledT) : undefined);
   const caps = perp ? (perp.leverageCaps.long > perp.leverageCaps.short ? perp.leverageCaps.long : perp.leverageCaps.short) : undefined;
   const trading = chip?.label === "Trading";
@@ -185,7 +186,7 @@ function QuestionCard({ q, s }: { q: Question; s: Summary }) {
           <span className="text-2xs opacity-70">Long or short{s.capX ? ` · up to ${s.capX}×` : ""}</span>
         </span>
       </Link> : <SecondaryAction href={`/m/${q.perp.engine}`} label="Open perp market" note={s.chip ? `Trading paused · ${s.chip.label.replace(/^Paused: /, "")}` : "Reading market state…"} />)}
-      {q.spot && <SecondaryAction href={`/m/${q.spot.engine}`} label="Buy YES / NO tokens" note="Kuru spot · fully backed" />}
+      {q.spot && <SecondaryAction href={`/m/${q.spot.engine}`} label="Buy YES / NO tokens" note={`${chainCopy.venue} spot · fully backed`} />}
     </div>
   </li>;
 }
@@ -204,7 +205,7 @@ function SecondaryAction({ href, label, note }: { href: string; label: string; n
 function deploymentLabel(mk: MarketManifest) {
   const note = mk.short.match(/\(([^)]+)\)\s*$/)?.[1];
   if (note) return note.charAt(0).toUpperCase() + note.slice(1);
-  return isSpotOnly(mk.engine) ? "Kuru spot" : nativeBinding(mk.engine) ? "Native market" : "Perp";
+  return isSpotOnly(mk.engine) ? `${chainCopy.venue} spot` : nativeBinding(mk.engine) ? "Native market" : "Perp";
 }
 
 /** Archived deployments of one question, each named by what differs, with its contract for reference. */

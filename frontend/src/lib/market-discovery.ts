@@ -3,7 +3,7 @@ import { client } from "@/lib/public-client";
 import { marketRegistryAbi } from "@/abi/marketRegistry";
 import { deployment, manifestForEngine, marketByEngine, markets, oracleMarkets, type MarketManifest } from "@/config/deployment";
 import { INDEXER_URL, indexerQuery } from "./history";
-import { canonicalRead, deploymentCacheKey, ensureDeployment } from "./deployment-check";
+import { canonicalRead, deploymentCacheKey, ensureDeployment } from "@/lib/deployment-check";
 import { resolveOracleBinding } from "./oracle-binding";
 import { createCollateralMetadataReader } from "./collateral-metadata";
 

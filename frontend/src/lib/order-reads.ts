@@ -7,7 +7,7 @@ import { chain, LOG_BLOCK_CAP } from "@/config/chain";
 import { client } from "@/lib/reads";
 import { openOrdersAt, rememberedOrders, rememberOrders } from "./orders";
 import { useHistory } from "./history-reads";
-import { canonicalRead } from "./deployment-check";
+import { canonicalRead } from "@/lib/deployment-check";
 
 const placed = parseAbiItem("event OrderPlaced(uint32 indexed id, uint32 indexed trader, uint16 tick, uint64 size, uint8 flags, uint32 expiryBlock)");
 

@@ -9,7 +9,7 @@ import { useQuery } from "@tanstack/react-query";
 import { address as toAddress } from "@solana/kit";
 import { findAssociatedTokenPda, TOKEN_PROGRAM_ADDRESS } from "@solana-program/token";
 import { deployment } from "@/config/deployment";
-import { client } from "@/lib/solana/reads";
+import { rpc as client } from "@/lib/solana/rpc";
 import { atomsToUsdc } from "@/lib/units";
 import { Button, cx } from "../ui";
 import { useWalletSession } from "../wallet-session";

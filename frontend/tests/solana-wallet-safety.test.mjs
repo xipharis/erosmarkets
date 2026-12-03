@@ -86,3 +86,31 @@ test('a multi-step sequence stops when the wallet, its cluster or the login chan
   assert.throws(() => createSolanaWalletGuard(() => ({ ...s, chain: 'solana:devnet' }), payer.address, 'solana:localnet'),
     /switch your wallet/i);
 });
+
+test('lookup tables: only the deployment\'s verified tables may supply accounts; programs never come from a table', async () => {
+  const { compressTransactionMessageUsingAddressLookupTables } = await import('@solana/kit');
+  const payer = await generateKeyPairSigner();
+  const allowed = allowedSolanaPrograms(manifest);
+  const market = (await generateKeyPairSigner()).address, book = (await generateKeyPairSigner()).address;
+  const verified = (await generateKeyPairSigner()).address, foreign = (await generateKeyPairSigner()).address;
+  // An engine instruction over two writable market accounts, compressed with a table holding them (and the engine id).
+  const build = (table) => compileTransaction(compressTransactionMessageUsingAddressLookupTables(pipe(
+    createTransactionMessage({ version: 0 }),
+    (m) => setTransactionMessageFeePayer(payer.address, m),
+    (m) => setTransactionMessageLifetimeUsingBlockhash(lifetime, m),
+    (m) => appendTransactionMessageInstructions([{ programAddress: engine, data: new Uint8Array([1]),
+      accounts: [{ address: market, role: 1 }, { address: book, role: 1 }] }], m),
+  ), { [table]: [market, book, engine] }));
+  const viaVerified = bytes(build(verified));
+  // The table really supplied the accounts (both market keys left the static list), yet the program id stayed static.
+  const { getCompiledTransactionMessageDecoder, getTransactionDecoder } = await import('@solana/kit');
+  const msg = getCompiledTransactionMessageDecoder().decode(getTransactionDecoder().decode(viaVerified).messageBytes);
+  assert.equal(msg.addressTableLookups.length, 1);
+  assert.ok(!msg.staticAccounts.includes(market) && !msg.staticAccounts.includes(book));
+  assert.ok(msg.staticAccounts.includes(engine));
+  assertSafeSolanaTransaction(viaVerified, { feePayer: payer.address, allowed, lookupTables: new Set([verified]) });
+  // Any other table, or a lookup when no tables were verified, is refused before signing.
+  assert.throws(() => assertSafeSolanaTransaction(bytes(build(foreign)), { feePayer: payer.address, allowed, lookupTables: new Set([verified]) }),
+    /unknown address lookup table/);
+  assert.throws(() => assertSafeSolanaTransaction(viaVerified, { feePayer: payer.address, allowed }), /unknown address lookup table/);
+});

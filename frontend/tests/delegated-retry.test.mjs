@@ -6,11 +6,15 @@ import { DatabaseSync } from 'node:sqlite';
 import ts from 'typescript';
 import * as viem from 'viem';
 import { engineAbi } from '../src/abi/engine.ts';
-import { PublicError, publicErrorMessage } from '../src/lib/public-error.ts';
 import { apiError } from '../src/server/privy.ts';
 import { validateIntent } from '../src/lib/delegated-intent.ts';
 import { DelegatedAttemptStore, DelegatedDeliveryError, assertAttemptBinding, confirmDelegatedAttempt, delegatedCalldata, recoverDelegatedAttempt } from '../src/lib/delegated-attempt.ts';
-import { finalizedOwnerReceipt, FinalizedOwnerRevert } from '../src/lib/finality.ts';
+// Load these through the same `@/` specifier the code under test uses: under tsx a relative import and an `@/` import
+// are two module instances, so `instanceof PublicError` / `FinalizedOwnerRevert` would fail across them (Next bundles
+// one instance). Test setup only.
+const sameInstance = createRequire(import.meta.url);
+const { PublicError, publicErrorMessage } = sameInstance('@/lib/public-error');
+const { finalizedOwnerReceipt, FinalizedOwnerRevert } = sameInstance('@/lib/finality');
 
 const require = createRequire(import.meta.url);
 const owner = `0x${'1'.repeat(40)}`, engine = `0x${'2'.repeat(40)}`;

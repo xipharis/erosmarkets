@@ -5,7 +5,7 @@ import { useQueries, useQuery } from "@tanstack/react-query";
 import { useSwitchChain } from "wagmi";
 import { formatEther, type Address } from "viem";
 import { ArrowRight, Check } from "lucide-react";
-import { chain } from "@/config/chain";
+import { chainCopy, chain } from "@/config/chain";
 import { isSpotOnly } from "@/config/native";
 import { client } from "@/lib/public-client";
 import { marketOptions, useHead, useTrader, type MarketSnapshot } from "@/lib/reads";
@@ -63,21 +63,21 @@ export function StartJourney() {
       body: <>
         <p>Use email or Google and Eros creates a wallet for you, or connect a wallet you already have. Trades in a Privy wallet are signed instantly, without pop-ups.</p>
         {owner.connected && owner.wrongChain
-          ? <Button variant="primary" size="lg" arrow className="self-start" onClick={() => switchChain({ chainId: chain.id })}>Switch to Monad testnet</Button>
+          ? <Button variant="primary" size="lg" arrow className="self-start" onClick={() => switchChain({ chainId: chain.id })}>Switch to {chainCopy.network}</Button>
           : <Button variant="primary" size="lg" arrow className="self-start" disabled={!login.ready} onClick={() => login.login()}>Log in</Button>}
       </>,
     },
     {
-      title: "Get test MON for gas", done: gasReady,
-      summary: gas.data !== undefined ? `${Number(formatEther(gas.data)).toFixed(2)} MON for gas` : undefined,
+      title: `Get ${chainCopy.testGas} for gas`, done: gasReady,
+      summary: gas.data !== undefined ? `${Number(formatEther(gas.data)).toFixed(2)} ${chainCopy.gas} for gas` : undefined,
       body: <>
-        <p>Every transaction on Monad needs a little MON. Test MON is free: paste your address into the Monad faucet, then come back. This step ticks itself when it arrives.</p>
+        <p>Every transaction on {chainCopy.builtOn} needs a little {chainCopy.gas}. {chainCopy.testGas[0].toUpperCase() + chainCopy.testGas.slice(1)} is free: paste your address into the {chainCopy.gasFaucetName}, then come back. This step ticks itself when it arrives.</p>
         {owner.address && <p className="break-all rounded-md bg-panel px-3 py-2 tnum text-fg">{owner.address}</p>}
         <div className="flex flex-wrap items-center gap-3">
-          <ActionLink href="https://faucet.monad.xyz/" external>Open the Monad faucet</ActionLink>
+          <ActionLink href="https://faucet.monad.xyz/" external>Open the {chainCopy.gasFaucetName}</ActionLink>
           {owner.address && <Button variant="ghost" onClick={() => { void navigator.clipboard?.writeText(owner.address!); }}>Copy address</Button>}
         </div>
-        <p className="text-fg-3">Balance now: {gas.data !== undefined ? `${Number(formatEther(gas.data)).toFixed(3)} MON` : "reading…"} · needs 0.2</p>
+        <p className="text-fg-3">Balance now: {gas.data !== undefined ? `${Number(formatEther(gas.data)).toFixed(3)} ${chainCopy.gas}` : "reading…"} · needs 0.2</p>
       </>,
     },
     {
@@ -120,7 +120,7 @@ export function StartJourney() {
       <div className="flex flex-wrap items-end justify-between gap-6">
         <div className="max-w-xl">
           <h1 className="display text-5xl leading-none text-fg uppercase">Start</h1>
-          <p className="mt-3 text-sm leading-relaxed text-fg-2">Five steps, about three minutes. Everything runs on Monad testnet with free test money, so nothing here can cost you.</p>
+          <p className="mt-3 text-sm leading-relaxed text-fg-2">Five steps, about three minutes. Everything runs on {chainCopy.network} with free test money, so nothing here can cost you.</p>
         </div>
         <Link href="/markets" className="label inline-flex min-h-11 items-center gap-1.5 text-fg-3 hover:text-fg">I&apos;ll explore on my own <ArrowRight size={13} aria-hidden /></Link>
       </div>

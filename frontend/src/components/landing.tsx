@@ -12,6 +12,7 @@ import { SectionRule } from "./ui";
 import { EventPerpDemo } from "./event-perp-demo";
 import { MarketLifecycle } from "./market-lifecycle";
 import { OracleLayers } from "./oracle-layers";
+import { chainCopy } from "@/config/chain";
 
 const ACTIVE_MARKET = markets.find((market) => !market.archived && !isSpotOnly(market.engine));
 const reduced = () => typeof window !== "undefined" && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -71,7 +72,7 @@ function Hero() {
     <section className="mx-auto max-w-[1280px] px-4 pt-12 pb-16 text-center md:px-8 md:pt-20 md:pb-24">
       <p className="label mb-6 inline-flex items-center gap-2 text-fg-3">
         <span className="h-2 w-2 bg-signal" aria-hidden />
-        Built on Monad · Public testnet
+        Built on {chainCopy.builtOn} · Public testnet
       </p>
       <h1 className="display leading-[1.05] text-fg">
         <span className="block text-[clamp(1.5rem,6.3vw,5.5rem)]"><Scramble text="PERPETUAL FUTURES" /></span>
@@ -202,7 +203,7 @@ function ActiveLiveTicker({ engine }: { engine: (typeof markets)[number]["engine
         <div className="max-w-[65ch]">
           <h2 className="text-2xl font-semibold tracking-[-0.02em] text-fg uppercase">Your next market is an event.</h2>
           <p className="mt-3 text-sm leading-relaxed text-fg-2">
-            Explore event perpetual futures on Monad testnet. Connect your wallet, or sign in with email to create one.
+            Explore event perpetual futures on {chainCopy.network}. Connect your wallet, or sign in with email to create one.
           </p>
         </div>
         <Link href="/markets" className="ui-button group inline-flex min-h-11 items-stretch">

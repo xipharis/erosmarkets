@@ -167,6 +167,8 @@
     "liveFlag": 4,
     "marketEpoch": 32,
     "owner": 0,
+    "reduceOnlyFlag": 2,
+    "reduceVersion": 24,
     "size": 16,
     "slotBits": 24,
     "slotMask": 16777215,
@@ -299,5 +301,7 @@
       "offset": 760
     }
   ],
-  "traderAccountEpochOffset": 416
+  "traderAccountEpochOffset": 416,
+  "traderClaimedOffset": 920,
+  "traderPositionVersionOffset": 424
 }

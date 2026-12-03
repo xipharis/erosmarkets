@@ -2,13 +2,14 @@
 
 import { useEffect, useState } from "react";
 import { cx } from "./ui";
+import { chainCopy } from "@/config/chain";
 
 const PHRASES = [
   "Warming up prices",
   "Starting the market services",
   "Indexing on-chain data",
   "Reading the order book",
-  "Syncing with Monad testnet",
+  `Syncing with ${chainCopy.network}`,
   "Checking the latest block",
 ];
 

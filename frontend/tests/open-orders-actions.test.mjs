@@ -22,6 +22,7 @@ function render(patch = {}) {
     '@/lib/trader': { ownerTrader: () => ({ cancelAll: () => ({ functionName: 'cancelAll' }), cancel: id => ({ functionName: 'cancel', args: [id] }) }) },
     '@/lib/units': { lotsToClaims: String, tickToPrice: String },
     '@/lib/position-label': { orderSideLabel: () => 'Buy YES' },
+    '@/config/chain': { chainCopy: { network: 'Monad testnet' } },
     './wallet': { useOwner: () => state.owner }, '@/components/wallet': { useOwner: () => state.owner }, './ui': { Button: 'button' },
   };
   new Function('require', 'module', 'exports', js)(id => dependencies[id] ?? {}, module, module.exports);

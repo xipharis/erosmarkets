@@ -7,7 +7,7 @@
 import { address, isAddress } from "@solana/kit";
 import { deployment, marketByEngine, markets, oracleMarkets, type MarketManifest } from "@/config/deployment";
 import { INDEXER_URL, indexerQuery } from "../history";
-import { client } from "./reads";
+import { rpc as client } from "./rpc";
 
 export async function resolveMarket(engine: string): Promise<MarketManifest | undefined> {
   return isAddress(engine) ? marketByEngine(engine) : undefined;

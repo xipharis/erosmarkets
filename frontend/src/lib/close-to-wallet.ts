@@ -3,7 +3,7 @@ import { engineAbi } from "@/abi/engine";
 import { vaultAbi } from "@/abi/vault";
 import { client } from "@/lib/public-client";
 import { readAssets } from "@/lib/market-discovery";
-import { ownerTrader } from "./trader";
+import { ownerTrader } from "@/lib/trader";
 
 type SweepCall = { address: Address; abi: Abi; functionName: string; args?: readonly unknown[]; label: string; validate?: (block: bigint) => Promise<void> };
 

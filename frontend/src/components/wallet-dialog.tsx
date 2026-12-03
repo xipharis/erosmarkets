@@ -6,7 +6,7 @@ import { useEffect, useRef, useState, type RefObject } from "react";
 import type { ConnectedWallet } from "@privy-io/react-auth";
 import { Check, Copy, LogOut, Wallet, X } from "lucide-react";
 import { Button, cx } from "./ui";
-import { explorerAddress } from "@/config/chain";
+import { chainCopy, explorerAddress } from "@/config/chain";
 
 type Props = {
   dialogRef: RefObject<HTMLDialogElement | null>;
@@ -95,8 +95,8 @@ export function WalletDialog({ dialogRef, wallets, activeAddress, hasEmbedded, b
         {activeAddress && <a href={explorerAddress(activeAddress)} target="_blank" rel="noreferrer" className="mt-3 inline-block text-xs underline">View selected wallet on explorer ↗</a>}
         {activeAddress && <WalletTools key={activeAddress} address={activeAddress as Address} embedded={wallets.some((w) => w.address.toLowerCase() === activeAddress.toLowerCase() && ["privy", "privy-v2"].includes(w.walletClientType))} close={close} reopen={() => dialogRef.current?.showModal()} />}
         {wrongChain && <div className="frame mt-4 p-3">
-          <p className="mb-3 text-xs text-fg-2">Switch the selected wallet to Monad testnet to trade.</p>
-          <Button size="sm" disabled={busy} onClick={onSwitchChain}>Switch to Monad testnet</Button>
+          <p className="mb-3 text-xs text-fg-2">Switch the selected wallet to {chainCopy.network} to trade.</p>
+          <Button size="sm" disabled={busy} onClick={onSwitchChain}>Switch to {chainCopy.network}</Button>
         </div>}
         {notice && <p role="status" className="mt-3 text-xs leading-relaxed text-fg-2">{notice}</p>}
         {error && <p role="alert" className="mt-3 break-words text-xs leading-relaxed text-signal-text">{error}</p>}
@@ -106,7 +106,7 @@ export function WalletDialog({ dialogRef, wallets, activeAddress, hasEmbedded, b
           {!hasEmbedded && <Button variant="secondary" disabled={busy} onClick={onCreate}>Create Privy wallet</Button>}
           <Button variant="ghost" disabled={busy} onClick={onLogout}><LogOut size={14} aria-hidden />Log out</Button>
         </div>
-        <p className="mt-3 text-xs leading-relaxed text-fg-3">New wallets need testnet MON for gas and test collateral before trading.</p>
+        <p className="mt-3 text-xs leading-relaxed text-fg-3">New wallets need {chainCopy.testnetGas} for gas and test collateral before trading.</p>
       </div>
     </dialog>
   );

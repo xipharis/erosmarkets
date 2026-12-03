@@ -20,6 +20,11 @@ export const chain = defineChain({
 export const isEngineAddress = (a: string) => isAddress(a);
 /** The network name shown in the header and footer. */
 export const networkLabel = "Monad testnet";
+/** Chain-specific words in shared UI copy (the Solana build has its own values); EVM text is unchanged. */
+export const chainCopy = { network: "Monad testnet", gas: "MON", testGas: "test MON", testnetGas: "testnet MON", venue: "Kuru",
+  gasFaucetUrl: "https://faucet.monad.xyz/" as string | undefined, gasFaucetName: "Monad faucet", builtOn: "Monad",
+  contracts: "contracts", networkDetail: "Monad testnet (chain ID 10143)", explorerHost: "testnet.monadscan.com",
+  firstTradeGas: " 0.2 MON covers a first funded trade.", mainnetGasNote: "Mainnet MON cannot pay testnet gas." };
 export const LOG_BLOCK_CAP = 100n;
 
 export const explorerAddress = (a: string) => `${EXPLORER_URL}/address/${a}`;

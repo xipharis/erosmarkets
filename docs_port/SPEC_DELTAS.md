@@ -550,3 +550,15 @@ Status values: `proposed` (chosen by the agent, conservative, no approval needed
 - **Spec:** none (indexing only); oracle/indexer/schema.graphql (unchanged).
 - **Tests:** `fork_skipped_confirmed_slot_leaves_no_rows` (CP11), `indexer_projection_matches_scenario` (CP11), `indexer_restart_and_replay_are_identical` (CP11), `consumer_queries_match_evm_fixture_shapes` (CP11).
 - **Approval:** approved by the repository owner on 2026-12-02 (the four-part event id, a change to CP11's stated id form). **Status:** approved.
+
+### SD-44 · Frontend reads at a minimum slot; orders from the book; no token approval
+- **EVM:** the app pins every read to an exact block (`blockNumber`) and checks that block's hash before and after (`canonicalRead`). It discovers open orders from recent `OrderPlaced` logs, this browser's memory and the indexer, then reads each id. Funding is approve → deposit → allocate. Deployment trust: contract code hashes checked against the reviewed manifest.
+- **Solana (`frontend/src/lib/solana/*`, CP12):**
+  - **Reads:** Solana RPCs cannot read past account state. A `blockNumber` is used as `minContextSlot`: each read runs at that slot or later and reports the slot it ran at; `readPinned`/`canonicalRead` compare it and the slot's real blockhash before and after (same "Read block changed; retry." wording). The viem-shaped `client` serves only the reads the trading path uses (engine views by simulation, participant id, market flags, `maxFills`, vault free balance, token balance, block header) and throws "EVM read not available on Solana: <name>" for anything else.
+  - **Open orders:** the book account holds every resting order with its trader id, so one read of book + market + trader table gives the trader's complete order list (`complete: true`). Liveness uses the unchanged `orderStatus` rule (epochs, expiry slot, reduce-only position version). The layout bridge (`client_layouts.rs`) gained the order's `reduce_version`/reduce-only flag and the trader row's `position_version`/`trader_claimed`, all compiler-derived offsets.
+  - **Funding:** SPL deposit is signed by the owner, so the `approve` step has nothing to sign and is skipped (no transaction, no result row).
+  - **Writes:** each call's `validate(slot)` runs at the current confirmed slot before simulation, then the transaction is simulated, signed by the wallet and awaited to `finalized`; the result line comes from the landed transaction's engine events (same names and fields as EVM).
+  - **Trust:** `ensureDeployment` runs the CP09 verifier (`verifySolanaManifest`) with the reviewed manifest's own program pins and lookup tables, as EVM checks against its reviewed manifest.
+- **Spec:** none (frontend only; economics unchanged).
+- **Tests:** `frontend/tests/solana-ui-calls.test.mjs` (real validator), `frontend/tests/solana-ticket-preview.test.mjs`, `solana/tests/engine-tests/tests/client_layouts.rs`.
+- **Approval:** pending owner review. **Status:** proposed.

@@ -5,7 +5,7 @@ import { nativeVaultAbi } from "@/abi/nativeVault";
 import { nativeBinding, nativeBindingForTarget, nativeBindingForVault, type NativeBinding } from "@/config/native";
 import { KURU_MARGIN, kuruBookAbi } from "@/abi/kuru";
 import { client } from "@/lib/public-client";
-import { ensureDeployment } from "./deployment-check";
+import { ensureDeployment } from "@/lib/deployment-check";
 import { PublicError } from "./public-error";
 import type { ResolutionEvent } from "@/server/resolution-events";
 
