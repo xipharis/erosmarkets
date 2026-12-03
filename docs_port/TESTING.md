@@ -165,6 +165,11 @@ Run from `frontend/` unless noted.
   - Journey A, read-only.
   - Journey B: faucet, deposit, rest, cancel, fill and close. After each step, the UI is checked against an SDK chain read.
   - The script refuses a busy app port, and on exit kills its process groups and removes the build directory.
+- Delegated trading, live Privy (task 8, opt-in, owner's Privy app): `e2e/solana/delegated-live.spec.mjs`, skipped unless `EROS_LIVE_PRIVY=1` (so the run above lists it as skipped). It needs the `PRIVY_SOLANA_*` values, `SOLANA_AUTOMATION_CONFIG` and the Privy test login in git-ignored `frontend/.env.local`, and the dev app (real Privy, not the test signer):
+  1. `scripts/solana-dev-stack.sh`; set the automation config's `rpcUrl` to `tmp/solana-dev/stack.json`'s `rpcUrl`.
+  2. `scripts/solana-dev-app.sh`.
+  3. `EROS_LIVE_PRIVY=1 EROS_SOLANA_DEV_DIR=../tmp/solana-dev EROS_E2E_BASE_URL=http://localhost:3000 npx playwright test -c playwright.solana.config.mjs e2e/solana/delegated-live.spec.mjs`.
+  Journey: log in, faucet, fund 100, grant the trade signer, one-click limit buy 1 claim at 0.490 (server-signed; the transaction's fee payer and only signer is the user's wallet; the order rests at tick 490, 1,000 lots), cancel, revoke (the server reports not granted; the ticket stops offering one-click). If the engine program or market address changes, regenerate and re-create the two Privy policies (STATUS 2026-12-04 task 8 setup).
 
 ## Browser check protocol (R12)
 
