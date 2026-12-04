@@ -107,7 +107,7 @@ def main():
         if not shutil.which("node") or not shutil.which("npm"):
             raise RuntimeError("Node 22+ and npm must be on PATH")
         run("frontend-typecheck", ["npm", "run", "typecheck"], FRONTEND, 180)
-        run("frontend-unit", ["npm", "test"], FRONTEND, 180)
+        run("frontend-unit", ["npm", "run", "test:unit"], FRONTEND, 180)
         run("frontend-integration", ["npm", "run", "test:integration"], FRONTEND, 180)
         ui = args.ui_directory or directory / "browser-stack"
         if not args.ui_directory:

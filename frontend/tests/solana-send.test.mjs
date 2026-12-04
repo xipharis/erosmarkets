@@ -94,14 +94,15 @@ test('a wallet switch while the wallet is open stops the send; a second send for
     signTransaction: async (w) => { s.change(); return wallet(A)(w); } }), /Wallet or network changed/);
   assert.equal(await balance(A.address), 2n * SOL, 'nothing was sent');
 
-  let release;
+  let release, entered;
+  const signing = new Promise((ok) => { entered = ok; });
   const slow = sendSolanaTransaction({ rpc, manifest, owner: A.address, guard: session(A).guard(), instructions: ix,
-    signTransaction: async (w) => { await new Promise((ok) => { release = ok; }); return wallet(A)(w); } });
-  await new Promise((ok) => setTimeout(ok, 300));
-  await assert.rejects(sendSolanaTransaction({ rpc, manifest, owner: A.address, guard: session(A).guard(), instructions: ix, signTransaction: wallet(A) }),
-    /already in progress/i);
-  release();
-  await slow;
+    signTransaction: async (w) => { await new Promise((ok) => { release = ok; entered(); }); return wallet(A)(w); } });
+  await Promise.race([signing, slow]);
+  try {
+    await assert.rejects(sendSolanaTransaction({ rpc, manifest, owner: A.address, guard: session(A).guard(), instructions: ix, signTransaction: wallet(A) }),
+      /already in progress/i);
+  } finally { release?.(); await slow; }
   assert.equal(await balance(B.address), 100_000_000n);
 });
 

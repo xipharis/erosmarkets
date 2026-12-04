@@ -1,8 +1,9 @@
 //! Optional real-validator transport for the CP08 lifecycle's existing instruction builders.
 //! Every transaction lands on RPC; the LiteSVM mirror is refreshed from those real accounts.
-use super::{Env, Pk};
 use base64::{engine::general_purpose::STANDARD, Engine};
+use litesvm::LiteSVM;
 use serde_json::{json, Value};
+use solana_address::Address as Pk;
 use std::{
     io::{BufRead, BufReader, Write},
     path::PathBuf,
@@ -63,14 +64,14 @@ impl Drop for Validator {
     }
 }
 
-pub fn clock(env: &mut Env, response: &Value) {
-    let mut clock: anchor_lang::solana_program::clock::Clock = env.svm.get_sysvar();
+pub fn clock(svm: &mut LiteSVM, response: &Value) {
+    let mut clock: anchor_lang::solana_program::clock::Clock = svm.get_sysvar();
     clock.slot = response["clock"]["slot"].as_u64().unwrap();
     clock.unix_timestamp = response["clock"]["unixTimestamp"].as_i64().unwrap();
-    env.svm.set_sysvar(&clock);
+    svm.set_sysvar(&clock);
 }
 
-pub fn account(env: &mut Env, key: Pk, value: &Value) {
+pub fn account(svm: &mut LiteSVM, key: Pk, value: &Value) {
     let account = if value.is_null() {
         solana_account::Account::default()
     } else {
@@ -82,5 +83,5 @@ pub fn account(env: &mut Env, key: Pk, value: &Value) {
             rent_epoch: value["rentEpoch"].as_u64().unwrap(),
         }
     };
-    env.svm.set_account(key, account).unwrap();
+    svm.set_account(key, account).unwrap();
 }

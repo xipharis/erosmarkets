@@ -16,7 +16,26 @@ const bin = () => {
 };
 const freePort = () => new Promise((ok) => { const s = createServer().listen(0, '127.0.0.1', () => { const p = s.address().port; s.close(() => ok(p)); }); });
 
+let shared, users = 0;
+
+// With --test-isolation=none, each file keeps its own wallets and hooks while borrowing one validator.
 export async function startValidator() {
+  shared ??= launchValidator();
+  let validator;
+  try { validator = await shared; } catch (error) { shared = undefined; throw error; }
+  if (!validator) { shared = undefined; return null; }
+  users++;
+  let released = false;
+  return { url: validator.url, async stop() {
+    if (released) return;
+    released = true;
+    if (--users === 0) {
+      try { await validator.stop(); } finally { shared = undefined; }
+    }
+  } };
+}
+
+async function launchValidator() {
   const exe = bin();
   if (!exe) return null;
   const ledger = mkdtempSync(join(tmpdir(), 'eros-cp12-ledger-'));

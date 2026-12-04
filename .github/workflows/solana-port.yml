@@ -5,9 +5,9 @@ name: solana-port
 
 on:
   push:
-    branches: [port/solana]
+    branches: [port/solana, port/solana-cp05-cp07]
   pull_request:
-    branches: [port/solana]
+    branches: [port/solana, port/solana-cp05-cp07]
 
 permissions:
   contents: read
@@ -111,8 +111,11 @@ jobs:
       - uses: ./.github/actions/prepare-solana-services
         with:
           workflow: frontend
-      - run: npm test --prefix frontend
+      # The seven validator files run in service-validators (cp09), next to the fixture they share.
+      - run: npm run test:unit --prefix frontend
       - run: npm run typecheck --prefix frontend
+      - name: Complete Linux pricefeed suite, including native and Solana publisher policies (its build supplies the decoder the client tests compare against)
+        run: npm test --prefix packages/pricefeed
       - name: CP09 generated clients and schema (modified, missing and unexpected drift), client tests
         run: |
           npm run check:generated --prefix solana/clients
@@ -127,8 +130,6 @@ jobs:
         run: |
           npm run privy:policies -- --solana src/config/public-manifest.solana.json ../services/automation/solana.example.json
           git diff --exit-code -- privy-policies
-      - name: Complete Linux pricefeed suite, including native and Solana publisher policies
-        run: npm test --prefix packages/pricefeed
       - name: Existing operational policy tests
         run: |
           node --import ./frontend/node_modules/tsx/dist/loader.mjs --test scripts/e2e/*.test.mjs scripts/e2e/manifest-selection.test.ts scripts/ops/*.test.mjs
@@ -470,6 +471,13 @@ jobs:
         run: |
           forge build --root contracts
           npm test --prefix packages/chain
+      - name: CP12 frontend validator workflows (transport, ticket preview, UI calls, spot)
+        if: matrix.workflow == 'cp09'
+        shell: bash
+        run: |
+          npm run test:validator --prefix frontend -- --test-reporter=tap 2>&1 | tee "$RUNNER_TEMP/cp12.tap"
+          # Two groups (transport, programs): each must report no failure and no skip (a skip is unverified).
+          for line in '# fail 0' '# skipped 0' '# todo 0' '# cancelled 0'; do test "$(grep -cx "$line" "$RUNNER_TEMP/cp12.tap")" = 2; done
       - name: CP10 transport, scanner and publisher recovery
         if: matrix.workflow == 'transport-publisher'
         run: npm test --prefix packages/solana-tx

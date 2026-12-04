@@ -55,9 +55,13 @@ fn service(
         .iter()
         .zip(response["accounts"].as_array().unwrap())
     {
-        oracle::validator::account(&mut w.env, key.as_str().unwrap().parse().unwrap(), value);
+        oracle::validator::account(
+            &mut w.env.svm,
+            key.as_str().unwrap().parse().unwrap(),
+            value,
+        );
     }
-    oracle::validator::clock(&mut w.env, &response);
+    oracle::validator::clock(&mut w.env.svm, &response);
     response
 }
 

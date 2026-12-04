@@ -9,12 +9,22 @@ import { createRequire } from 'node:module';
 const { client } = createRequire(import.meta.url)('@/lib/public-client');
 import { readPinned, pinnedReadCurrent } from '../src/lib/pinned-read.ts';
 
+// Share compiled text only; callers still evaluate a fresh component module.
+const compiledSources = new Map();
+function componentCode(file) {
+  if (!compiledSources.has(file)) {
+    const source = readFileSync(new URL(`../src/components/${file}`, import.meta.url), 'utf8');
+    const js = ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, jsx: ts.JsxEmit.ReactJSX } }).outputText;
+    compiledSources.set(file, js);
+  }
+  return compiledSources.get(file);
+}
+
 // Register queries from actual production components, replacing rendering and
 // wallet providers. The delayed RPC and cache behavior below are real.
 function options(file, name, props, count = 1) {
   const captured = [], stop = {};
-  const source = readFileSync(new URL(`../src/components/${file}`, import.meta.url), 'utf8');
-  const js = ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, jsx: ts.JsxEmit.ReactJSX } }).outputText;
+  const js = componentCode(file);
   const module = { exports: {} };
   const deps = {
     react: { useState: value => [value, () => {}] },
@@ -70,8 +80,7 @@ test('an archived oracle action signs against the oracle carried by its verified
   const archivedOracle = `0x${'5'.repeat(40)}`, owner = `0x${'6'.repeat(40)}`;
   const data = { ...oracle(100n), claim: '0x', oracle: { marketRegistry: `0x${'4'.repeat(40)}`, resolutionOracle: archivedOracle } };
   const calls = [], module = { exports: {} };
-  const source = readFileSync(new URL('../src/components/oracle-actions.tsx', import.meta.url), 'utf8');
-  const js = ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, jsx: ts.JsxEmit.ReactJSX } }).outputText;
+  const js = componentCode('oracle-actions.tsx');
   const jsx = (type, props) => ({ type, props });
   const deps = {
     'react/jsx-runtime': { jsx, jsxs: jsx }, react: { useState: value => [value, () => {}] },

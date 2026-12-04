@@ -49,10 +49,11 @@ test("latest allocation validation pins every read to the requested simulation b
   await assert.rejects(validateAllocation(engine, 103n, async () => { throw new Error("Read failed"); }), /Read failed/);
 });
 
+// Cache only compiled text; each invocation below evaluates a fresh module.
+const source = readFileSync(new URL("../src/components/account-actions.tsx", import.meta.url), "utf8");
+const code = ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, jsx: ts.JsxEmit.ReactJSX } }).outputText;
 // Invoke the production component with providers replaced, preserving its guard and call construction.
 function actions({ mode = "Fund", market = ready, read = async () => ready, free = 0n, wallet = 2_000_000n, allowance = 0n, releasePreview, withoutMarket = false, readUnavailable = false } = {}) {
-  const source = readFileSync(new URL("../src/components/account-actions.tsx", import.meta.url), "utf8");
-  const code = ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, jsx: ts.JsxEmit.ReactJSX } }).outputText;
   const state = [mode, "1", true], calls = [];
   let stateIndex = 0;
   const jsx = (type, props) => ({ type, props });

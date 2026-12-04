@@ -1,5 +1,5 @@
 // CP12 task 8, live: delegated (Privy server-signed) trading on the local Solana stack with the owner's real Privy app.
-// Opt-in only (EROS_LIVE_PRIVY=1); it is skipped in the normal Solana e2e run, which uses the local test wallet.
+// Opt-in only (EROS_LIVE_PRIVY=1); the normal Solana config excludes this spec from discovery and CI.
 //
 // Needs (all in git-ignored frontend/.env.local, never printed): the PRIVY_SOLANA_* app, signer, policy and
 // authorization-key values; SOLANA_AUTOMATION_CONFIG; EROS_TEST_LOGIN_EMAIL / EROS_TEST_LOGIN_CODE (a Privy test
@@ -22,16 +22,15 @@ import { address, createSolanaRpc, getAddressEncoder, getProgramDerivedAddress }
 import * as engine from '@eros/solana-clients/engine';
 import { decodeBookOrders } from '@eros/solana-clients/layouts';
 
-const live = process.env.EROS_LIVE_PRIVY === '1';
-test.skip(!live, 'live Privy delegated trading is opt-in (EROS_LIVE_PRIVY=1)');
+if (process.env.EROS_LIVE_PRIVY !== '1' || process.env.CI) throw new Error('Live Privy delegated trading requires a manual EROS_LIVE_PRIVY=1 run.');
 
-const env = live ? Object.fromEntries(readFileSync(new URL('../../.env.local', import.meta.url), 'utf8').split('\n')
-  .filter((l) => /^EROS_TEST_LOGIN_/.test(l)).map((l) => [l.slice(0, l.indexOf('=')), l.slice(l.indexOf('=') + 1).trim().replace(/^["']|["']$/g, '')])) : {};
+const env = Object.fromEntries(readFileSync(new URL('../../.env.local', import.meta.url), 'utf8').split('\n')
+  .filter((l) => /^EROS_TEST_LOGIN_/.test(l)).map((l) => [l.slice(0, l.indexOf('=')), l.slice(l.indexOf('=') + 1).trim().replace(/^["']|["']$/g, '')]));
 const dev = process.env.EROS_SOLANA_DEV_DIR ?? '';
-const stack = live ? JSON.parse(readFileSync(join(dev, 'stack.json'), 'utf8')) : {};
-const manifest = live ? JSON.parse(readFileSync(join(dev, 'public-manifest.solana.json'), 'utf8')) : { markets: [{}] };
+const stack = JSON.parse(readFileSync(join(dev, 'stack.json'), 'utf8'));
+const manifest = JSON.parse(readFileSync(join(dev, 'public-manifest.solana.json'), 'utf8'));
 const market = manifest.markets[0];
-const rpc = live ? createSolanaRpc(stack.rpcUrl) : undefined;
+const rpc = createSolanaRpc(stack.rpcUrl);
 const b64 = (s) => Uint8Array.from(Buffer.from(s, 'base64'));
 const shot = (page, name) => page.screenshot({ path: `../artifacts/port/CP12/playwright/solana/live-${name}.png`, fullPage: true });
 const until = async (fn, ok, ms = 120_000) => {

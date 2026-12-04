@@ -126,8 +126,14 @@ export async function executeSolanaTradeJourney(f: SolanaFixture): Promise<Trade
   const invalid = await chain.buildTx({ instructions: [engine.getWithdrawInstruction({ ...custody, atoms: 1n })] });
   await assert.rejects(chain.send(invalid), error => error instanceof SolanaTransactionError
     && error.programAddress === idl.address && error.code === arith.code && error.identity?.name === arith.name);
+  // A ready second subscriber proves the post-unsubscribe cleanup event was delivered.
+  let cleanupEvents = 0;
+  stopSubscription = await chain.subscribeEvents({ programAddress: program }, event => {
+    if (event.name === 'AllOrdersCancelled') cleanupEvents++;
+  });
   await send([engine.getCancelAllInstruction(trade)]);
-  await delay(150);
+  for (let i = 0; cleanupEvents === 0 && i < 200; i++) await delay(50);
+  assert.equal(cleanupEvents, 1, 'the live subscriber receives the existing CancelAll event');
   return { depositedAtoms, allocatedAtoms, order: { lots: order.size, tick: order.tick, isBid: order.isBuy },
     orderPresentAfterCancel, freeAtomsAfterRelease, freeAtomsAfterWithdraw: await free(), initialTokenAtoms,
     finalTokenAtoms: await balance(), confirmedTransactions, decodedEvents, subscriptionEvents: before,

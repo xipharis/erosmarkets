@@ -5,7 +5,7 @@
 pub mod cre;
 pub(crate) mod cu;
 pub mod lookup;
-pub mod validator;
+pub use eros_oracle_tests::validator;
 pub mod world;
 
 use anchor_lang::{InstructionData, ToAccountMetas};
@@ -103,6 +103,7 @@ pub fn err_name(e: &FailedTransactionMetadata) -> String {
 }
 
 pub type InstructionAudit = fn(&mut Env, &[Instruction], &[&Keypair]);
+pub type WarpHook = Box<dyn FnMut(&mut validator::Validator, bool)>;
 
 pub struct Env {
     pub svm: LiteSVM,
@@ -118,7 +119,7 @@ pub struct Env {
     pub validator: Option<validator::Validator>,
     /// CP11: called with `true` before and `false` after a validator clock jump longer than the driver's ordinary
     /// wait (a warp discards older RPC history), so an attached indexer can catch up first.
-    pub warp_hook: Option<Box<dyn FnMut(&mut validator::Validator, bool)>>,
+    pub warp_hook: Option<WarpHook>,
 }
 
 fn so_path() -> PathBuf {
@@ -149,30 +150,37 @@ pub fn programdata_of(program: &Pk) -> Pk {
 
 impl Env {
     pub fn new() -> Self {
-        let bytes = std::fs::read(so_path()).unwrap_or_else(|_| {
-            panic!(
-                "run `anchor build -p eros_oracle` first: missing {}",
-                so_path().display()
-            )
-        });
-        let mut svm = LiteSVM::new();
-        svm.add_program(id(), &bytes).expect("load eros_oracle.so");
-        let venue = std::fs::read(venue_so_path()).unwrap_or_else(|_| {
-            panic!(
-                "run `anchor build -p eros_venue` first: missing {}",
-                venue_so_path().display()
-            )
-        });
-        svm.add_program(eros_venue::ID, &venue)
-            .expect("load eros_venue.so");
-        let engine = std::fs::read(engine_so_path()).unwrap_or_else(|_| {
-            panic!(
-                "run `anchor build -p eros_engine` first: missing {}",
-                engine_so_path().display()
-            )
-        });
-        svm.add_program(eros_engine::ID, &engine)
-            .expect("load eros_engine.so");
+        // Reuse loaded programs while keeping each Env's accounts and history independent.
+        static DEPLOYED: std::sync::OnceLock<LiteSVM> = std::sync::OnceLock::new();
+        let svm = DEPLOYED
+            .get_or_init(|| {
+                let bytes = std::fs::read(so_path()).unwrap_or_else(|_| {
+                    panic!(
+                        "run `anchor build -p eros_oracle` first: missing {}",
+                        so_path().display()
+                    )
+                });
+                let mut svm = LiteSVM::new();
+                svm.add_program(id(), &bytes).expect("load eros_oracle.so");
+                let venue = std::fs::read(venue_so_path()).unwrap_or_else(|_| {
+                    panic!(
+                        "run `anchor build -p eros_venue` first: missing {}",
+                        venue_so_path().display()
+                    )
+                });
+                svm.add_program(eros_venue::ID, &venue)
+                    .expect("load eros_venue.so");
+                let engine = std::fs::read(engine_so_path()).unwrap_or_else(|_| {
+                    panic!(
+                        "run `anchor build -p eros_engine` first: missing {}",
+                        engine_so_path().display()
+                    )
+                });
+                svm.add_program(eros_engine::ID, &engine)
+                    .expect("load eros_engine.so");
+                svm
+            })
+            .clone();
         KEY_SEED.with(|c| c.set(0));
         let env = Env {
             svm,
@@ -192,7 +200,7 @@ impl Env {
             let (driver, response) =
                 validator::Validator::start(env.payer.pubkey(), env.upgrade.pubkey());
             env.validator = Some(driver);
-            validator::clock(&mut env, &response);
+            validator::clock(&mut env.svm, &response);
         }
         let programdata = Pk::find_program_address(
             &[id().as_ref()],
@@ -334,20 +342,17 @@ impl Env {
     }
 
     pub fn set_time(&mut self, unix: i64) {
-        if self.validator.is_some() {
-            let long = unix - self.now() > 60;
+        let now = self.now();
+        if let Some(driver) = self.validator.as_mut() {
+            let long = unix - now > 60;
             let mut hook = if long { self.warp_hook.take() } else { None };
             if let Some(h) = hook.as_mut() {
-                h(self.validator.as_mut().unwrap(), true);
+                h(driver, true);
             }
-            let response = self
-                .validator
-                .as_mut()
-                .unwrap()
-                .call(serde_json::json!({"op":"advance", "unixTimestamp":unix}));
-            validator::clock(self, &response);
+            let response = driver.call(serde_json::json!({"op":"advance", "unixTimestamp":unix}));
+            validator::clock(&mut self.svm, &response);
             if let Some(mut h) = hook {
-                h(self.validator.as_mut().unwrap(), false);
+                h(driver, false);
                 self.warp_hook = Some(h);
             }
             return;
@@ -378,7 +383,7 @@ impl Env {
             .as_mut()
             .map(|driver| driver.call(serde_json::json!({"op":"context"})));
         if let Some(context) = &context {
-            validator::clock(self, context);
+            validator::clock(&mut self.svm, context);
         }
         if let Some(audit) = self.before_send {
             audit(self, ixs, signers);
@@ -424,9 +429,9 @@ impl Env {
                 .iter()
                 .zip(response["accounts"].as_array().unwrap())
             {
-                validator::account(self, *key, value);
+                validator::account(&mut self.svm, *key, value);
             }
-            validator::clock(self, &response);
+            validator::clock(&mut self.svm, &response);
             let meta = out.as_mut().unwrap();
             meta.logs = serde_json::from_value(response["logs"].clone()).unwrap();
             meta.compute_units_consumed = response["computeUnitsConsumed"].as_u64().unwrap();
@@ -451,8 +456,8 @@ impl Env {
     pub fn fund(&mut self, address: Pk, lamports: u64) {
         if let Some(driver) = self.validator.as_mut() {
             let response = driver.call(serde_json::json!({"op":"fund", "address":address.to_string(), "lamports":lamports}));
-            validator::account(self, address, &response["account"]);
-            validator::clock(self, &response);
+            validator::account(&mut self.svm, address, &response["account"]);
+            validator::clock(&mut self.svm, &response);
         } else {
             self.svm.airdrop(&address, lamports).unwrap();
         }

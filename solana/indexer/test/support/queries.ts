@@ -16,7 +16,7 @@ function files(dir: string, out: string[] = []): string[] {
   let names: string[]
   try { names = readdirSync(dir) } catch { return out }
   for (const n of names) {
-    if (n === 'node_modules' || n === 'dist' || n === 'test' || n === 'tests' || n.startsWith('.')) continue
+    if (n === 'node_modules' || n === 'dist' || n === 'out' || n === 'test' || n === 'tests' || n.startsWith('.')) continue
     const p = join(dir, n)
     if (statSync(p).isDirectory()) files(p, out)
     else if (/\.(ts|tsx|mjs|js)$/.test(n) && !/\.test\./.test(n) && !/\.d\.ts$/.test(n)) out.push(p)

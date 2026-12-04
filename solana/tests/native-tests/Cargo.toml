@@ -11,6 +11,7 @@ description = "CP08 native vault, oracle and real OpenBook SBF workflow tests"
 testnet = ["eros-oracle/testnet"]
 
 [dev-dependencies]
+eros-oracle-tests = { path = "../oracle-tests" }
 base64 = "=0.22.1"
 eros-native = { path = "../../programs/eros-native", features = ["no-entrypoint"] }
 eros-dex = { path = "../../crates/eros-dex" }

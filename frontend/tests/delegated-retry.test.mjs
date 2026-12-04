@@ -27,9 +27,15 @@ function storage() {
 }
 // Load actual production server/route code with only I/O dependencies replaced.
 // No persistent DB, credentials, RPC or signing service is used.
+const compiledSources = new Map();
 function load(relative, dependencies) {
-  const source = readFileSync(new URL(relative, import.meta.url), 'utf8');
-  const js = ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText;
+  let js = compiledSources.get(relative);
+  if (js === undefined) {
+    const source = readFileSync(new URL(relative, import.meta.url), 'utf8');
+    js = ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText;
+    compiledSources.set(relative, js);
+  }
+  // Re-evaluate the cached text with this fixture's dependencies and fresh exports.
   const module = { exports: {} };
   new Function('require', 'module', 'exports', js)(name => {
     if (name in dependencies) return dependencies[name];

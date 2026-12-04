@@ -19,22 +19,29 @@ test('clients_regenerate_deterministically_and_refuse_modified_missing_and_unexp
     const first = run('--out', dir);
     assert.equal(first.status, 0, first.stderr);
     const original = new Map(files(dir).map(name => [name, readFileSync(join(dir, name))]));
+    const unchanged = () => {
+      assert.deepEqual(files(dir), [...original.keys()]);
+      for (const [name, bytes] of original) assert.deepEqual(readFileSync(join(dir, name)), bytes, name);
+    };
     const second = run('--out', dir);
     assert.equal(second.status, 0, second.stderr);
-    assert.deepEqual(files(dir), [...original.keys()]);
-    for (const [name, bytes] of original) assert.deepEqual(readFileSync(join(dir, name)), bytes, name);
+    unchanged();
     assert.equal(run('--check', '--out', dir).status, 0);
-    for (const [name, mutate] of [
-      ['modified', () => writeFileSync(join(dir, 'engine/index.ts'), '// drift\n')],
-      ['missing', () => rmSync(join(dir, 'oracle/index.ts'))],
-      ['unexpected', () => writeFileSync(join(dir, 'native/unexpected.ts'), '// drift\n')],
+    const drift: string[] = [];
+    for (const [path, mutate] of [
+      ['engine/index.ts', () => writeFileSync(join(dir, 'engine/index.ts'), '// drift\n')],
+      ['oracle/index.ts', () => rmSync(join(dir, 'oracle/index.ts'))],
+      ['native/unexpected.ts', () => writeFileSync(join(dir, 'native/unexpected.ts'), '// drift\n')],
     ] as const) {
       mutate();
+      drift.push(path);
       const check = run('--check', '--out', dir);
-      assert.equal(check.status, 1, `${name}: ${check.stdout}\n${check.stderr}`);
-      assert.match(check.stderr, /Generated client drift:/);
-      assert.equal(run('--out', dir).status, 0);
+      assert.equal(check.status, 1, `${path}: ${check.stdout}\n${check.stderr}`);
+      // Earlier corruption cannot mask a missed case: every new path must be reported.
+      assert.equal(check.stderr, `Generated client drift:\n${drift.map(path => `  ${path}`).join('\n')}\n`);
     }
+    assert.equal(run('--out', dir).status, 0);
+    unchanged();
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }

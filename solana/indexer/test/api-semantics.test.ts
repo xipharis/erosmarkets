@@ -1,6 +1,6 @@
 // Hasura semantics on known rows. Every expectation below is worked out by hand from the rows written here.
 import assert from 'node:assert/strict'
-import { test } from 'node:test'
+import { after, before, test } from 'node:test'
 import { loadEntities } from '../src/schema.ts'
 import { openStore } from '../src/store.ts'
 import { createApi } from '../src/api.ts'
@@ -37,8 +37,13 @@ async function fixture() {
   return { store, api, w }
 }
 
+// Read-only cases share rows; the rollback case below owns its mutable store.
+let readOnly: Awaited<ReturnType<typeof fixture>>
+before(async () => { readOnly = await fixture() })
+after(async () => { await readOnly?.store.close() })
+
 test('filters: _or across fields, _in on numerics beyond 64 bits, _lte on the slot', async () => {
-  const { store, api } = await fixture()
+  const { api } = readOnly
   const r = await api.execute(`query($t:numeric!){TradingEvent(where:{block:{_lte:11},_or:[{owner:{_eq:"alice"}},{trader:{_eq:$t}}]},order_by:[{block:asc},{logIndex:asc}]){id trader orderId}}`, { t: '3' })
   // Rows with block ≤ 11 and (owner alice or trader 3): b (10,1) then a (10,2). c is block 12, d has neither.
   assert.deepEqual(data(r), { TradingEvent: [{ id: 'b', trader: '3', orderId: (2n ** 70n + 5n).toString() }, { id: 'a', trader: '3', orderId: null }] })
@@ -46,11 +51,10 @@ test('filters: _or across fields, _in on numerics beyond 64 bits, _lte on the sl
   assert.deepEqual(data(big), { TradingEvent: [{ id: 'b' }] })
   const gt = await api.execute(`{TradingEvent(where:{orderId:{_gt:"18446744073709551615"}}){id}}`) // 2^64 − 1 < 2^70 + 5
   assert.deepEqual(data(gt), { TradingEvent: [{ id: 'b' }] })
-  await store.close()
 })
 
 test('order_by: desc puts nulls first, asc puts them last; ties break by id; offset without limit', async () => {
-  const { store, api } = await fixture()
+  const { api } = readOnly
   const desc = await api.execute('{TradingEvent(order_by:[{trader:desc}]){id}}')
   // trader: a 3, b 3, c 4, d null → desc nulls first: d, c, then the 3s by id: a, b.
   assert.deepEqual((data(desc).TradingEvent as { id: string }[]).map((x) => x.id), ['d', 'c', 'a', 'b'])
@@ -61,11 +65,10 @@ test('order_by: desc puts nulls first, asc puts them last; ties break by id; off
   assert.deepEqual((data(off).TradingEvent as { id: string }[]).map((x) => x.id), ['a', 'c'])
   const lim = await api.execute('{TradingEvent(order_by:[{block:desc},{logIndex:desc}],limit:1,offset:1){id}}')
   assert.deepEqual(data(lim), { TradingEvent: [{ id: 'a' }] })
-  await store.close()
 })
 
 test('relations, _by_pk and _meta', async () => {
-  const { store, api } = await fixture()
+  const { api } = readOnly
   const r = await api.execute('{Market_by_pk(id:"m1"){id state live deadline resolutions(order_by:[{block:asc}],limit:2){id block} } nope: Market_by_pk(id:"zz"){id}}')
   assert.deepEqual(data(r), { Market_by_pk: { id: 'm1', state: 7, live: true, deadline: '50', resolutions: [{ id: 'r2', block: 1 }, { id: 'r3', block: 2 }] }, nope: null })
   const live = await api.execute('{Market(where:{live:{_eq:true}},order_by:[{deadline:asc}]){id}}')
@@ -74,7 +77,6 @@ test('relations, _by_pk and _meta', async () => {
   assert.deepEqual(data(meta), { _meta: [{ chainId: 7, progressBlock: 12, sourceBlock: 15, isReady: true, firstEventBlock: 9, readyAt: null, endBlock: null }] })
   const none = await api.execute('{_meta(where:{chainId:{_eq:8}}){chainId}}')
   assert.deepEqual(data(none), { _meta: [] })
-  await store.close()
 })
 
 test('tentative writes roll back exactly: updated rows restore, inserted rows disappear, finalized marks', async () => {
@@ -93,7 +95,7 @@ test('tentative writes roll back exactly: updated rows restore, inserted rows di
 
 test('the HTTP endpoint answers as Hasura does: POST /v1/graphql, data or errors, open CORS', async () => {
   const { serve } = await import('../src/server.ts')
-  const { store, api } = await fixture()
+  const { api } = readOnly
   const server = await serve(api, 0)
   const port = (server.address() as { port: number }).port
   const post = (body: unknown) => fetch(`http://127.0.0.1:${port}/v1/graphql`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) })
@@ -106,14 +108,13 @@ test('the HTTP endpoint answers as Hasura does: POST /v1/graphql, data or errors
   assert.equal((await post('not an object')).status, 400)
   assert.equal((await fetch(`http://127.0.0.1:${port}/healthz`)).status, 200)
   await new Promise((r) => server.close(r))
-  await store.close()
 })
 
 // A document with two named operations: the request's operationName selects one (as Hasura does); without it the
 // request is ambiguous and must be an error, not the first operation's answer.
 test('the HTTP endpoint selects the named operation and refuses an ambiguous document', async () => {
   const { serve } = await import('../src/server.ts')
-  const { store, api } = await fixture()
+  const { api } = readOnly
   const server = await serve(api, 0)
   const port = (server.address() as { port: number }).port
   try {
@@ -127,6 +128,5 @@ test('the HTTP endpoint selects the named operation and refuses an ambiguous doc
   assert.match((await post({ query, operationName: 'Third' })).errors?.[0]?.message ?? '', /Third/)
   } finally {
     await new Promise((r) => server.close(r))
-    await store.close()
   }
 })

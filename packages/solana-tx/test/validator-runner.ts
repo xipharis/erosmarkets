@@ -60,8 +60,19 @@ try {
     return sent;
   });
   await stop(child); child = undefined;
+  const stoppedAt = Date.now();
   proxy.setFault();
-  await delay(1_100); // The killed process's test-only 1s lease must expire before takeover.
+  const killedJournal = new DatabaseSync(path, { readOnly: true });
+  try {
+    const readLease = () => killedJournal.prepare('SELECT scope,token,until_ms FROM leases WHERE scope=?').get('transactions');
+    const lease = readLease();
+    assert.ok(lease, 'SIGKILL leaves the worker lease in the journal');
+    assert.ok(Number(lease.until_ms) <= stoppedAt + 1_000, 'the killed worker retains its configured 1s lease');
+    await until('the killed worker lease expires', async () => {
+      assert.deepEqual(readLease(), lease, 'the lease identity and deadline remain unchanged before takeover');
+      return Date.now() >= Number(lease.until_ms);
+    });
+  } finally { killedJournal.close(); }
   current = await fixtureService(fixture, path, proxy.url);
   const crashPending = current.journal.get('accepted-before-crash');
   assert.equal(crashPending?.status, 'pending');

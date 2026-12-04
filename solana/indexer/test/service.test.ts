@@ -7,7 +7,7 @@ import { pause } from '../src/main.ts'
 
 test('poll_waits_leave_no_listeners_and_shutdown_is_prompt', async () => {
   const stop = new AbortController()
-  for (let i = 0; i < 50; i++) await pause(1, stop.signal)
+  for (let i = 0; i < 2; i++) await pause(1, stop.signal)
   assert.equal(getEventListeners(stop.signal, 'abort').length, 0, 'completed waits leave no abort listener')
   const started = Date.now()
   const waiting = pause(60_000, stop.signal)

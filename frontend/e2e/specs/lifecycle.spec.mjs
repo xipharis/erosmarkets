@@ -2,14 +2,7 @@ import { test, expect } from '@playwright/test';
 import { decodeEventLog } from 'viem';
 import { installWallet } from '../support/wallet.mjs';
 import { actor, client, demo, engineAbi, token, tokenAbi, vault, vaultAbi, read, settleDemo, syncClock } from '../support/fixture.mjs';
-
-// The order types sit in the ticket's collapsible "Order type" menu (closed by default since the original
-// ticket); open it, as a user would, before choosing or checking a type.
-async function orderTypes(t) {
-  const menu = t.getByRole('button', { name: /^Order type/ });
-  if (await menu.getAttribute('aria-expanded') !== 'true') await menu.click();
-  return t.getByRole('radiogroup', { name: 'Order type' });
-}
+import { orderTypes } from '../support/order-types.mjs';
 
 let clockTimer;
 test.afterEach(() => clearInterval(clockTimer));

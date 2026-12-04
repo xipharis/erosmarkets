@@ -41,7 +41,7 @@ runs:
       run: |
         case "$PREPARE_WORKFLOW" in
           frontend) packages=(packages/risk-sdk packages/pricefeed frontend solana/tests/cp09 solana/indexer) ;;
-          cp09) packages=(packages/risk-sdk packages/pricefeed solana/tests/cp09) ;;
+          cp09) packages=(packages/risk-sdk packages/pricefeed solana/tests/cp09 frontend) ;;
           # The shared validator driver uses pricefeed's Node and CP09's tsx loader.
           transport-publisher|market-ops) packages=(packages/pricefeed solana/tests/cp09) ;;
           native) packages=(packages/pricefeed frontend) ;;

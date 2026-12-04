@@ -2,14 +2,7 @@ import { test, expect } from '@playwright/test';
 import { decodeEventLog, parseUnits } from 'viem';
 import { actor, client, demo, engineAbi, read, runtime, syncClock, token, tokenAbi, vault, vaultAbi } from '../support/fixture.mjs';
 import { installWallet } from '../support/wallet.mjs';
-
-// The order types sit in the ticket's collapsible "Order type" menu (closed by default since the original
-// ticket); open it, as a user would, before choosing or checking a type.
-async function orderTypes(t) {
-  const menu = t.getByRole('button', { name: /^Order type/ });
-  if (await menu.getAttribute('aria-expanded') !== 'true') await menu.click();
-  return t.getByRole('radiogroup', { name: 'Order type' });
-}
+import { orderTypes } from '../support/order-types.mjs';
 
 test('fivefold leveraged order uses the actual terminal and fills on the local engine', async ({ page, browser }, testInfo) => {
   test.skip(runtime.scenario !== 'leveraged', 'Explicit fully-backed fixture has no leveraged admission.');

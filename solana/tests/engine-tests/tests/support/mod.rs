@@ -13,8 +13,7 @@
 pub mod leverage;
 pub mod tour;
 /// CP11: the real-validator transport (CP08's driver), shared with oracle-tests.
-#[path = "../../../oracle-tests/tests/support/validator.rs"]
-pub mod validator;
+pub use eros_oracle_tests::validator;
 
 use anchor_lang::{
     AnchorDeserialize, AnchorSerialize, Discriminator, InstructionData, ToAccountMetas,
@@ -167,27 +166,34 @@ pub fn idl() -> serde_json::Value {
 
 impl Env {
     pub fn new() -> Self {
-        let bytes = std::fs::read(so_path()).unwrap_or_else(|_| {
-            panic!(
-                "run `anchor build -p eros_engine` first: missing {}",
-                so_path().display()
-            )
-        });
-        let mut svm = LiteSVM::new();
-        if std::env::var_os("EROS_MEMO_SBF").is_some() {
-            // Recomputing every memo hit is instrumentation cost. Release workflows and
-            // their snapshot still enforce the real 1.4M limit without this override.
-            let marker = b"pricing memo is stale";
-            assert!(bytes.windows(marker.len()).any(|w| w == marker));
-            let mut budget =
-                solana_compute_budget::compute_budget::ComputeBudget::new_with_defaults(
-                    LiteSVM::mainnet_feature_set()
-                        .is_active(&agave_feature_set::raise_cpi_nesting_limit_to_8::ID),
-                );
-            budget.compute_unit_limit = 4 * u64::from(CU_LIMIT);
-            svm = svm.with_compute_budget(budget);
-        }
-        svm.add_program(id(), &bytes).expect("load eros_engine.so");
+        // Reuse loaded programs while keeping each Env's accounts and history independent.
+        static DEPLOYED: std::sync::OnceLock<LiteSVM> = std::sync::OnceLock::new();
+        let svm = DEPLOYED
+            .get_or_init(|| {
+                let bytes = std::fs::read(so_path()).unwrap_or_else(|_| {
+                    panic!(
+                        "run `anchor build -p eros_engine` first: missing {}",
+                        so_path().display()
+                    )
+                });
+                let mut svm = LiteSVM::new();
+                if std::env::var_os("EROS_MEMO_SBF").is_some() {
+                    // Recomputing every memo hit is instrumentation cost. Release workflows and
+                    // their snapshot still enforce the real 1.4M limit without this override.
+                    let marker = b"pricing memo is stale";
+                    assert!(bytes.windows(marker.len()).any(|w| w == marker));
+                    let mut budget =
+                        solana_compute_budget::compute_budget::ComputeBudget::new_with_defaults(
+                            LiteSVM::mainnet_feature_set()
+                                .is_active(&agave_feature_set::raise_cpi_nesting_limit_to_8::ID),
+                        );
+                    budget.compute_unit_limit = 4 * u64::from(CU_LIMIT);
+                    svm = svm.with_compute_budget(budget);
+                }
+                svm.add_program(id(), &bytes).expect("load eros_engine.so");
+                svm
+            })
+            .clone();
         KEY_SEED.with(|c| c.set(0));
         let mut env = Env {
             svm,
@@ -212,7 +218,7 @@ impl Env {
             let (driver, response) =
                 validator::Validator::start(env.payer.pubkey(), env.upgrade.pubkey());
             env.validator = Some(driver);
-            validator::clock(&mut env, &response);
+            validator::clock(&mut env.svm, &response);
         }
         for k in [
             env.payer.pubkey(),
@@ -257,7 +263,7 @@ impl Env {
     pub fn set_time(&mut self, unix: i64) {
         if let Some(driver) = self.validator.as_mut() {
             let response = driver.call(serde_json::json!({"op":"advance", "unixTimestamp":unix}));
-            validator::clock(self, &response);
+            validator::clock(&mut self.svm, &response);
             return;
         }
         let mut c: anchor_lang::solana_program::clock::Clock = self.svm.get_sysvar();
@@ -270,8 +276,8 @@ impl Env {
     pub fn fund(&mut self, address: Pk, lamports: u64) {
         if let Some(driver) = self.validator.as_mut() {
             let response = driver.call(serde_json::json!({"op":"fund", "address":address.to_string(), "lamports":lamports}));
-            validator::account(self, address, &response["account"]);
-            validator::clock(self, &response);
+            validator::account(&mut self.svm, address, &response["account"]);
+            validator::clock(&mut self.svm, &response);
         } else {
             self.svm.airdrop(&address, lamports).unwrap();
         }
@@ -288,7 +294,7 @@ impl Env {
         if let Some(driver) = self.validator.as_mut() {
             // A fresh confirmed blockhash: the validator has moved past the previous transaction's slot.
             let response = driver.call(serde_json::json!({"op":"context"}));
-            validator::clock(self, &response);
+            validator::clock(&mut self.svm, &response);
             return;
         }
         let mut c: anchor_lang::solana_program::clock::Clock = self.svm.get_sysvar();
@@ -337,7 +343,7 @@ impl Env {
             .as_mut()
             .map(|driver| driver.call(serde_json::json!({"op":"context"})));
         if let Some(context) = &context {
-            validator::clock(self, context);
+            validator::clock(&mut self.svm, context);
         }
         let tx = Transaction::new(&keys, msg.clone(), self.svm.latest_blockhash());
         let mut out = self.svm.send_transaction(tx);
@@ -368,9 +374,9 @@ impl Env {
                 .iter()
                 .zip(response["accounts"].as_array().unwrap())
             {
-                validator::account(self, *key, value);
+                validator::account(&mut self.svm, *key, value);
             }
-            validator::clock(self, &response);
+            validator::clock(&mut self.svm, &response);
             if let Ok(meta) = out.as_mut() {
                 meta.logs = serde_json::from_value(response["logs"].clone()).unwrap();
                 meta.compute_units_consumed = response["computeUnitsConsumed"].as_u64().unwrap();
