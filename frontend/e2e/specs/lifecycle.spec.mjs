@@ -3,6 +3,14 @@ import { decodeEventLog } from 'viem';
 import { installWallet } from '../support/wallet.mjs';
 import { actor, client, demo, engineAbi, token, tokenAbi, vault, vaultAbi, read, settleDemo, syncClock } from '../support/fixture.mjs';
 
+// The order types sit in the ticket's collapsible "Order type" menu (closed by default since the original
+// ticket); open it, as a user would, before choosing or checking a type.
+async function orderTypes(t) {
+  const menu = t.getByRole('button', { name: /^Order type/ });
+  if (await menu.getAttribute('aria-expanded') !== 'true') await menu.click();
+  return t.getByRole('radiogroup', { name: 'Order type' });
+}
+
 let clockTimer;
 test.afterEach(() => clearInterval(clockTimer));
 
@@ -36,7 +44,7 @@ test('owner lifecycle through the real terminal and canonical on-chain state', a
   }
   async function order(side, price, size, kind = 'LIMIT') {
     await ticket.getByRole('group', { name: 'Trade direction and outcome', exact: true }).getByRole('button', { name: side === 'buy' ? 'Long YES' : 'Short YES' }).click();
-    await ticket.getByRole('radio', { name: new RegExp(`^${kind}$`, 'i') }).click();
+    await (await orderTypes(ticket)).getByRole('radio', { name: new RegExp(`^${kind}$`, 'i') }).click();
     await ticket.getByLabel(/^YES price\b/).fill(price);
     await ticket.getByLabel(/Size \(claims\)/).fill(size);
     await confirmOrder();
@@ -113,7 +121,7 @@ test('owner lifecycle through the real terminal and canonical on-chain state', a
     await page.getByRole('tab', { name: 'Position', exact: true }).click();
     await page.getByRole('button', { name: 'Close position', exact: true }).click();
     await expect(ticket.getByRole('checkbox', { name: /Reduce only/ })).toBeChecked();
-    await expect(ticket.getByRole('radio', { name: 'IOC', exact: true })).toBeChecked();
+    await expect((await orderTypes(ticket)).getByRole('radio', { name: 'IOC', exact: true })).toBeChecked();
     const count = wallet.receipts.length;
     await expect(submitOrder()).toBeEnabled(); await submitOrder().click();
     await expect(ticket.getByRole('status').filter({ hasText: /Funds returned to your wallet/ })).toBeVisible();
@@ -142,7 +150,7 @@ test('owner lifecycle through the real terminal and canonical on-chain state', a
     await otherFunds.getByRole('button', { name: 'Fund collateral', exact: true }).click();
     await expect(otherFunds.getByRole('status').filter({ hasText: /fund market confirmed/i })).toBeVisible();
     await otherTicket.getByRole('group', { name: 'Trade direction and outcome', exact: true }).getByRole('button', { name: 'Short YES' }).click();
-    await otherTicket.getByRole('radio', { name: /^Post only$/i }).click();
+    await (await orderTypes(otherTicket)).getByRole('radio', { name: /^Post only$/i }).click();
     await otherTicket.getByLabel(/^YES price\b/).fill('0.500');
     await otherTicket.getByLabel(/Size \(claims\)/).fill('2');
     await otherTicket.getByRole('button', { name: /^Short YES/ }).and(otherTicket.locator('button:not([aria-pressed])')).click();

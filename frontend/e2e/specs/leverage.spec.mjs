@@ -3,6 +3,14 @@ import { decodeEventLog, parseUnits } from 'viem';
 import { actor, client, demo, engineAbi, read, runtime, syncClock, token, tokenAbi, vault, vaultAbi } from '../support/fixture.mjs';
 import { installWallet } from '../support/wallet.mjs';
 
+// The order types sit in the ticket's collapsible "Order type" menu (closed by default since the original
+// ticket); open it, as a user would, before choosing or checking a type.
+async function orderTypes(t) {
+  const menu = t.getByRole('button', { name: /^Order type/ });
+  if (await menu.getAttribute('aria-expanded') !== 'true') await menu.click();
+  return t.getByRole('radiogroup', { name: 'Order type' });
+}
+
 test('fivefold leveraged order uses the actual terminal and fills on the local engine', async ({ page, browser }, testInfo) => {
   test.skip(runtime.scenario !== 'leveraged', 'Explicit fully-backed fixture has no leveraged admission.');
   test.setTimeout(360_000);
@@ -75,7 +83,7 @@ test('fivefold leveraged order uses the actual terminal and fills on the local e
     const makerLots = 150_000n;
     for (const [side, tick] of [['Long YES', bestBid], ['Short YES', bestAsk]]) {
       await ticket(makerPage).getByRole('group', { name: 'Trade direction and outcome', exact: true }).getByRole('button', { name: side, exact: true }).click();
-      await ticket(makerPage).getByRole('radio', { name: /^Post only$/i }).click();
+      await (await orderTypes(ticket(makerPage))).getByRole('radio', { name: /^Post only$/i }).click();
       await ticket(makerPage).getByLabel(/^YES price\b/).fill((tick / 1000).toFixed(3));
       await ticket(makerPage).getByLabel(/Size \(claims\)/).fill('150');
       const placed = events(await submit(makerPage, maker));
@@ -97,7 +105,7 @@ test('fivefold leveraged order uses the actual terminal and fills on the local e
     }
     const requestedLots = parseUnits(chosenSize, 3);
     expect(requestedLots).toBeLessThan(makerLots);
-    await ticket(page).getByRole('radio', { name: 'IOC', exact: true }).click();
+    await (await orderTypes(ticket(page))).getByRole('radio', { name: 'IOC', exact: true }).click();
     const receipt = await submit(page, buyer);
     expect(receipt.status).toBe('success');
     const fills = events(receipt).filter(event => event.eventName === 'Fill');

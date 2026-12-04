@@ -5,6 +5,14 @@ import { decodeEventLog, parseUnits } from 'viem';
 import { client, demo, engineAbi, read, runtime, syncClock, token, tokenAbi, vault, vaultAbi } from '../support/fixture.mjs';
 import { installWallet } from '../support/wallet.mjs';
 
+// The order types sit in the ticket's collapsible "Order type" menu (closed by default since the original
+// ticket); open it, as a user would, before choosing or checking a type.
+async function orderTypes(t) {
+  const menu = t.getByRole('button', { name: /^Order type/ });
+  if (await menu.getAttribute('aria-expanded') !== 'true') await menu.click();
+  return t.getByRole('radiogroup', { name: 'Order type' });
+}
+
 // The fixture publisher reads its synthetic book mid from this file (absent = 0.50).
 const midControl = path.join(process.env.EROS_E2E_STACK, 'pricefeed', 'index-mid');
 const publisherReport = path.join(process.env.EROS_E2E_STACK, 'publisher-live.json');
@@ -84,7 +92,7 @@ test('a long closed after the index rises releases its profit to the wallet thro
   }
   async function order(p, wallet, side, kind, price, size) {
     await ticket(p).getByRole('group', { name: 'Trade direction and outcome', exact: true }).getByRole('button', { name: side, exact: true }).click();
-    await ticket(p).getByRole('radio', { name: new RegExp(`^${kind}$`, 'i') }).click();
+    await (await orderTypes(ticket(p))).getByRole('radio', { name: new RegExp(`^${kind}$`, 'i') }).click();
     await ticket(p).getByLabel(/^YES price\b/).fill(price);
     await ticket(p).getByLabel(/Size \(claims\)/).fill(size);
     return submit(p, wallet);
@@ -129,7 +137,7 @@ test('a long closed after the index rises releases its profit to the wallet thro
     await page.getByRole('tab', { name: 'Position', exact: true }).click();
     await page.getByRole('button', { name: 'Close position', exact: true }).click();
     await expect(ticket(page).getByRole('checkbox', { name: /Reduce only/ })).toBeChecked();
-    await expect(ticket(page).getByRole('radio', { name: 'IOC', exact: true })).toBeChecked();
+    await expect((await orderTypes(ticket(page))).getByRole('radio', { name: 'IOC', exact: true })).toBeChecked();
     await expect(ticket(page).getByLabel(/^YES price\b/)).toHaveValue('0.600');
     // A full close also releases the market collateral and withdraws it to the wallet: no manual step.
     const before = trader.receipts.length;
