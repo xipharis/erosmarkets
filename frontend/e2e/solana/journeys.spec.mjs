@@ -15,6 +15,7 @@
 // the same route it calls (/api/solana-faucet) from the page; the button itself is in the hand-run Journey B.
 import { test, expect } from '@playwright/test';
 import { captureLayout } from '../support/layout.mjs';
+import { orderTypes } from '../support/order-types.mjs';
 import { readFileSync, mkdirSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { address, createSolanaRpc, generateKeyPairSigner, getTransactionDecoder, getTransactionEncoder, getU256Decoder, signTransaction } from '@solana/kit';
@@ -172,8 +173,7 @@ test('Journey B: faucet, fund, limit order, cancel, crossing fill, close and wit
   await shot(page, 'b2-fund');
 
   // 3. Passive limit buy, 1 claim at 0.490.
-  await ticket.getByRole('button', { name: /^order type/i }).click();
-  await ticket.getByRole('radio', { name: /^limit/i }).click();
+  await (await orderTypes(ticket)).getByRole('radio', { name: /^limit/i }).click();
   await ticket.getByLabel(/^yes price$/i).fill('0.490');
   await ticket.getByLabel(/^size \(claims\)$/i).fill('1');
   await ticket.getByRole('button', { name: /^long yes$/i }).click();
@@ -195,8 +195,7 @@ test('Journey B: faucet, fund, limit order, cancel, crossing fill, close and wit
   await shot(page, 'b4-cancel');
 
   // 5. Crossing order: market buy 1 claim.
-  await ticket.getByRole('button', { name: /^order type/i }).click();
-  await ticket.getByRole('radio', { name: /^market/i }).click();
+  await (await orderTypes(ticket)).getByRole('radio', { name: /^market/i }).click();
   await ticket.getByLabel(/^size \(claims\)$/i).fill('1');
   await ticket.getByRole('button', { name: /^long yes$/i }).click();
   await status(/filled \d+\.\d{3} claims at avg 0\.\d{3}/i);

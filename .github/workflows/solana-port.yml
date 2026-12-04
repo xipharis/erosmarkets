@@ -484,10 +484,14 @@ jobs:
       - name: CP10 keeper convergence, maker stress and market-operator regressions
         if: matrix.workflow == 'market-ops'
         working-directory: oracle/services/market-ops
-        run: bun run test
+        run: |
+          sudo prlimit --pid $$ --nofile=1000000:1000000   # agave-ledger-tool (clock warp) needs 1,000,000 open files; runners allow 65,536
+          bun run test
       - name: CP08/CP10 native services on Agave and OpenBook
         if: matrix.workflow == 'native'
-        run: bash solana/scripts/native-validator.sh
+        run: |
+          sudo prlimit --pid $$ --nofile=1000000:1000000   # agave-ledger-tool (clock warp) needs 1,000,000 open files; runners allow 65,536
+          bash solana/scripts/native-validator.sh
       - name: CP11 lifecycle projection (CP06 + CP07), restart/replay and query compatibility on Agave
         if: matrix.workflow == 'indexer'
         working-directory: solana/indexer
@@ -497,6 +501,7 @@ jobs:
         run: |
           # Fresh validator runs only: saved journey logs would re-check an earlier run.
           unset EROS_CP11_TRADING_LOG EROS_CP11_DISPUTE_LOG
+          sudo prlimit --pid $$ --nofile=1000000:1000000   # agave-ledger-tool (clock warp) needs 1,000,000 open files; runners allow 65,536
           npm test 2>&1 | tee "$RUNNER_TEMP/cp11.tap"
           # A skipped, todo or cancelled journey is not a pass; the pass count catches a suite that silently shrank.
           for line in '# fail 0' '# skipped 0' '# todo 0' '# cancelled 0'; do grep -qx "$line" "$RUNNER_TEMP/cp11.tap"; done

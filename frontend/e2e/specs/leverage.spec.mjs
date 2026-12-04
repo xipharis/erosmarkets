@@ -75,7 +75,7 @@ test('fivefold leveraged order uses the actual terminal and fills on the local e
     expect(bestAsk).toBeGreaterThan(bestBid);
     const makerLots = 150_000n;
     for (const [side, tick] of [['Long YES', bestBid], ['Short YES', bestAsk]]) {
-      await ticket(makerPage).getByRole('group', { name: 'Trade direction and outcome', exact: true }).getByRole('button', { name: side, exact: true }).click();
+      await ticket(makerPage).getByRole('group', { name: 'Trade direction and outcome', exact: true }).getByRole('button', { name: new RegExp(`^${side} `) }).click();
       await (await orderTypes(ticket(makerPage))).getByRole('radio', { name: /^Post only$/i }).click();
       await ticket(makerPage).getByLabel(/^YES price\b/).fill((tick / 1000).toFixed(3));
       await ticket(makerPage).getByLabel(/Size \(claims\)/).fill('150');

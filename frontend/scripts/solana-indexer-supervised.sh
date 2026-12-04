@@ -15,7 +15,7 @@ for attempt in 0 1 2 3 4 5; do
   first="$(curl -s "$rpc" -H 'content-type: application/json' -d '{"jsonrpc":"2.0","id":1,"method":"getFirstAvailableBlock"}' | "$node24" -pe 'JSON.parse(require("fs").readFileSync(0,"utf8")).result')"
   start=(); [ "${first:-0}" -gt 0 ] && start=(--start-slot "$first")
   "$node24" --import tsx src/main.ts --rpc "$rpc" --manifest "$dev/public-manifest.solana.json" --trust "$dev/trust.json" \
-    --chain-id "$label" --journal "$dev/journal.sqlite" --db "$dev/index.sqlite" --port "$port" "${start[@]}"
+    --chain-id "$label" --journal "$dev/journal.sqlite" --db "$dev/index.sqlite" --port "$port" ${start[@]+"${start[@]}"}  # bash 3.2 (macOS) treats an empty "${start[@]}" as unbound under set -u
   code=$?
   echo "supervisor: indexer exited with $code at $(date +%T) (restart $((attempt + 1)) of 5)"
   [ "$attempt" -lt 5 ] && sleep 2

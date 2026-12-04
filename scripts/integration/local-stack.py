@@ -459,6 +459,10 @@ def run(args):
         configured = json.loads((directory / "forge-rpc-config.log").read_text(encoding="utf-8"))
         if configured["eth_rpc_url"] != forge_rpc:
             raise RuntimeError("Forge configuration bypasses the local diagnostic adapter")
+        if not live:
+            # An epoch ends at the next whole hour and the fixture steps below warp minutes ahead: start just after a
+            # whole hour so setup never crosses epoch.end before the rollover step, whatever the wall-clock time.
+            warp_to(rpc, (int(rpc_call(rpc, "eth_getBlockByNumber", ["latest", False])["timestamp"], 16) // 3600 + 1) * 3600 + 1)
         scheduled = int(rpc_call(rpc, "eth_getBlockByNumber", ["latest", False])["timestamp"], 16) + (29 if leveraged else 2) * 86400
         if live:
             scheduled = int(json.loads(live_source.read_text(encoding="utf-8"))["scheduledT"])

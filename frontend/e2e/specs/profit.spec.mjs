@@ -84,7 +84,7 @@ test('a long closed after the index rises releases its profit to the wallet thro
     return receipt;
   }
   async function order(p, wallet, side, kind, price, size) {
-    await ticket(p).getByRole('group', { name: 'Trade direction and outcome', exact: true }).getByRole('button', { name: side, exact: true }).click();
+    await ticket(p).getByRole('group', { name: 'Trade direction and outcome', exact: true }).getByRole('button', { name: new RegExp(`^${side} `) }).click();
     await (await orderTypes(ticket(p))).getByRole('radio', { name: new RegExp(`^${kind}$`, 'i') }).click();
     await ticket(p).getByLabel(/^YES price\b/).fill(price);
     await ticket(p).getByLabel(/Size \(claims\)/).fill(size);

@@ -41,7 +41,7 @@ cleanup() {
 trap cleanup EXIT
 trap 'exit 130' INT
 trap 'exit 143' TERM
-mkdir -p "$dev"
+mkdir -p "$dev" && chmod 700 "$dev"   # the indexer journal refuses a directory others can read (solana-tx assertPrivatePath)
 # Remove the old readiness marker before spawning; the child's removal alone races the first poll.
 rm -f "$dev/stack.json"
 # A smaller ledger than the dev stack: one suite run needs minutes of blocks, not hours.

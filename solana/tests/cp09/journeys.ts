@@ -89,6 +89,13 @@ export async function runEvmTradeJourney(): Promise<TradeJourney> {
     const vault = await deploy('CollateralVault', [token.address, controller]);
     const authority = await deploy('TestnetResolutionAuthority', [controller], 'TestnetRiskFixtures');
     const index = privateKeyToAccount(generatePrivateKey());
+    // An EVM epoch ends at the next whole hour; the INDEX window below warps 310 s. Start just after a whole hour (as
+    // scripts/integration/local-stack.py does before its rollover) so the journey never crosses epoch.end, whatever the
+    // wall-clock time of the run.
+    const anvil = (method: string, params: unknown[] = []) => fetch(rpcUrl, { method: 'POST',
+      headers: { 'content-type': 'application/json' }, body: JSON.stringify({ jsonrpc: '2.0', id: 1, method, params }) });
+    await anvil('evm_setNextBlockTimestamp', [Number(((await publicClient.getBlock()).timestamp / 3600n + 1n) * 3600n + 1n)]);
+    await anvil('evm_mine');
     const listedAt = (await publicClient.getBlock()).timestamp;
     const hash = (s: string) => keccak256(toBytes(s));
     const listing = {
@@ -116,9 +123,7 @@ export async function runEvmTradeJourney(): Promise<TradeJourney> {
     // Production-profile Anvil needs a complete 300-second INDEX window. The
     // existing publisher signs independently chosen constant 0.5 fixture samples.
     const start = (await publicClient.getBlock()).timestamp;
-    await fetch(rpcUrl, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({
-      jsonrpc: '2.0', id: 1, method: 'evm_setNextBlockTimestamp', params: [Number(start + 310n)],
-    }) });
+    await anvil('evm_setNextBlockTimestamp', [Number(start + 310n)]);
     for (let i = 0n; i <= 31n; i++) {
       const at = start + i * 10n;
       const o = { marketId: listing.marketId, sourceId: listing.indexSourceId, sequence: i + 1n,
