@@ -155,6 +155,19 @@ pub struct ReleasePreview {
     pub reason: u8,
 }
 
+/// SD-46: the release-search steps one `view_usable_release` call may run. Each step is one release decision; the
+/// leveraged worst case is the `view_usable_release (leveraged, max steps)` entry of `snapshots/engine-cu.json`, kept
+/// under the 1,260,000 CU the read adapters simulate views with.
+pub const MAX_RELEASE_STEPS: u32 = 16;
+
+/// The bracket of `previewAccount.usableReleaseAtoms`'s search after one `view_usable_release` call (SD-46); the
+/// search is done when `lo == hi`.
+#[derive(AnchorSerialize, AnchorDeserialize, Clone, Debug, PartialEq, Eq)]
+pub struct UsableRelease {
+    pub lo: u64,
+    pub hi: u64,
+}
+
 /// `warmupIndex()`.
 #[derive(AnchorSerialize, AnchorDeserialize, Clone, Debug, PartialEq, Eq)]
 pub struct WarmupIndex {
@@ -360,6 +373,19 @@ pub fn preview_release(ctx: Context<Read>, trader: u32, atoms: u64) -> Result<Re
     read(&ctx, |e| e.preview_release(trader, U256::from(atoms))).map(|(ok, r)| ReleasePreview {
         ok,
         reason: r as u8,
+    })
+}
+
+/// SD-46: up to `MAX_RELEASE_STEPS` steps of `previewAccount`'s usable-release search from the bracket `[lo, hi]`
+/// (`(0, u64::MAX)` to start). Atoms are SPL amounts, so the bracket fits in `u64`.
+pub fn usable_release(ctx: Context<Read>, trader: u32, lo: u64, hi: u64) -> Result<UsableRelease> {
+    read(&ctx, |e| {
+        let (lo, hi) =
+            e.usable_release_steps(trader, U256::from(lo), U256::from(hi), MAX_RELEASE_STEPS)?;
+        Ok(UsableRelease {
+            lo: u64::try_from(lo).map_err(|_| RiskError::BadUnits)?,
+            hi: u64::try_from(hi).map_err(|_| RiskError::BadUnits)?,
+        })
     })
 }
 

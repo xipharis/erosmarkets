@@ -41,19 +41,43 @@ test('finalized_failure_is_recorded_once_and_restart_replans_without_resubmittin
   `], { cwd: root })
 })
 
-test('a_job_error_does_not_skip_healthy_jobs_and_preserves_the_exit_failure', async () => {
+test('a_failing_role_backs_off_and_pages_while_other_roles_and_markets_keep_running', async () => {
   const root = fileURLToPath(new URL('../../../../', import.meta.url))
   await promisify(execFile)('node', ['--import', './oracle/node_modules/tsx/dist/loader.mjs', '--input-type=module', '-e', `
     import assert from 'node:assert/strict';
     import { runSolanaJobs } from './oracle/services/market-ops/src/solana-main.ts';
-    for (const reason of ['HTTP_503', 'SOLANA_BINDING_MISMATCH', 'WRITER_FENCED']) {
-      const failure = new Error(reason), ran = [];
-      await assert.rejects(runSolanaJobs([
-        { name: 'failed', run: async () => { throw failure; } },
-        { name: 'healthy', run: async () => { ran.push('healthy'); return { action: 'sample' }; } },
-      ], () => false), error => error === failure);
-      assert.deepEqual(ran, reason === 'WRITER_FENCED' ? [] : ['healthy']);
-    }
+    const logs = [], original = { log: console.log, error: console.error };
+    console.log = line => logs.push(JSON.parse(line)); console.error = line => logs.push(JSON.parse(line));
+    try {
+      // One market's keeper fails (a non-retryable simulation error) for its first five attempts; the other market's
+      // keeper and both makers keep running every round. Hand arithmetic: attempts at 0, 5, 15, 35 and 75 s (delays 5,
+      // 10, 20, 40, 80 s), a page at the fifth consecutive failure, success at 155 s (a resolution page), then every round.
+      let attempts = 0;
+      const ran = [];
+      const jobs = [
+        { name: 'A:keeper', run: async () => { attempts++; if (attempts <= 5) throw new Error('PerMarketCapExceeded'); return { action: 'idle' }; } },
+        { name: 'A:makerBuy', run: async () => { ran.push('A:makerBuy'); return { action: 'none' }; } },
+        { name: 'B:keeper', run: async () => { ran.push('B:keeper'); return { action: 'idle' }; } },
+      ];
+      const health = new Map();
+      const at = [];
+      for (let now = 0; now <= 200_000; now += 1_000) {
+        const before = attempts;
+        await runSolanaJobs(jobs, () => false, health, now);
+        if (attempts > before) at.push(now);
+      }
+      assert.deepEqual(at.slice(0, 7), [0, 5_000, 15_000, 35_000, 75_000, 155_000, 156_000]);
+      assert.equal(ran.filter(r => r === 'B:keeper').length, 201);
+      assert.equal(ran.filter(r => r === 'A:makerBuy').length, 201);
+      const pages = logs.filter(l => l.level === 'page');
+      assert.deepEqual(pages.map(p => [p.kind, p.role, p.failures]), [['ROLE_FAILING', 'A:keeper', 5], ['ROLE_RECOVERED', 'A:keeper', 0]]);
+      assert.deepEqual(logs.find(l => l.role === 'A:keeper' && l.error)?.retryInMs, 5_000);
+      // A second writer still stops the process, before any later job signs.
+      const fenced = new Error('WRITER_FENCED'), after = [];
+      await assert.rejects(runSolanaJobs([{ name: 'A:keeper', run: async () => { throw fenced; } },
+        { name: 'B:keeper', run: async () => { after.push(1); return { action: 'idle' }; } }], () => false, new Map(), 0), e => e === fenced);
+      assert.deepEqual(after, []);
+    } finally { console.log = original.log; console.error = original.error; }
   `], { cwd: root })
 })
 

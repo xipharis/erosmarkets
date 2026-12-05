@@ -9,7 +9,9 @@ import { buildCase } from './backend/case.js'
 import { EvidenceStore } from './backend/store.js'
 import { solanaCaseChain } from './backend/solana-chain.js'
 import { proposalFromCase } from './sign/bundle.js'
+import { setTimeout as sleep } from 'node:timers/promises'
 import { collectSolanaBundle, parseSolanaBundle, signSolanaBundle, submitSolanaBundle, type SolanaBundle } from './sign/solana.js'
+import { awaitSubmission } from './sign/await-submission.js'
 
 async function main() {
   const [command, marketOrFile] = process.argv.slice(2)
@@ -42,9 +44,11 @@ async function main() {
         writeFileSync(marketOrFile, json(signed), { mode: 0o600 })
         console.log(json({ signer: member.address, signatures: signed.signatures.length }))
       } else {
-        const record = await submitSolanaBundle(bundle, { ...service, genesisHash: service.manifest.genesisHash })
-        console.log(json({ signature: record.signature, status: record.status, outcome: record.outcome }))
-        if (record.status !== 'finalized' || record.outcome !== 'succeeded') process.exitCode = 1
+        const { record, pending, exitCode } = await awaitSubmission(() => submitSolanaBundle(bundle, { ...service, genesisHash: service.manifest.genesisHash }),
+          { waitMs: 120_000, everyMs: 5_000, sleep, now: Date.now })
+        console.log(json({ signature: record.signature, status: record.status, outcome: record.outcome,
+          ...(pending ? { pending: 'not finalized yet: run submit again with the same bundle to finish (nothing is resent)' } : {}) }))
+        process.exitCode = exitCode
       }
     }
   } finally { service.close() }

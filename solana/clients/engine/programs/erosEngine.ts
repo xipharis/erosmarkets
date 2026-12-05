@@ -145,6 +145,7 @@ import {
   getViewRiskContextInstruction,
   getViewSettlementStatusInstruction,
   getViewStatusInstruction,
+  getViewUsableReleaseInstruction,
   getViewWarmupIndexInstruction,
   getWithdrawFeesInstructionAsync,
   getWithdrawInstructionAsync,
@@ -223,6 +224,7 @@ import {
   parseViewRiskContextInstruction,
   parseViewSettlementStatusInstruction,
   parseViewStatusInstruction,
+  parseViewUsableReleaseInstruction,
   parseViewWarmupIndexInstruction,
   parseWithdrawFeesInstruction,
   parseWithdrawInstruction,
@@ -326,6 +328,7 @@ import {
   type ParsedViewRiskContextInstruction,
   type ParsedViewSettlementStatusInstruction,
   type ParsedViewStatusInstruction,
+  type ParsedViewUsableReleaseInstruction,
   type ParsedViewWarmupIndexInstruction,
   type ParsedWithdrawFeesInstruction,
   type ParsedWithdrawInstruction,
@@ -379,6 +382,7 @@ import {
   type ViewRiskContextInput,
   type ViewSettlementStatusInput,
   type ViewStatusInput,
+  type ViewUsableReleaseInput,
   type ViewWarmupIndexInput,
   type WithdrawAsyncInput,
   type WithdrawFeesAsyncInput,
@@ -730,12 +734,13 @@ export const ErosEngineInstruction = {
   69: "ViewRiskContext",
   70: "ViewSettlementStatus",
   71: "ViewStatus",
-  72: "ViewWarmupIndex",
-  73: "Withdraw",
-  74: "WithdrawFees",
-  75: "WithdrawKeeper",
-  76: "WithdrawTreasury",
-  77: "WriteParams",
+  72: "ViewUsableRelease",
+  73: "ViewWarmupIndex",
+  74: "Withdraw",
+  75: "WithdrawFees",
+  76: "WithdrawKeeper",
+  77: "WithdrawTreasury",
+  78: "WriteParams",
   ActivateMarket: 0,
   ActivatePricing: 1,
   Allocate: 2,
@@ -808,12 +813,13 @@ export const ErosEngineInstruction = {
   ViewRiskContext: 69,
   ViewSettlementStatus: 70,
   ViewStatus: 71,
-  ViewWarmupIndex: 72,
-  Withdraw: 73,
-  WithdrawFees: 74,
-  WithdrawKeeper: 75,
-  WithdrawTreasury: 76,
-  WriteParams: 77,
+  ViewUsableRelease: 72,
+  ViewWarmupIndex: 73,
+  Withdraw: 74,
+  WithdrawFees: 75,
+  WithdrawKeeper: 76,
+  WithdrawTreasury: 77,
+  WriteParams: 78,
 } as const;
 
 export type ErosEngineInstruction = (typeof ErosEngineInstruction)[Exclude<
@@ -1621,6 +1627,17 @@ export function identifyErosEngineInstruction(
     containsBytes(
       data,
       fixEncoderSize(getBytesEncoder(), 8).encode(
+        new Uint8Array([46, 58, 30, 76, 248, 38, 65, 244]),
+      ),
+      0,
+    )
+  ) {
+    return ErosEngineInstruction.ViewUsableRelease;
+  }
+  if (
+    containsBytes(
+      data,
+      fixEncoderSize(getBytesEncoder(), 8).encode(
         new Uint8Array([26, 218, 214, 47, 197, 121, 100, 195]),
       ),
       0,
@@ -1908,6 +1925,9 @@ export type ParsedErosEngineInstruction<
   | ({
       instructionType: typeof ErosEngineInstruction.ViewStatus;
     } & ParsedViewStatusInstruction<TProgram>)
+  | ({
+      instructionType: typeof ErosEngineInstruction.ViewUsableRelease;
+    } & ParsedViewUsableReleaseInstruction<TProgram>)
   | ({
       instructionType: typeof ErosEngineInstruction.ViewWarmupIndex;
     } & ParsedViewWarmupIndexInstruction<TProgram>)
@@ -2436,6 +2456,13 @@ export function parseErosEngineInstruction<TProgram extends string>(
         ...parseViewStatusInstruction(instruction),
       };
     }
+    case ErosEngineInstruction.ViewUsableRelease: {
+      assertIsInstructionWithAccounts(instruction);
+      return {
+        instructionType: ErosEngineInstruction.ViewUsableRelease,
+        ...parseViewUsableReleaseInstruction(instruction),
+      };
+    }
     case ErosEngineInstruction.ViewWarmupIndex: {
       assertIsInstructionWithAccounts(instruction);
       return {
@@ -2867,6 +2894,11 @@ export type ErosEnginePluginInstructions = {
     input: ViewStatusInput,
     config?: { programAddress?: Address | HasAddress },
   ) => ReturnType<typeof getViewStatusInstruction> & SelfPlanAndSendFunctions;
+  viewUsableRelease: (
+    input: ViewUsableReleaseInput,
+    config?: { programAddress?: Address | HasAddress },
+  ) => ReturnType<typeof getViewUsableReleaseInstruction> &
+    SelfPlanAndSendFunctions;
   viewWarmupIndex: (
     input: ViewWarmupIndexInput,
     config?: { programAddress?: Address | HasAddress },
@@ -3521,6 +3553,14 @@ export function erosEngineProgram(
             addSelfPlanAndSendFunctions(
               client,
               getViewStatusInstruction(input, {
+                programAddress:
+                  instructionConfig?.programAddress ?? config.programAddress,
+              }),
+            ),
+          viewUsableRelease: (input, instructionConfig) =>
+            addSelfPlanAndSendFunctions(
+              client,
+              getViewUsableReleaseInstruction(input, {
                 programAddress:
                   instructionConfig?.programAddress ?? config.programAddress,
               }),

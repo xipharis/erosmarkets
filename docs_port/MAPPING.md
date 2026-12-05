@@ -318,7 +318,7 @@ Source: `contracts/src/engine/BookRiskEngine.sol` → **eros-engine**
 | `fn BookRiskEngine.placeOrder` placeOrder(tuple) | `eros-engine::place_order` | trader | Matching bounded by `maxFills`; CU worst case measured in CP05 (SD-03). |
 | `fn BookRiskEngine.preparePayoutChunk` preparePayoutChunk(uint256) | `eros-engine::prepare_payout_chunk` | permissionless keeper | Chunked (SD-03). |
 | `fn BookRiskEngine.prepareSnapshotChunk` prepareSnapshotChunk(uint256) | `eros-engine::prepare_snapshot_chunk` | permissionless keeper | Chunked (SD-03). |
-| `fn BookRiskEngine.previewAccount` previewAccount(uint32) | `view_preview_account(trader)` + TS port | read | |
+| `fn BookRiskEngine.previewAccount` previewAccount(uint32) | `view_preview_account(trader)` + `view_usable_release(trader, lo, hi)` (SD-46) + TS port | read | |
 | `fn BookRiskEngine.previewOrder` previewOrder(uint32,uint8,uint16,uint64,bool) | `view_preview_order(...)` + TS port | read | |
 | `fn BookRiskEngine.previewRelease` previewRelease(uint32,uint256) | `view_preview_release(trader, atoms)` + TS port | read | |
 | `fn BookRiskEngine.priceReady` priceReady() | `view_price_ready` | read | |
@@ -1132,7 +1132,7 @@ Source: `oracle/src/integration/RegistryBookRiskEngine.sol` → **eros-engine**
 | `fn RegistryBookRiskEngine.placeOrder` placeOrder(tuple) | `eros-engine::place_order` | trader | Matching bounded by `maxFills`; CU worst case measured in CP05 (SD-03). |
 | `fn RegistryBookRiskEngine.preparePayoutChunk` preparePayoutChunk(uint256) | `eros-engine::prepare_payout_chunk` | permissionless keeper | Chunked (SD-03). |
 | `fn RegistryBookRiskEngine.prepareSnapshotChunk` prepareSnapshotChunk(uint256) | `eros-engine::prepare_snapshot_chunk` | permissionless keeper | Chunked (SD-03). |
-| `fn RegistryBookRiskEngine.previewAccount` previewAccount(uint32) | `view_preview_account(trader)` + TS port | read | |
+| `fn RegistryBookRiskEngine.previewAccount` previewAccount(uint32) | `view_preview_account(trader)` + `view_usable_release(trader, lo, hi)` (SD-46) + TS port | read | |
 | `fn RegistryBookRiskEngine.previewOrder` previewOrder(uint32,uint8,uint16,uint64,bool) | `view_preview_order(...)` + TS port | read | |
 | `fn RegistryBookRiskEngine.previewRelease` previewRelease(uint32,uint256) | `view_preview_release(trader, atoms)` + TS port | read | |
 | `fn RegistryBookRiskEngine.priceReady` priceReady() | `view_price_ready` | read | |

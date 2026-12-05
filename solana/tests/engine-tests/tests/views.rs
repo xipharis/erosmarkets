@@ -70,6 +70,27 @@ fn views_match_native(env: &mut Env, k: &MarketKeys, traders: &[u32]) {
             &g::AccountPreview::from(&e.preview_account(t).unwrap())
         ));
         same!(
+            ixn::ViewUsableRelease {
+                trader: t,
+                lo: 0,
+                hi: u64::MAX
+            },
+            |e| {
+                let (lo, hi) = e
+                    .usable_release_steps(
+                        t,
+                        eros_math::U256::ZERO,
+                        eros_math::U256::from(u64::MAX),
+                        MAX_RELEASE_STEPS,
+                    )
+                    .unwrap();
+                bytes(&UsableRelease {
+                    lo: lo.as_u64(),
+                    hi: hi.as_u64(),
+                })
+            }
+        );
+        same!(
             ixn::ViewPreviewOrder {
                 trader: t,
                 side: 0,

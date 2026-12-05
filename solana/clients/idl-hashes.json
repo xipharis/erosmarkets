@@ -4,7 +4,7 @@
     "engine": {
       "source": "../idl/eros_engine.json",
       "programAddress": "H2GrtAMYgZvZGFdK6N5j12f4eAGGegmzb6Z3cxF5fofZ",
-      "sha256": "d0f886578f94b04d673f5fb5d2c1e218003ef53e1fdb431756786c1049f73df9"
+      "sha256": "60655b25cbd28420deabced5dca4252150fc98f58c0906965ebf35a808ce1bef"
     },
     "oracle": {
       "source": "../idl/eros_oracle.json",

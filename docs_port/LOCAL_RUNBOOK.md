@@ -42,7 +42,7 @@ Each row of `local_stack_scenarios.json` is one listed market on the shared vali
 
 1. trades against the makers' quotes;
 2. `native_market`: splits USDC into YES and NO, buys YES on the OpenBook book and merges a pair (each balance checked against the table's hand arithmetic);
-3. `liquidation`: waits until the keeper promotes the market's pricing (leverage admitted), opens an under-collateralised position, moves the INDEX down and waits for the keeper to liquidate it;
+3. `liquidation`: waits until the keeper promotes the market's pricing (leverage admitted), opens a leveraged long sized from the Python reference (250 lots on 81,910 atoms, below MM once the mark is under 0.3488), steps the INDEX down 0.030 every 130 s to 0.290 (under the 0.10-in-300 s movement guard) and waits for the keeper to liquidate it;
 4. makes the run's one exact clock jump (T + 360 s of the resolving markets, inside their CRE L1 window and inside the reduce-only companion's last hour);
 5. checks reduce-only admission once the keeper has rolled the accounting epoch;
 6. waits for the keeper to halt and request resolution, and for the CRE listener to deliver the L1 report;
@@ -54,6 +54,7 @@ Then `solana/scripts/audit_local_run.py` checks, from chain state, the indexer a
 
 - vault atom conservation;
 - one indexed `Paid` per claimant, equal to the wallet delta;
+- for the liquidation row (no resolution), one finalized indexed `LiquidationOutcome` closing exactly the lots the chain shows;
 - finalized indexer rows that match the oracle accounts;
 - no stuck journal entries;
 - at least one finalized forwarder report (CRE `ReportAttempt`) per resolved market.

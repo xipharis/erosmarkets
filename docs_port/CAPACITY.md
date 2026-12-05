@@ -110,7 +110,7 @@ Historical CP05 program size: 1,734,944 bytes. The audit handoff corrected the l
 | Floor sweep, 32 actual takeovers | 371,100 |
 | Rollover, 4 pages of 32 positions | 1,124,684 |
 
-The 103 measured instruction/scenario entries in `engine-cu.json` cover all 78 instructions. The maximum leaves **11.22% headroom**; the guard requires at least 10% as well as no increase above snapshot +5%. The assertion-instrumented SBF run is separate and is not used for these measurements.
+The 107 measured instruction/scenario entries in `engine-cu.json` cover all 79 instructions. `view_usable_release` (SD-46) runs at most 16 release-search steps per call; its leveraged worst case is 872,583 CU, under the 1,260,000 CU the read adapters simulate views with. The maximum leaves **11.22% headroom**; the guard requires at least 10% as well as no increase above snapshot +5%. The assertion-instrumented SBF run is separate and is not used for these measurements.
 
 ### Historical CP05 measurements (before the CP06 optimisation)
 

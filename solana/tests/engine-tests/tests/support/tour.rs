@@ -236,6 +236,15 @@ pub fn tour(env: &mut Env) {
             ixn::ViewPreviewAccount { trader: 1 }.data(),
         ),
         (
+            "view_usable_release",
+            ixn::ViewUsableRelease {
+                trader: 1,
+                lo: 0,
+                hi: u64::MAX,
+            }
+            .data(),
+        ),
+        (
             "view_preview_order",
             ixn::ViewPreviewOrder {
                 trader: 1,

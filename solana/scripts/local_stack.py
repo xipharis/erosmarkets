@@ -139,7 +139,8 @@ def run(args):
         raise SystemExit(f"unknown scenario: {', '.join(sorted(unknown))}; choose from {', '.join(TABLE)} or all")
     if args.parallel and args.scenario:
         return parallel(args, names)
-    dev = Path(args.out)
+    # Absolute: the runner and the test binary run from other directories and read it from the environment.
+    dev = Path(args.out).resolve()
     dev.mkdir(parents=True, exist_ok=True)
     dev.chmod(0o700)  # the indexer journal refuses a directory others can read
     for stale in ["stack.json", "cp13-result.json", "cp13-audit.json", "cp13-chaos.log", "index.sqlite", "index.sqlite-wal", "index.sqlite-shm", *[p.name for p in dev.glob("journal-*")]]:
@@ -197,7 +198,7 @@ def main():
     if args.command == "advance":
         if not args.to:
             parser.error("advance needs --to")
-        control = json.loads((Path(args.out) / "stack.json").read_text())["controlUrl"]
+        control = json.loads((Path(args.out).resolve() / "stack.json").read_text())["controlUrl"]
         request = urllib.request.Request(control + "/advance", data=json.dumps({"to": args.to}).encode(), method="POST")
         print(urllib.request.urlopen(request, timeout=1800).read().decode())
         return 0

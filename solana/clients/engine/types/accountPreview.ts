@@ -50,7 +50,6 @@ export type AccountPreview = {
   fullBackingRequired: boolean;
   status: number;
   orders: OrderSums;
-  usableReleaseAtoms: ReadonlyUint8Array;
 };
 
 export type AccountPreviewArgs = {
@@ -68,7 +67,6 @@ export type AccountPreviewArgs = {
   fullBackingRequired: boolean;
   status: number;
   orders: OrderSumsArgs;
-  usableReleaseAtoms: ReadonlyUint8Array;
 };
 
 export function getAccountPreviewEncoder(): FixedSizeEncoder<AccountPreviewArgs> {
@@ -87,7 +85,6 @@ export function getAccountPreviewEncoder(): FixedSizeEncoder<AccountPreviewArgs>
     ["fullBackingRequired", getBooleanEncoder()],
     ["status", getU8Encoder()],
     ["orders", getOrderSumsEncoder()],
-    ["usableReleaseAtoms", fixEncoderSize(getBytesEncoder(), 32)],
   ]);
 }
 
@@ -107,7 +104,6 @@ export function getAccountPreviewDecoder(): FixedSizeDecoder<AccountPreview> {
     ["fullBackingRequired", getBooleanDecoder()],
     ["status", getU8Decoder()],
     ["orders", getOrderSumsDecoder()],
-    ["usableReleaseAtoms", fixDecoderSize(getBytesDecoder(), 32)],
   ]);
 }
 

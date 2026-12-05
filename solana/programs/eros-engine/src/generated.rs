@@ -1351,7 +1351,6 @@ pub struct AccountPreview {
     pub full_backing_required: bool,
     pub status: u8,
     pub orders: OrderSums,
-    pub usable_release_atoms: [u8; 32],
 }
 
 impl From<&eros_risk::previews::AccountPreview> for AccountPreview {
@@ -1371,7 +1370,6 @@ impl From<&eros_risk::previews::AccountPreview> for AccountPreview {
             full_backing_required: v.full_backing_required,
             status: v.status as u8,
             orders: (&v.orders).into(),
-            usable_release_atoms: v.usable_release_atoms.to_le_bytes(),
         }
     }
 }

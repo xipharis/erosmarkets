@@ -265,7 +265,7 @@ COMPUTED_VIEWS: dict[tuple[str, str], str] = {
     ("BookRiskEngine", k): v for k, v in {
         "accountRiskView": "`view_account_risk(trader)`",
         "marketRiskView": "`view_market_risk`",
-        "previewAccount": "`view_preview_account(trader)` + TS port",
+        "previewAccount": "`view_preview_account(trader)` + `view_usable_release(trader, lo, hi)` (SD-46) + TS port",
         "previewOrder": "`view_preview_order(...)` + TS port",
         "previewRelease": "`view_preview_release(trader, atoms)` + TS port",
         "leverageCaps": "`view_leverage_caps`",

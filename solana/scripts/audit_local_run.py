@@ -80,11 +80,15 @@ def main():
     stack["oracle"] = manifest["programs"]["oracle"]["address"]
     findings, checks = [], {}
 
-    # 5 (first, so the others read finalized history): wait until every indexed row of the run is finalized.
+    # 5 (first, so the others read finalized history): wait until every row indexed up to the slot the audit starts at is
+    #    finalized. The services keep running, so a market that never halts (the liquidation row) keeps adding rows at the
+    #    head; only rows at or before this slot must finalize, and one that does not within 300 s is stuck.
+    head = rpc(stack, "getSlot", [{"commitment": "confirmed"}])
+    pending = f"finalized: {{_eq: false}}, block: {{_lte: {head}}}"
     deadline = time.time() + 300
-    while rows(stack, "TradingEvent", "finalized: {_eq: false}", "id") and time.time() < deadline:
+    while rows(stack, "TradingEvent", pending, "id") and time.time() < deadline:
         time.sleep(5)
-    unfinalized = len(rows(stack, "TradingEvent", "finalized: {_eq: false}", "id")) + len(rows(stack, "CollateralTransfer", "finalized: {_eq: false}", "id"))
+    unfinalized = len(rows(stack, "TradingEvent", pending, "id")) + len(rows(stack, "CollateralTransfer", pending, "id"))
     checks["unfinalizedRows"] = unfinalized
     if unfinalized:
         findings.append(f"{unfinalized} indexed rows are not finalized")
@@ -103,6 +107,16 @@ def main():
         if "market" not in scenario:
             continue  # the native vault's redeem (no engine claims; its balances are checked by the runner)
         market = scenario["market"]
+        if scenario.get("liquidated"):
+            # A liquidation row does not resolve: its evidence is one finalized LiquidationOutcome whose closed lots (paired
+            # and into the book) equal the position change the runner read from the chain.
+            outcomes = rows(stack, "TradingEvent", f'kind: {{_eq: "LiquidationOutcome"}}, engineBase58: {{_eq: "{market}"}}', "payload finalized")
+            closed = [int(json.loads(r["payload"])["pairedLots"]) + int(json.loads(r["payload"])["bookLots"]) for r in outcomes]
+            checks[name] = {"liquidationOutcomes": outcomes}
+            want = int(scenario["positionBefore"]) - int(scenario["positionAfter"])
+            if len(outcomes) != 1 or not outcomes[0]["finalized"] or closed != [want]:
+                findings.append(f"{name}: indexed liquidations {outcomes} do not close the {want} lots the chain shows")
+            continue
         # 2 and 3. Coverage and claim-once, from the indexer's Paid history.
         paid = rows(stack, "TradingEvent", f'kind: {{_eq: "Paid"}}, engineBase58: {{_eq: "{market}"}}', "ownerBase58 payload")
         for claim in scenario["claims"]:

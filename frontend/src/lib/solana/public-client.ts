@@ -19,7 +19,7 @@ import type { PublicClient } from "viem";
 import { chain } from "@/config/chain";
 import { deployment, marketByEngine } from "@/config/deployment";
 import { solanaManifest } from "@/config/solana";
-import { asEvm } from "./market-snapshot";
+import { asEvm, previewAccount } from "./market-snapshot";
 import { simulateView } from "./simulate";
 import { rpc } from "./rpc";
 
@@ -53,7 +53,7 @@ async function readEngine({ address: target, functionName: fn, args = [], blockN
       limitTick: Number(args[2]), lots: BigInt(args[3] as bigint), reduceOnly: args[4] === true }), engine.getViewPreviewOrderReturnDecoder()));
     case "previewRelease": return asEvm(fn, await view(engine.getViewPreviewReleaseInstruction({ ...core, trader: u32(args[0]), atoms: BigInt(args[1] as bigint) }),
       engine.getViewPreviewReleaseReturnDecoder()));
-    case "previewAccount": return asEvm(fn, await view(engine.getViewPreviewAccountInstruction({ ...core, trader: u32(args[0]) }), engine.getViewPreviewAccountReturnDecoder()));
+    case "previewAccount": return previewAccount(rpc as never, viewPayer(), core, u32(args[0]), { minContextSlot: blockNumber });
     case "accountRiskView": return asEvm(fn, await view(engine.getViewAccountRiskInstruction({ ...core, trader: u32(args[0]) }), engine.getViewAccountRiskReturnDecoder()));
     case "marketRiskView": return asEvm(fn, await view(engine.getViewMarketRiskInstruction(core), engine.getViewMarketRiskReturnDecoder()));
     case "getSettlementStatus": return asEvm(fn, await view(engine.getViewSettlementStatusInstruction(core), engine.getViewSettlementStatusReturnDecoder()));

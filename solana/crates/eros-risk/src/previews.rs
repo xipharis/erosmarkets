@@ -66,7 +66,6 @@ pub struct AccountPreview {
     pub full_backing_required: bool,
     pub status: Status,
     pub orders: OrderSums,
-    pub usable_release_atoms: U256,
 }
 
 impl<H: Host> Engine<'_, H> {
@@ -159,7 +158,6 @@ impl<H: Host> Engine<'_, H> {
             full_backing_required: false,
             status: Status::Flat,
             orders: self.res_sums(trader),
-            usable_release_atoms: U256::ZERO,
         };
         if c.mark_ok && a.lots != I256::ZERO {
             let params = self.effective_params(c.economic_time);
@@ -187,7 +185,6 @@ impl<H: Host> Engine<'_, H> {
                 Status::Nonpositive
             };
         }
-        p.usable_release_atoms = self.usable_release_atoms(trader, a.cash_q, a.lots)?;
         Ok(p)
     }
 
@@ -216,24 +213,37 @@ impl<H: Host> Engine<'_, H> {
     }
 
     /// `_usableReleaseAtoms`: the largest whole-atom release that passes the same decision.
-    fn usable_release_atoms(&self, trader: u32, cash_q: I256, lots: I256) -> R<U256> {
-        let (e0, e1) = margin::endpoints(cash_q, lots)?;
+    /// `_usableReleaseAtoms` in resumable steps (SD-46): `previewAccount`'s binary search over the release decision,
+    /// at most `steps` decisions per call, from the bracket `[lo, hi]` a previous call returned (`(0, U256::MAX)` to
+    /// start). `hi` is clamped to the account's upper endpoint, so the first call sets the bracket and every call
+    /// narrows the same search the Solidity loop runs; the result is final when `lo == hi`. Account values are taken at
+    /// each call's economic time.
+    pub fn usable_release_steps(
+        &self,
+        trader: u32,
+        lo: U256,
+        hi: U256,
+        steps: u32,
+    ) -> R<(U256, U256)> {
+        let at = self.pricing_context()?.economic_time;
+        let a = self.acct_preview_account(trader, at)?;
+        let (e0, e1) = margin::endpoints(a.cash_q, a.lots)?;
         let upper = e0.max(e1);
         if upper <= I256::ZERO {
-            return Ok(U256::ZERO);
+            return Ok((U256::ZERO, U256::ZERO));
         }
-        let mut hi = upper.as_u256().ck_div(Q)?;
-        let mut lo = U256::ZERO;
+        let mut hi = hi.min(upper.as_u256().ck_div(Q)?);
+        let mut lo = lo.min(hi);
         let mut i = 0u32;
-        while i < 128 && lo < hi {
+        while i < steps && lo < hi {
             let mid = lo.ck_add(hi)?.ck_add(U256::ONE)?.ck_div(U256::new(2))?;
-            if self.release_decision(trader, cash_q, lots, mid)?.0 {
+            if self.release_decision(trader, a.cash_q, a.lots, mid)?.0 {
                 lo = mid;
             } else {
                 hi = mid.ck_sub(U256::ONE)?;
             }
             i = i.ck_add(1)?;
         }
-        Ok(lo)
+        Ok((lo, hi))
     }
 }

@@ -56,6 +56,22 @@ export const asEvm = <F extends EngineView>(functionName: F, value: unknown) => 
     ContractFunctionReturnType<typeof engineAbi, "view" | "pure", F>;
 };
 
+type Core = { market: Address; traders: Address; observations: Address; reserve: Address };
+/** `previewAccount(trader)` in the EVM shape. On Solana `usableReleaseAtoms` is not part of `view_preview_account`: its
+ * search runs a bounded part per `view_usable_release` call, each resuming from the bracket the last returned (SD-46). */
+export async function previewAccount(rpc: SimulateRpc, payer: Address, core: Core, trader: number, opts: { minContextSlot?: bigint }) {
+  const view = async <T,>(ix: Instruction, d: Decoder<T>) => (await simulateView(rpc, payer, [ix], d, opts)).value;
+  const release = async () => {
+    for (let lo = 0n, hi = 2n ** 64n - 1n; ;) {
+      ({ lo, hi } = await view(engine.getViewUsableReleaseInstruction({ ...core, trader, lo, hi }), engine.getViewUsableReleaseReturnDecoder()));
+      if (lo === hi) return lo;
+    }
+  };
+  const [preview, usableReleaseAtoms] = await Promise.all([
+    view(engine.getViewPreviewAccountInstruction({ ...core, trader }), engine.getViewPreviewAccountReturnDecoder()), release()]);
+  return asEvm("previewAccount", { ...preview, usableReleaseAtoms });
+}
+
 /** Live orders on the current market epoch; best prices and touch sizes as `Book.sol` reports them (0 when empty). */
 export function bookTouch(orders: ReturnType<typeof decodeBookOrders>, marketEpoch: bigint) {
   let bid = 0, ask = 0, bidSize = 0n, askSize = 0n;

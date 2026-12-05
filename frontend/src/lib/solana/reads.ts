@@ -17,7 +17,7 @@ import { bookTicks } from "../book-depth";
 import type { LiveSeries } from "../live-series";
 const emptySeries = (): LiveSeries => ({ index: [], perp: [], trades: [] });
 import { createSolanaPinnedReader, type SolanaAccount, type SolanaPinnedRead } from "./pinned-read";
-import { asEvm, readSolanaMarket, type SolanaMarketSnapshot } from "./market-snapshot";
+import { asEvm, previewAccount, readSolanaMarket, type SolanaMarketSnapshot } from "./market-snapshot";
 import { simulateView } from "./simulate";
 
 import { rpc } from "./rpc";
@@ -117,12 +117,12 @@ async function decodeTrader(engineAddress: string, owner: string, read: { slot: 
   const core = { market: address(ref.engine), traders: address(ref.traders), observations: address(ref.observations), reserve: address(ref.reserve) };
   const opts = { minContextSlot: read.slot };
   const [preview, riskView, claimable] = await Promise.all([
-    simulateView(rpc as never, viewPayer(), [engine.getViewPreviewAccountInstruction({ ...core, trader: traderId })], engine.getViewPreviewAccountReturnDecoder(), opts),
+    previewAccount(rpc as never, viewPayer(), core, traderId, opts),
     simulateView(rpc as never, viewPayer(), [engine.getViewAccountRiskInstruction({ ...core, trader: traderId })], engine.getViewAccountRiskReturnDecoder(), opts),
     simulateView(rpc as never, viewPayer(), [engine.getViewClaimableAtomsInstruction({ ...core, owner: address(owner) })], engine.getViewClaimableAtomsReturnDecoder(), opts),
   ]);
   return { ...base, traderId, account: {
-    preview: asEvm("previewAccount", preview.value), riskView: asEvm("accountRiskView", riskView.value),
+    preview, riskView: asEvm("accountRiskView", riskView.value),
     claimable: getU256Decoder().decode(Uint8Array.from(claimable.value as ArrayLike<number>)),
     // From the same pinned batch: the TraderTable row (compiler-derived offsets, `decodeTraderRowState`).
     claimed: row.claimed, positionVersion: row.positionVersion as bigint | undefined,

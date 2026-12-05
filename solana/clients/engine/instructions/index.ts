@@ -78,6 +78,7 @@ export * from "./viewPriceReady.js";
 export * from "./viewRiskContext.js";
 export * from "./viewSettlementStatus.js";
 export * from "./viewStatus.js";
+export * from "./viewUsableRelease.js";
 export * from "./viewWarmupIndex.js";
 export * from "./withdraw.js";
 export * from "./withdrawFees.js";

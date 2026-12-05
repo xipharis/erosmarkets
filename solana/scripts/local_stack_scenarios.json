@@ -75,13 +75,12 @@
       "trades": [],
       "liquidation": {
         "trader": "liq-long",
-        "deposit": 150000,
-        "lots": 500,
+        "deposit": 81910,
+        "lots": 250,
         "tick": 540,
-        "indexTo": "0.200"
+        "indexTo": "0.290"
       },
-      "leverageProfile": "calibrated_5x",
-      "blocked": "engine compute: under the 5x profile the short maker's re-quote batch needs more than the 1.4M CU a transaction allows, so the book cannot follow the INDEX, the mark goes stale and the keeper cannot liquidate (CP13 run 34; owner: fix before CP14). Runs by name; `all` skips it."
+      "leverageProfile": "calibrated_5x"
     },
     "native_market": {
       "id": 134,

@@ -192,7 +192,10 @@ const snapshots = join(keys, 'snapshots');
 const services: { name: string; cwd: string; args: string[]; env?: Record<string, string> }[] = [
   { name: 'market-ops', cwd: 'oracle/services/market-ops', args: ['src/solana-main.ts', 'run', config('market-ops', { version: 1,
     manifestPath: common.manifestFile, trustPath: common.trustFile, rpcUrl: f.rpcUrl, stateDir: join(keys, 'state/market-ops'), markets: 'all',
-    intervalMs: 2_000, roles: Object.fromEntries(['keeper', 'makerBuy', 'makerSell', 'sampler'].map((r) => [r, { keypairPath: keyFile(r, roles[r]!.bytes), budget }])) })] },
+    intervalMs: 2_000, roles: Object.fromEntries(['keeper', 'makerBuy', 'makerSell', 'sampler'].map((r) => [r, { keypairPath: keyFile(r, roles[r]!.bytes), budget }])) })],
+    // The liquidation row's seven INDEX steps each need a re-quote: the shared maker policy's default of 12 actions per
+    // accounting epoch ran out before the hourly roll and froze the ask above the liquidation mark (CP14 run 4).
+    env: { EROS_MAKER_MAX_ACTIONS_PER_EPOCH: '40' } },
   { name: 'cre-listener', cwd: 'oracle/workflows/listen', args: ['solana-main.ts'], env: { CRE_SOLANA_PRIVATE_KEY: keyFile('cre', f.payer),
     SOLANA_SERVICE_CONFIG: config('cre-listener', { ...common, role: 'cre-listener', keypair: keyFile('cre', f.payer), creTransport: 'simulation',
       creProject: keys, creWorkflow: join(root, 'oracle/workflows/resolution/solana'), creConfig: join(keys, 'cre-base.json'), creTarget: 'local-sim' }) } },
@@ -423,16 +426,20 @@ if (mode === 'scenarios') try {
     const account = () => view(t.accountRisk(id) as never, engine.getViewAccountRiskReturnDecoder());
     const before = await account();
     log(`${who}: ${l.deposit} atoms back ${i256(before.positionLots)} lots (IM ${i256(before.imQ)} Q, MM ${i256(before.mmQ)} Q); INDEX falls to ${l.indexTo}`);
-    // The INDEX steps down 0.030 a minute to `indexTo` (as the CP06 liquidation_cascade scenario), so each step ages into
-    // the windows the mark uses.
+    // The INDEX steps down 0.030 every 130 s to `indexTo`, as the CP06 liquidation_cascade scenario does: at most three
+    // steps (0.090) fall in any 300 s, under the 0.10-in-300 s movement guard that would make the market reduce-only and
+    // stop the makers' quotes (a minute per step tripped it, CP14). The Python reference (`reference/b`, the calibrated
+    // 5x fixture) sizes the row: 75,372 atoms is the least deposit `safe_taker_cap` admits for all 250 lots at the 540
+    // limit and a 0.500 mark; the row adds 10% of IM (81,910). Filled at 0.510, the position is below MM once the mark is
+    // under 0.3488, so `indexTo` 0.290 leaves room for the mark to lag the INDEX.
     const target = BigInt(Math.round(Number(l.indexTo) * 1000)) * 10n ** 15n, step = 30n * 10n ** 15n;
     let shown = 0, stepped = 0;
     const after = await until(`${m.name}: ${l.trader} liquidated by the keeper`, async () => {
       const price = prices.get(m.name) ?? 500n * 10n ** 15n;
-      if (price > target && Date.now() - stepped > 60_000) { stepped = Date.now(); prices.set(m.name, price - step < target ? target : price - step); }
+      if (price > target && Date.now() - stepped > 130_000) { stepped = Date.now(); prices.set(m.name, price - step < target ? target : price - step); }
       const a = await account();
       if (Date.now() - shown > 60_000) { shown = Date.now(); log(`${who}: INDEX ${prices.get(m.name)}, position ${i256(a.positionLots)}, mark equity ${i256(a.markEquityQ)} Q, MM ${i256(a.mmQ)} Q, status ${a.status}`); }
-      return i256(a.positionLots) < i256(before.positionLots) ? a : undefined; }, 1_500_000); // ten 0.030 steps, then the keeper
+      return i256(a.positionLots) < i256(before.positionLots) ? a : undefined; }, 1_500_000); // seven 0.030 steps, then the mark and the keeper
     log(`${who}: liquidated from ${i256(before.positionLots)} to ${i256(after.positionLots)} lots`);
     result[m.name] = { market: m.market, liquidated: true, positionBefore: String(i256(before.positionLots)), positionAfter: String(i256(after.positionLots)) };
   }
@@ -494,12 +501,9 @@ if (mode === 'scenarios') try {
       evidenceURI: record.evidenceURI, noteHash: keccak256(toBytes(`CP13 committee review: ${table[m.name].panel.note}`)) }), { mode: 0o600 });
     writeFileSync(bundle, await cli(undefined, 'new', input), { mode: 0o600 });
     for (const member of [0, 1]) log(`${m.name}: committee ${(await cli(member, 'sign', bundle)).replace(/\s+/g, ' ')}`);
-    // The console exits 1 unless its record is already finalized when it returns; the chain decides below (resolution
-    // proposed), so log what it printed either way.
-    const submitted = await cli(undefined, 'submit', bundle).catch((e: { stdout?: string; stderr?: string }) => `${e.stdout ?? ''} ${e.stderr ?? ''}`);
-    log(`${m.name}: committee submit ${submitted.replace(/\s+/g, ' ')}`);
-    // The console is a one-shot CLI: once the chain has the proposal, the same submit resumes its journal record to
-    // finalized (no new transaction), so no entry is left pending.
+    // `submit` waits for finality (up to 2 min) and exits 0 when the proposal landed or is still in flight (it prints
+    // "pending"); rerunning it resumes the same journal record without resending, so no entry is left pending.
+    log(`${m.name}: committee submit ${(await cli(undefined, 'submit', bundle)).replace(/\s+/g, ' ')}`);
     await until(`${m.name}: committee proposal recorded`, async () => (await resolution(m)).proposed !== 0);
     log(`${m.name}: committee journal ${(await cli(undefined, 'submit', bundle)).replace(/\s+/g, ' ')}`);
   }

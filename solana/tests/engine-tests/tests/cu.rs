@@ -425,6 +425,29 @@ fn lev_batch_max(env: &mut Env) {
     assert_eq!(filled(&m), 200_000 * u64::from(MAX_BATCH_FILLS));
 }
 
+/// SD-46: one `view_usable_release` call at its step bound on a leveraged market: a 1B USDC maker short against a
+/// leveraged long, whose bracket needs ~50 steps, so the first call runs all `MAX_RELEASE_STEPS` and stays open.
+fn lev_usable_release(env: &mut Env) {
+    use anchor_lang::AnchorDeserialize;
+    use eros_engine::view::{UsableRelease, MAX_RELEASE_STEPS};
+    let (lev, a, ms) = lev_market(env, 1);
+    leveraged_long(env, &lev, &a, &ms[0], 2);
+    let i = env.ix_read(
+        &lev.k,
+        eros_engine::instruction::ViewUsableRelease {
+            trader: 3,
+            lo: 0,
+            hi: u64::MAX,
+        },
+    );
+    let m = env.ok("view_usable_release (leveraged, max steps)", &[i], &[]);
+    let r = UsableRelease::deserialize(&mut &returned(&m)[..]).unwrap();
+    assert!(
+        r.lo < r.hi,
+        "{MAX_RELEASE_STEPS} steps leave the search open"
+    );
+}
+
 /// SD-03d: one `roll_pages` call at its page bound, every participant holding a position (pairs
 /// trade 100 lots at 0.500 on a 1x market).
 fn roll_pages_max(env: &mut Env) {
@@ -697,6 +720,7 @@ fn every_instruction_fits_and_matches_the_snapshot() {
         lev_pair_liquidation,
         sweeps_32,
         lev_batch_max,
+        lev_usable_release,
         roll_pages_max,
         oversized_taker_request_rejected_or_downsized_within_budget,
         insolvent_snapshot,

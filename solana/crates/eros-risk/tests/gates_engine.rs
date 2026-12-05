@@ -17,6 +17,7 @@ use eros_math::liquidation::LiqResult;
 use eros_math::margin::{self, Status};
 use eros_math::pricing::PricingProfile;
 use eros_math::types::PricingMode;
+use eros_math::U256;
 use eros_risk::config::ParamsView;
 use eros_risk::liquidation::{LiquidationResult, FLOOR_RECONCILED, FLOOR_SWEEPING};
 use eros_risk::pod::U256s;
@@ -255,6 +256,20 @@ fn g3_guarded_release_bootstrap() {
     g.invariants();
 }
 
+/// `previewAccount.usableReleaseAtoms` on Solana (SD-46): the release search run as the read adapter runs it, a few
+/// steps per view call, each call resuming from the bracket the last one returned.
+fn usable_release(g: &mut G, trader: u32) -> U256 {
+    let (mut lo, mut hi) = (u(0), U256::MAX);
+    loop {
+        (lo, hi) =
+            g.s.run(|e| e.usable_release_steps(trader, lo, hi, 3))
+                .unwrap();
+        if lo == hi {
+            return lo;
+        }
+    }
+}
+
 #[test]
 fn g3_guarded_release_cannot_bypass_risk_decision() {
     let mut g = g3();
@@ -263,21 +278,13 @@ fn g3_guarded_release_cannot_bypass_risk_decision() {
     g.rest(4, false, 600, 1_000_000);
     assert_eq!(g.ioc(1, true, 600, 1_000_000), 1_000_000);
     // Alice at exactly IM: the decision rejects any release.
-    assert_eq!(
-        g.s.run(|e| e.preview_account(1))
-            .unwrap()
-            .usable_release_atoms,
-        u(0)
-    );
+    assert_eq!(usable_release(&mut g, 1), u(0));
     assert_eq!(
         g.s.run(|e| e.release(&trader(1), u(1))),
         Err(RiskError::Rejected)
     );
     // Bob (short, fully backed at 1000 cash) may release down to his short IM.
-    let usable =
-        g.s.run(|e| e.preview_account(4))
-            .unwrap()
-            .usable_release_atoms;
+    let usable = usable_release(&mut g, 4);
     assert!(usable > u(0));
     assert_eq!(
         g.s.run(|e| e.release(&trader(4), usable + u(1))),

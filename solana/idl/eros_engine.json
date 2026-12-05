@@ -5897,6 +5897,79 @@
       }
     },
     {
+      "name": "view_usable_release",
+      "docs": [
+        "`previewAccount(trader).usableReleaseAtoms`, a bounded part of its search per call (SD-46)."
+      ],
+      "discriminator": [
+        46,
+        58,
+        30,
+        76,
+        248,
+        38,
+        65,
+        244
+      ],
+      "accounts": [
+        {
+          "name": "core",
+          "accounts": [
+            {
+              "name": "market",
+              "pda": {
+                "seeds": [
+                  {
+                    "kind": "const",
+                    "value": [
+                      109,
+                      97,
+                      114,
+                      107,
+                      101,
+                      116
+                    ]
+                  },
+                  {
+                    "kind": "account",
+                    "path": "market"
+                  }
+                ]
+              }
+            },
+            {
+              "name": "traders"
+            },
+            {
+              "name": "observations"
+            },
+            {
+              "name": "reserve"
+            }
+          ]
+        }
+      ],
+      "args": [
+        {
+          "name": "trader",
+          "type": "u32"
+        },
+        {
+          "name": "lo",
+          "type": "u64"
+        },
+        {
+          "name": "hi",
+          "type": "u64"
+        }
+      ],
+      "returns": {
+        "defined": {
+          "name": "UsableRelease"
+        }
+      }
+    },
+    {
       "name": "view_warmup_index",
       "docs": [
         "`warmupIndex()`."
@@ -7355,15 +7428,6 @@
               "defined": {
                 "name": "OrderSums"
               }
-            }
-          },
-          {
-            "name": "usable_release_atoms",
-            "type": {
-              "array": [
-                "u8",
-                32
-              ]
             }
           }
         ]
@@ -10808,6 +10872,26 @@
                 32
               ]
             }
+          }
+        ]
+      }
+    },
+    {
+      "name": "UsableRelease",
+      "docs": [
+        "The bracket of `previewAccount.usableReleaseAtoms`'s search after one `view_usable_release` call (SD-46); the",
+        "search is done when `lo == hi`."
+      ],
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "lo",
+            "type": "u64"
+          },
+          {
+            "name": "hi",
+            "type": "u64"
           }
         ]
       }

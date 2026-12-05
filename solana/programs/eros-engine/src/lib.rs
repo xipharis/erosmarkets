@@ -381,6 +381,15 @@ pub mod eros_engine {
     pub fn view_preview_account(ctx: Context<Read>, trader: u32) -> Result<g::AccountPreview> {
         instructions::view::preview_account(ctx, trader)
     }
+    /// `previewAccount(trader).usableReleaseAtoms`, a bounded part of its search per call (SD-46).
+    pub fn view_usable_release(
+        ctx: Context<Read>,
+        trader: u32,
+        lo: u64,
+        hi: u64,
+    ) -> Result<view::UsableRelease> {
+        instructions::view::usable_release(ctx, trader, lo, hi)
+    }
     /// `previewOrder(trader, side, limitTick, lots, reduceOnly)`.
     pub fn view_preview_order(
         ctx: Context<Read>,

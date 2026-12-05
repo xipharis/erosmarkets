@@ -21,23 +21,34 @@ type Config = { version: 1; manifestPath: string; trustPath: string; rpcUrl: str
   runway?: { launchMinutes: string; alertMinutes: string; transactionsPerHour: Record<Role, string> } }
 const read = (path: string) => JSON.parse(readFileSync(path, 'utf8'))
 
-export async function runSolanaJobs(jobs: { name: string; run: () => Promise<unknown> }[], stopped: () => boolean) {
-  let failure: { error: unknown } | undefined
+/** Retry delay after a role's nth consecutive failure: 5 s doubling, at most 5 min. */
+const retryMs = (failures: number) => Math.min(5_000 * 2 ** Math.min(failures - 1, 16), 300_000)
+/** Consecutive failures at which a role pages (once, until it recovers). */
+const PAGE_AFTER_FAILURES = 5
+
+/** One round over every market's roles. A role's error is logged and retried after a growing delay while every other role
+ * and market keeps running; a role failing PAGE_AFTER_FAILURES times in a row pages once, and again when it recovers. Only a
+ * second writer (WRITER_FENCED) stops the process, because it invalidates every role's right to sign. */
+export async function runSolanaJobs(jobs: { name: string; run: () => Promise<unknown> }[], stopped: () => boolean,
+  health = new Map<string, { failures: number; nextAt: number }>(), now = Date.now()) {
   for (const job of jobs) {
     if (stopped()) break
+    const h = health.get(job.name) ?? { failures: 0, nextAt: 0 }
+    if (now < h.nextAt) continue
     try {
       const result = await job.run() as { action: string; record?: { signature: string; status: string } }
       console.log(JSON.stringify({ role: job.name, action: result.action, signature: result.record?.signature, status: result.record?.status }))
+      if (h.failures >= PAGE_AFTER_FAILURES) console.error(JSON.stringify({ level: 'page', kind: 'ROLE_RECOVERED', role: job.name, failures: 0 }))
+      health.set(job.name, { failures: 0, nextAt: 0 })
     } catch (error) {
       const reason = solanaServiceError(error)
-      console.error(JSON.stringify({ role: job.name, error: reason }))
-      // A second writer invalidates every job's right to keep signing.
-      if (/\b(?:[A-Z]+_)?WRITER_FENCED\b/.test(reason)) throw error
-      failure ??= { error }
+      if (/\b(?:[A-Z]+_)?WRITER_FENCED\b/.test(reason)) { console.error(JSON.stringify({ role: job.name, error: reason })); throw error }
+      const failures = h.failures + 1, delay = retryMs(failures)
+      console.error(JSON.stringify({ role: job.name, error: reason, failures, retryInMs: delay }))
+      if (failures === PAGE_AFTER_FAILURES) console.error(JSON.stringify({ level: 'page', kind: 'ROLE_FAILING', role: job.name, failures, detail: reason }))
+      health.set(job.name, { failures, nextAt: now + delay })
     }
   }
-  // Finish independent jobs before preserving the worker's existing exit policy.
-  if (failure) throw failure.error
 }
 
 export async function prepareSolanaServices(configPath: string) {
@@ -136,8 +147,9 @@ export async function runSolanaServices(prepared: Awaited<ReturnType<typeof prep
         jobs.push({ name: `${m.marketId}:${name}`, run })
       }
     }
+    const health = new Map<string, { failures: number; nextAt: number }>()
     while (!stopped) {
-      await runSolanaJobs(jobs, () => stopped)
+      await runSolanaJobs(jobs, () => stopped, health)
       if (!stopped) await sleep(config.intervalMs)
     }
   } finally {
