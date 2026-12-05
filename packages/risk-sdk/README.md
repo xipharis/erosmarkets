@@ -24,11 +24,7 @@ read-model test compilation retains the existing `--noCheck` test-harness behavi
 source itself is checked separately with `--strict`. This is not a new strict typing claim
 for the Node test harness.
 
-`scripts/check-task.sh A032` and `B042` use this same local compiler on every platform and fail
-with installation guidance if it is missing or the installed version differs from the manifest.
-Their evidence hashes include the package and lock, not installed dependencies. A032 also runs
-Forge; the npm commands above do not. A044 assembles existing handoff evidence rather than
-compiling the SDK. Toolchain reproducibility does not grant economic review or gate acceptance.
+Toolchain reproducibility does not grant economic review or gate acceptance.
 
 # Solana preview and reads (CP09)
 

@@ -160,13 +160,6 @@ forge test
 ```bash
 # What CI runs: 10k fuzz runs and bigger invariant runs (takes about 6–8 minutes)
 FOUNDRY_PROFILE=ci forge test
-
-# Fails if gas usage changed
-FORGE_SNAPSHOT_CHECK=true forge test --mc BookGasTest
-
-# Check one task against the exact Python reference (run from the repo root).
-# Heads up: this rewrites that task's evidence file in artifacts/tasks/.
-bash scripts/check-task.sh A010
 ```
 
 ### Frontend

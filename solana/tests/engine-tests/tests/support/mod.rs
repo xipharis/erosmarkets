@@ -11,6 +11,7 @@
 )]
 
 pub mod leverage;
+pub mod profile;
 pub mod tour;
 /// CP11: the real-validator transport (CP08's driver), shared with oracle-tests.
 pub use eros_oracle_tests::validator;

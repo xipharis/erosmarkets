@@ -40,7 +40,9 @@ export class SolanaMarketOps {
       : submit(roll, engine.getRollPagesInstruction({ ...s.write, expectedEpoch: s.service.epochId,
         expectedWork: s.service.work, expectedCursor: s.service.cursor, maxPages: 1 }))
     const risk = await c.view(engine.getViewMarketRiskInstruction(s.core), engine.getViewMarketRiskReturnDecoder())
-    if (risk.floorStatus === 1) return command !== 'upkeep' ? { action: 'floor-pending' }
+    // The engine's own flag (views PENDING_FLOOR_SWEEP): set from the backing floor until the sweep is reconciled, so the
+    // keeper both starts the sweep (status not started) and continues it.
+    if ((risk.pendingWork & 1) !== 0) return command !== 'upkeep' ? { action: 'floor-pending' }
       : submit('floorSweep', engine.getFloorSweepInstruction({ ...s.write, maxAccounts: ROLLOVER_PAGE_SIZE }))
     if (risk.accountingState !== 0) return { action: 'accounting-not-ready' }
     if (command === 'upkeep') {
@@ -68,15 +70,10 @@ export class SolanaMarketOps {
         }
       }
     }
-    if (command === 'upkeep' && s.service.participants > 0n) {
-      const trader = Math.min(this.store.state.nextTrader ?? 1, Number(s.service.participants))
-      const id = `${bytesHex(c.id)}:touch:${s.service.lastEconomicTime}:${now}:${trader}`
-      const ix = engine.getTouchInstruction({ ...s.write, trader })
-      await c.simulate(ix)
-      this.store.state.nextTrader = trader === Number(s.service.participants) ? 1 : trader + 1
-      this.store.save()
-      return { action: 'touch', record: await this.store.submit(c.options.tx, id, 'touch', [ix]) }
-    }
+    // Nothing due. As on EVM, the keeper sends no standing account touch: every engine action begins a new book revision,
+    // so a touch between two depth captures discards the pending perp sample, and the perp and basis windows never fill
+    // (CP13: pricing never promoted). Trades, liquidations and sweeps touch the accounts they act on.
+    if (command === 'upkeep') return { action: 'idle' }
     // The same finalized slot can never receive a second sample from this role.
     return submit('sample', engine.getSamplePerpInstruction({ ...s.write, book: s.data.book }), s.slot.toString())
   }

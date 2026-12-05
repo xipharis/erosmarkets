@@ -123,6 +123,14 @@ try {
     await quote(buy, previousBuy); await quote(sell, previousSell)
     assert.equal(b.store.state.maker!.quotes[0].tick, 490)
     assert.equal(a.store.state.maker!.quotes[0].tick, 510)
+    // A current quote (no expiry slot) rests: the next maintenance pass must not cancel it as stale (CP13 run 25, where
+    // every quote was cancelled at once and the perp window never filled).
+    for (const maker of [buy, sell]) {
+      const resting = maker.store.state.maker!.quotes[0].orderId, next = await maker.tick()
+      assert.notEqual(next.action, 'cleanup', `${maker.side} maker cancelled its current quote`)
+      if (next.record) await waitRecord(maker.market, next.record)
+      assert.ok((await maker.orders()).some(order => order.orderId === resting), `${maker.side} quote still rests`)
+    }
     if (f.phase === 'maker') {
       const old = [b.store.state.maker!.quotes[0].orderId, a.store.state.maker!.quotes[0].orderId]
       // Same approved cancel-all instruction as the EVM maker epoch-repair journey.
@@ -184,10 +192,9 @@ try {
       actions.push(result.action)
       if ('record' in result && result.record) {
         await waitRecord(k.market, result.record); await keeper.tick()
-        if (f.phase === 'keeper' && result.action === 'touch') break
         continue
       }
-      if (result.action === 'claims' || f.phase === 'keeper' && ['touch', 'halted', 'accounting-not-ready'].includes(result.action)) break
+      if (result.action === 'claims' || f.phase === 'keeper' && ['idle', 'halted', 'accounting-not-ready'].includes(result.action)) break
       if (f.phase === 'keeper' && actions.length > 12) break
     }
     const s = await k.market.snapshot(), settlement = await k.market.view(engine.getViewSettlementStatusInstruction(s.core), engine.getViewSettlementStatusReturnDecoder())

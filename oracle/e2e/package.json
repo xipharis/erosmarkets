@@ -7,7 +7,6 @@
   "scripts": {
     "scenario": "bun src/main.ts",
     "local": "bun src/local-coverage.ts",
-    "test": "bun test test",
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {

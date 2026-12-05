@@ -1,0 +1,184 @@
+{
+  "about": "CP13 scenario table (solana/scripts/local_stack.py --scenario NAME|all). One listed market per row, all on one validator and one clock. A run has one exact moment, its first clock warp (later warps land hours late and the clock stands still after a warp): T + 360 s of the resolving markets, inside their CRE L1 window. feed: the CRE L1 test feed (jsonplaceholder /todos/1, userId = 1; equality against target), or null for a market without a feed. trades: IOC orders each trader sends against the makers' quotes before the warp, in lots (1 lot = 0.001 claim) at a limit tick inside the bootstrap band (5% around the 0.5 INDEX, so 450..550). outcome: the expected final outcome. reduceOnly: the row is listed tauOffset seconds later, so the exact moment is inside its reduce-only hour; there its trader's position-increasing order must be refused and a reducing one admitted (it is not resolved in the run). paid: the claim each trader must receive, by hand: deposit + claims x (payoff - fill price), with 1 claim = 1,000 lots = 1,000,000 atoms, payoff 1 for the winning side, 0 for the other, and the makers' bootstrap quotes 0.490 / 0.510 around the 0.5 INDEX (FastStartup); no fee or funding accrues on this run's still clock. A long filled 2 claims at 0.510 receives 50,000,000 + 2 x (1 - 0.510) x 1,000,000 = 50,980,000 on YES and 50,000,000 - 2 x 0.510 x 1,000,000 = 48,980,000 on NO; a short filled at 0.490 receives 50,000,000 - 2 x (1 - 0.490) x 1,000,000 = 48,980,000 on YES and 50,980,000 on NO. liquidation: listed two days out (`tauOffset`), outside the 12-hour backing floor where every new commitment must be fully backed, and governance stages the engine tests' calibrated 5x risk profile (`leverageProfile`; a test fixture, not a calibration, owner decision), so leverage is possible. Once the keeper promotes pricing (leverage admitted), a trader deposits `deposit` atoms and buys `lots` lots (the makers' depth, 500 lots = 0.5 claim) at up to `tick`; the INDEX then steps down 0.030 a minute to `indexTo` and the keeper must liquidate (the position must shrink). With the 5x profile the run measured IM 0.1305 and MM 0.0870 USDC for this 0.5-claim long at 0.5 (MM about 0.174 x price); a 0.150 USDC deposit leaves equity 0.150 - 0.255 + 0.5 x price, below MM once the price is under about 0.32. The row is not resolved in the run. native: the row's market also gets the native outcome vault and its YES/NO OpenBook books, quoted 0.480 / 0.520 x 5 claims (CP12; no fees; 1 claim = 1,000,000 token atoms). A wallet funded with 10 USDC (10,000,000) splits 3 USDC: USDC 7,000,000, YES 3,000,000, NO 3,000,000; buys 1,000 YES lots at 520: 520,000 atoms, USDC 6,480,000, YES 4,000,000; merges 1 pair: USDC 7,480,000, YES 3,000,000, NO 2,000,000; after YES resolves, redeems all: YES pays 1 and NO 0, so USDC 7,480,000 + 3,000,000 = 10,480,000, YES 0, NO 0. panel: the row has no feed, so the keeper's request opens L2; the shipped panel runner asks the pinned models (three providers, as the panel requires: Claude Sonnet 5.5 through aicredits, Gemini 3.8 Flash through Google and gpt-oss-120b through Groq; owner keys) with the category prompt, and the placeholder calibration (every confidence maps to 0.49) routes the result to committee review, where two committee members sign the row's outcome in the shipped committee console. INVALID settles at the INDEX price, held at 0.5 for the whole run: a long filled 2 claims at 0.510 receives 50,000,000 + 2 x (0.5 - 0.510) x 1,000,000 = 49,980,000 and a short filled at 0.490 receives 50,000,000 - 2 x (0.5 - 0.490) x 1,000,000 = 49,980,000. dispute: after the keeper asserts the CRE proposal, a scripted disputer posts the assertion's bond in eros-venue during liveness and the venue arbiter answers `truthful`. Upheld, the assertion settles at once: the outcome stands, the disputer's bond goes to the asserter (the disputer's token account, funded with exactly the bond, stays at 0) and the traders are paid as on any YES market. blocked: the row is skipped by `all` (with its reason) and still runs by name.",
+  "scenarios": {
+    "perp_yes": {
+      "id": 131,
+      "feed": {
+        "target": "1"
+      },
+      "trades": [
+        {
+          "trader": "yes-long",
+          "deposit": 50000000,
+          "isBuy": true,
+          "lots": 2000,
+          "tick": 540,
+          "paid": 50980000
+        },
+        {
+          "trader": "yes-short",
+          "deposit": 50000000,
+          "isBuy": false,
+          "lots": 2000,
+          "tick": 460,
+          "paid": 48980000
+        }
+      ],
+      "outcome": "YES"
+    },
+    "perp_no": {
+      "id": 132,
+      "feed": {
+        "target": "2"
+      },
+      "trades": [
+        {
+          "trader": "no-long",
+          "deposit": 50000000,
+          "isBuy": true,
+          "lots": 2000,
+          "tick": 540,
+          "paid": 48980000
+        },
+        {
+          "trader": "no-short",
+          "deposit": 50000000,
+          "isBuy": false,
+          "lots": 2000,
+          "tick": 460,
+          "paid": 50980000
+        }
+      ],
+      "outcome": "NO"
+    },
+    "reduce_only": {
+      "id": 130,
+      "feed": {
+        "target": "1"
+      },
+      "tauOffset": 3900,
+      "trades": [
+        {
+          "trader": "ro-long",
+          "deposit": 50000000,
+          "isBuy": true,
+          "lots": 2000,
+          "tick": 540
+        }
+      ],
+      "reduceOnly": "ro-long"
+    },
+    "liquidation": {
+      "id": 133,
+      "feed": null,
+      "tauOffset": 172800,
+      "trades": [],
+      "liquidation": {
+        "trader": "liq-long",
+        "deposit": 150000,
+        "lots": 500,
+        "tick": 540,
+        "indexTo": "0.200"
+      },
+      "leverageProfile": "calibrated_5x",
+      "blocked": "engine compute: under the 5x profile the short maker's re-quote batch needs more than the 1.4M CU a transaction allows, so the book cannot follow the INDEX, the mark goes stale and the keeper cannot liquidate (CP13 run 34; owner: fix before CP14). Runs by name; `all` skips it."
+    },
+    "native_market": {
+      "id": 134,
+      "feed": {
+        "target": "1"
+      },
+      "trades": [],
+      "outcome": "YES",
+      "native": {
+        "fund": 10000000,
+        "split": 3000000,
+        "afterSplit": {
+          "usdc": 7000000,
+          "yes": 3000000,
+          "no": 3000000
+        },
+        "buyTick": 520,
+        "buyLots": 1000,
+        "afterBuy": {
+          "usdc": 6480000,
+          "yes": 4000000,
+          "no": 3000000
+        },
+        "merge": 1000000,
+        "afterMerge": {
+          "usdc": 7480000,
+          "yes": 3000000,
+          "no": 2000000
+        },
+        "afterRedeem": {
+          "usdc": 10480000,
+          "yes": 0,
+          "no": 0
+        }
+      }
+    },
+    "perp_invalid": {
+      "id": 135,
+      "feed": null,
+      "outcome": "INVALID",
+      "trades": [
+        {
+          "trader": "inv-long",
+          "deposit": 50000000,
+          "isBuy": true,
+          "lots": 2000,
+          "tick": 540,
+          "paid": 49980000
+        },
+        {
+          "trader": "inv-short",
+          "deposit": 50000000,
+          "isBuy": false,
+          "lots": 2000,
+          "tick": 460,
+          "paid": 49980000
+        }
+      ],
+      "panel": {
+        "models": [
+          "aicredits:anthropic/claude-sonnet-5.5@2026-10-04",
+          "google:gemini-3.8-flash@2026-10-03",
+          "groq:openai/gpt-oss-120b@2026-10-03"
+        ],
+        "category": "other",
+        "question": "Will the referee of the CP13 local exhibition match declare a winner?",
+        "rules": "This market refers to an exhibition match that was never scheduled and does not exist. It resolves INVALID if the referenced event does not exist or cannot be identified, YES if a winner was declared, and NO if the match ended without a winner.",
+        "note": "the referenced match does not exist, so the market resolves INVALID under its rules"
+      }
+    },
+    "disputed_resolution": {
+      "id": 136,
+      "feed": {
+        "target": "1"
+      },
+      "outcome": "YES",
+      "trades": [
+        {
+          "trader": "dis-long",
+          "deposit": 50000000,
+          "isBuy": true,
+          "lots": 2000,
+          "tick": 540,
+          "paid": 50980000
+        },
+        {
+          "trader": "dis-short",
+          "deposit": 50000000,
+          "isBuy": false,
+          "lots": 2000,
+          "tick": 460,
+          "paid": 48980000
+        }
+      ],
+      "dispute": {
+        "truthful": true
+      }
+    }
+  }
+}

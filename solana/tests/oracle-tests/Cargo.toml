@@ -25,6 +25,9 @@ eros-oracle = { path = "../../programs/eros-oracle", features = ["no-entrypoint"
 eros-venue = { path = "../../programs/eros-venue", features = ["no-entrypoint"] }
 eros-engine = { path = "../../programs/eros-engine", features = ["no-entrypoint"] }
 eros-oracle-core = { path = "../../crates/eros-oracle-core" }
+# The calibrated 5x test profile (engine-tests support/profile.rs) the CP13 liquidation market stages.
+eros-math = { path = "../../crates/eros-math" }
+eros-risk = { path = "../../crates/eros-risk" }
 sha3 = { version = "=0.10.8", default-features = false }
 anchor-spl = { workspace = true, features = ["token", "token_2022"] }
 bytemuck.workspace = true

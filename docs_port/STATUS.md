@@ -21,7 +21,7 @@ Status values: `not_started` · `in_progress` · `blocked` (say on what) · `unv
 | CP10 | Off-chain services | CP09 | done | `6ba7f19`; closeout in this turn's commit | Every R10 row passes locally, including the real panel/committee/CRE validator after the owner's `cre login` (2026-12-04). Owner closed it on local evidence (2026-12-04); hosted confirmation of the validator jobs follows the push (CI open-file limit fixed this turn). Production DON, archival history and live Privy remain unverified; R12 by hand unverified (tool missing, owner-accepted). See CP10-validation.md. |
 | CP11 | Indexer | CP09 | done | `19dcd20`; closeout in this turn's commit | Own indexer (`solana/indexer`) on CP10's `ProgramEventScanner`, SQLite locally / Postgres hosted (Postgres unverified). Suite 50 and the five validator journeys pass locally; standing suite passes after the panel row was fixed. Hosted `indexer` job confirms after the push. Owner closed it 2026-12-04. |
 | CP12 | Frontend | CP09 | done | closeout in this turn's commit | All 8 tasks; typecheck/unit/validator suites, both builds and Solana Playwright (Journeys A and B, 2/2) pass. EVM Playwright not required for CP12 (owner, 2026-12-04); its fixture hour-boundary fault is fixed but the run was stopped. R12 by hand unverified (tool missing, owner-accepted). Task 6 devnet faucet deferred (owner). |
-| CP13 | Local end-to-end | CP10, CP11, CP12 | not_started | | |
+| CP13 | Local end-to-end | CP10, CP11, CP12 | done | 2026-12-05 | R11 six rows and the chaos pass green (runs 39–42); liquidation blocked on engine compute (fix before CP14); R12 skipped (owner) |
 | CP14 | Devnet deployment | CP13 | not_started | | |
 | CP15 | Cutover, security, EVM retirement | CP14 | not_started | | |
 
@@ -1384,6 +1384,46 @@ Owner asked that every small setup decision be written down so a teammate can tr
 - **Owner decisions (2026-12-04):** close CP10–CP12 gaps, then start CP13; rerun the hosted jobs; `local-stack.py` hour fix approved; EVM Playwright not required for CP12; branch rename to `port/solana-2` reverted.
 - **Unverified:** actionlint (not installed on this Mac); the CI changes until the hosted run after push; R12 by hand (tool missing); production DON; Postgres store.
 - Commits: this commit.
+
+### 2026-12-05 Claude: CP13 local end-to-end (owner decisions; product fixes; scenario runs)
+- **Did:**
+  - `solana/scripts/local_stack.py`: up mode with `advance`, `--scenario NAME|all`, `--chaos`, the audit, keys outside the repo (private temporary directory), and only the LLM keys passed on from `.env`.
+  - `solana/scripts/local_stack_scenarios.json`: seven rows with hand arithmetic for every expected balance.
+  - `frontend/tests/support/cp13-stack.mts`: the runner. Trades, native split/buy/merge/redeem, liquidation, the one exact clock jump, the reduce-only check, the L2 panel plus committee console, the scripted venue dispute plus arbiter, claims, and diagnostics for every long wait.
+  - `solana/tests/oracle-tests/tests/cp13.rs`: deployment and listing; panel pins (models, prompt, placeholder calibration, category); the 5x test profile for the liquidation market.
+  - `solana/scripts/audit_local_run.py`: conservation, one `Paid` per claimant, finalized indexer rows, no stuck journals, CRE forwarder reports.
+  - `export_local_handoff.py`, `docs_port/LOCAL_RUNBOOK.md`, TESTING R11.
+  - `calibrated_5x()` moved to `engine-tests/tests/support/profile.rs`, shared with CP13.
+  - `writeLocalManifest` extends its lookup table 20 addresses per transaction.
+- **Product fixes (each owner-approved):**
+  1. Keeper starts the backing-floor sweep (`market-ops/src/solana.ts`).
+  2. Maker passes `expiryBlock` as a number. As a bigint, `0n !== 0` made every resting quote look expired, so it cancelled each one at once (`solana-maker.ts`).
+  3. Keeper sends no standing `touch`. Every engine action starts a new book revision, so the touch discarded each pending perp sample and pricing never promoted; this matches EVM (`solana.ts`).
+  4. The Solana panel entry injects a Node sleep, because the shared client defaults to `Bun.sleep` and `start:solana` runs under Node (`panel-runner/src/solana-main.ts`). The shared and EVM code are unchanged.
+- **Owner decisions (2026-12-04/05):**
+  - Agave warp option A, with a demo `advance` command.
+  - Reduce-only then halt, with a companion reduce-only market.
+  - R11 not in push CI.
+  - Real LLM calls.
+  - Placeholder calibration maps; the runner signs as the committee.
+  - Scripted disputer.
+  - R12 browser journeys skipped for CP13.
+  - EVM tests deleted (the files not yet ported are kept).
+  - Python 3.15 pinned.
+  - Panel on three providers (aicredits Claude, Google Gemini, Groq gpt-oss; owner keys in the git-ignored `.env`).
+  - Liquidation market stages the engine tests' `calibrated_5x` test profile (a fixture, not a calibration).
+  - Liquidation recorded as blocked; fix before CP14.
+  - Market-ops crash isolation and keeper alerting deferred to CP14.
+  - Chaos pass kept.
+  - EVM local run removed from CP13.
+- **Findings (not fixed):**
+  - **Engine compute:** under the 5x profile, a short maker's re-quote batch exceeds the 1.4M CU transaction cap (`ComputationalBudgetExceeded` / `ProgramFailedToComplete` in simulation). The book cannot follow the INDEX, the mark goes stale (health None) and the keeper cannot liquidate (run 34). This blocks the liquidation row.
+  - **Market-ops crash:** one market's non-retryable simulation error exits the whole market-ops process, restarting every market's roles (62 restarts in about 2 minutes, run 34).
+  - **Keeper crash-loop:** the keeper crash-loops on a failed assertion (`PerMarketCapExceeded`, 476 restarts, run 19) instead of alerting.
+  - **CRE listener:** logs only errors; evidence comes from the audit's `ReportAttempt` check.
+  - **Watchdog:** pages `FLOAT_SHORT` and `HEARTBEAT_FAILED` (pending finality) locally.
+  - **UI:** has no native redeem.
+- **Runs:** Runs 1–38, serial (logs in `artifacts/port/CP13/`), each found one blocker. Run 38, with six rows on one stack, was the first in which every scenario passed. Its payouts matched the hand arithmetic exactly: perp_yes 50,980,000 / 48,980,000; perp_no 48,980,000 / 50,980,000; perp_invalid (INVALID) 49,980,000 / 49,980,000; disputed_resolution 50,980,000 / 48,980,000. The native redeem reached USDC 10,480,000, and every second claim was refused. The audit then crashed on a result entry without a market (fixed). Next came `--parallel` (one stack per row, `--jobs`). Run 39: reduce_only passed with a clean audit. The CRE rows failed because the CRE CLI refuses a config path over 97 characters, and the keys had been under macOS `TMPDIR`; they now go under `/tmp`. The perp_invalid audit had two findings, both in my scripts: the CRE-report check counted the committee-resolved market, and the committee console's one-shot journal record was left pending (it is now resumed after the proposal lands). Run 40: perp_yes, perp_no, native_market and disputed_resolution each passed, audit clean. Run 41: perp_invalid passed, audit clean. Every audit: conservation exact, one `Paid` per claimant, finalized indexer rows equal to chain state, a CRE report per feed market, no stuck journal entries. **Chaos pass, run 42** (`--scenario all --parallel --jobs 2 --chaos`) → 0. All six rows passed with clean audits while services were killed at random (kills per row: perp_yes 3, perp_no 1, reduce_only 1, native_market 2, perp_invalid 5, disputed_resolution 1). Market-ops validator tests after the keeper change → 0 (3/3, 803 s; the maker fix run before that also passed 3/3, 894 s). Gate: `cargo fmt --check` → 0, `cargo clippy --workspace --all-targets -D warnings` → 0, frontend `test:unit` → 0 (182/182), frontend `tsc` → 0, `py_compile` on the scripts → 0. Not run: R12 browser journeys (owner: skipped for CP13); the EVM local run (owner: removed from CP13). liquidation: blocked (engine compute, above).
 
 Add newest entries at the bottom. Copy this template:
 

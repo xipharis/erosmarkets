@@ -25,8 +25,11 @@ async function main() {
     const chain = solanaPanelChain(service.registry, service.scanner, { path: join(service.dir, 'markets.json'), scope: service.scope })
     const solana = new SolanaPanelSubmissions({ path: join(service.dir, 'submissions.json'), scope: service.scope, program: oracleProgram,
       tx: service.tx, journal: service.journal, now: () => service.registry.now(), lookupTables: service.lookupTables, instructions: (p, uri) => solanaPanelInstructions(service.registry, attestor, p, uri) })
+    // This entry runs under Node (`start:solana`); the shared model client and classifier default to Bun.sleep.
+    const sleep = (ms: number) => new Promise<void>(resolve => setTimeout(resolve, ms))
     const runner = new SolanaPanelRunner({ chain, solana, models, maps, prompts: loadPrompts(), takeSnapshot,
-      scan: scanSnapshot, askPanel, snapshotDir: process.env.SNAPSHOT_DIR ?? join(service.dir, 'snapshots'),
+      scan: (snapshot, prompt) => scanSnapshot(snapshot, prompt, { sleep }),
+      askPanel: (m, call, items) => askPanel(m, call, items, { sleep }), snapshotDir: process.env.SNAPSHOT_DIR ?? join(service.dir, 'snapshots'),
       pagesFor: id => process.env.SOURCES && existsSync(process.env.SOURCES) ? JSON.parse(readFileSync(process.env.SOURCES, 'utf8'))[id.toLowerCase()] ?? [] : [],
       log: (level, message, data) => console[level === 'info' ? 'log' : level](JSON.stringify({ level, message, ...data })) })
     if (process.env.RUN_ONCE === '1') await runner.tick()

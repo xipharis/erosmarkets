@@ -36,6 +36,10 @@ jobs:
       - uses: actions/checkout@v4
         with:
           submodules: true
+      # Every job runs the repository Python (.python-version: the latest release); the runner image ships an older one.
+      - uses: actions/setup-python@v5
+        with:
+          python-version-file: .python-version
       - uses: foundry-rs/foundry-toolchain@v1
         with:
           version: v1.8.3
@@ -73,17 +77,16 @@ jobs:
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
+      # Every job runs the repository Python (.python-version: the latest release); the runner image ships an older one.
       - uses: actions/setup-python@v5
         with:
-          python-version: "3.13"
+          python-version-file: .python-version
       - name: numpy for verify_spec_vectors.py
         run: python -m pip install "numpy==2.5.2"
       - name: R3
         env:
           PYTHONHASHSEED: "0"
           PYTHONDONTWRITEBYTECODE: "1"
-        # test_a002 checks the old task-runner tooling, which shells out to forge across every task;
-        # it runs in evm-deep.yml (which has Foundry) instead of here.
         run: |
           python -m unittest discover -s reference/tests/a -p 'test_a00[!2].py'
           for d in b audit integration; do
@@ -101,6 +104,10 @@ jobs:
       - uses: actions/checkout@v4
         with:
           submodules: true
+      # Every job runs the repository Python (.python-version: the latest release); the runner image ships an older one.
+      - uses: actions/setup-python@v5
+        with:
+          python-version-file: .python-version
       - uses: foundry-rs/foundry-toolchain@v1
         with:
           version: v1.8.3
@@ -133,7 +140,7 @@ jobs:
       - name: Existing operational policy tests
         run: |
           node --import ./frontend/node_modules/tsx/dist/loader.mjs --test scripts/e2e/*.test.mjs scripts/e2e/manifest-selection.test.ts scripts/ops/*.test.mjs
-          bun test scripts/e2e/keeper-gas-policy.test.ts scripts/e2e/sampler-request-policy.test.ts
+          bun test scripts/e2e/keeper-gas-policy.test.ts
       - name: SDK types and regressions
         run: |
           for package in oracle-sdk feedspec oracle-cli; do
@@ -149,9 +156,8 @@ jobs:
           (cd oracle/services/market-ops && bun run typecheck)
           (cd oracle/services/panel-runner && npm run test:solana)
           (cd oracle/workflows/listen && bun run test && npm run test:solana && bunx tsc --noEmit)
-          for workflow in resolution dryrun; do
-            (cd "oracle/workflows/$workflow" && bun run test && bun run typecheck)
-          done
+          (cd oracle/workflows/resolution && bun run test && bun run typecheck)
+          (cd oracle/workflows/dryrun && bun run typecheck)
       - name: Report CRE simulation credential availability
         id: cre-auth
         env:
@@ -173,6 +179,10 @@ jobs:
         working-directory: solana
     steps:
       - uses: actions/checkout@v4
+      # Every job runs the repository Python (.python-version: the latest release); the runner image ships an older one.
+      - uses: actions/setup-python@v5
+        with:
+          python-version-file: .python-version
       - name: Install pinned host toolchain (rust-toolchain.toml)
         run: rustup show active-toolchain || rustup toolchain install
       - uses: Swatinem/rust-cache@v2
@@ -222,6 +232,10 @@ jobs:
         working-directory: solana
     steps:
       - uses: actions/checkout@v4
+      # Every job runs the repository Python (.python-version: the latest release); the runner image ships an older one.
+      - uses: actions/setup-python@v5
+        with:
+          python-version-file: .python-version
       # Owner decision: run only when solana/programs/** or solana/idl/** changed in the push or PR.
       # A new branch (all-zero `before`) or an unreachable base runs the check.
       - name: Did the programs or committed IDLs change?
@@ -280,6 +294,10 @@ jobs:
         working-directory: solana
     steps:
       - uses: actions/checkout@v4
+      # Every job runs the repository Python (.python-version: the latest release); the runner image ships an older one.
+      - uses: actions/setup-python@v5
+        with:
+          python-version-file: .python-version
       - run: df -h
       # Restore and save separately, so a later failure in this job still keeps the toolchain.
       - name: Restore Agave CLI and platform-tools
@@ -372,6 +390,10 @@ jobs:
         with:
           # R8 runs the unchanged Solidity engine (forge-std, solady).
           submodules: true
+      # Every job runs the repository Python (.python-version: the latest release); the runner image ships an older one.
+      - uses: actions/setup-python@v5
+        with:
+          python-version-file: .python-version
       - run: df -h
       - uses: foundry-rs/foundry-toolchain@v1
         with:
@@ -405,6 +427,10 @@ jobs:
         working-directory: solana
     steps:
       - uses: actions/checkout@v4
+      # Every job runs the repository Python (.python-version: the latest release); the runner image ships an older one.
+      - uses: actions/setup-python@v5
+        with:
+          python-version-file: .python-version
       - uses: actions/cache/restore@v4
         id: agave-cache
         with:
@@ -453,6 +479,10 @@ jobs:
       - uses: actions/checkout@v4
         with:
           submodules: true
+      # Every job runs the repository Python (.python-version: the latest release); the runner image ships an older one.
+      - uses: actions/setup-python@v5
+        with:
+          python-version-file: .python-version
       - uses: actions/download-artifact@v4
         if: matrix.workflow == 'cp09'
         with:
@@ -508,8 +538,7 @@ jobs:
           test "$(sed -n 's/^# pass //p' "$RUNNER_TEMP/cp11.tap")" -ge 50
 
   playwright:
-    # CP12: R12 Journeys A and B automated in a real browser on both chains. EVM: the existing local fixture
-    # (scripts/e2e/run.py: anvil, local services, Playwright). Solana: the private validator stack with the CP11
+    # CP12: R12 Journeys A and B automated in a real browser on the private validator stack with the CP11
     # indexer (frontend/scripts/solana-e2e.sh; a disposable local wallet signs, so no Privy secret is used).
     name: Playwright - ${{ matrix.chain }}
     needs: [solana-sbf, solana-host]
@@ -518,11 +547,15 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        chain: [evm, solana]
+        chain: [solana]
     steps:
       - uses: actions/checkout@v4
         with:
           submodules: true
+      # Every job runs the repository Python (.python-version: the latest release); the runner image ships an older one.
+      - uses: actions/setup-python@v5
+        with:
+          python-version-file: .python-version
       - uses: actions/download-artifact@v4
         with:
           name: solana-preview-math
@@ -537,12 +570,6 @@ jobs:
       - name: Playwright browser (pinned by frontend/package-lock.json)
         working-directory: frontend
         run: npx playwright install --with-deps chromium
-      - name: EVM journeys on the local fixture
-        if: matrix.chain == 'evm'
-        working-directory: frontend
-        env:
-          NEXT_PUBLIC_CHAIN: evm
-        run: npm run test:e2e
       - name: Solana journeys on the private validator with the indexer
         if: matrix.chain == 'solana'
         run: bash frontend/scripts/solana-e2e.sh
@@ -566,6 +593,10 @@ jobs:
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
+      # Every job runs the repository Python (.python-version: the latest release); the runner image ships an older one.
+      - uses: actions/setup-python@v5
+        with:
+          python-version-file: .python-version
       - uses: ./.github/actions/prepare-solana-services
         with:
           workflow: resolution

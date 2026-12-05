@@ -14,25 +14,14 @@
 //    side, from split pairs), writes `native-dex.json` for the CP08 trade route, and cranks fills every round.
 // It never exits by itself; stop it with Ctrl-C (the validator and its ledger are then removed).
 import { spawn } from 'node:child_process';
-import { createHash } from 'node:crypto';
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
-import { createServer } from 'node:http';
+import { mkdirSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import {
-  address, createKeyPairSignerFromBytes, type Address, createSolanaRpc, getU256Encoder, isAddress, lamports, type Instruction,
+  address, createKeyPairSignerFromBytes, createSolanaRpc, getU256Encoder, type Instruction,
 } from '@solana/kit';
-import {
-  findAssociatedTokenPda, getCreateAssociatedTokenIdempotentInstruction, getMintToInstruction, TOKEN_PROGRAM_ADDRESS,
-} from '@solana-program/token';
 import { createSolanaChain } from '@eros/chain/solana';
 import * as engine from '@eros/solana-clients/engine';
-import * as oracle from '@eros/solana-clients/oracle';
-import * as venue from '@eros/solana-clients/venue';
-import * as native from '@eros/solana-clients/native';
-import { crankBooks, setupNativeVault, setupSpotBooks } from './cp12-native-spot.mts';
-import { ADDRESS_LOOKUP_TABLE_PROGRAM_ADDRESS, getAddressLookupTableDecoder, getCreateLookupTableInstructionAsync,
-  getExtendLookupTableInstruction } from '@solana-program/address-lookup-table';
-import { runManifestRoundTrip } from '../../../solana/clients/test/manifest-roundtrip.ts';
+import { controlServer, crankBooks, fundWallet, setupNativeVault, setupSpotBooks, writeLocalManifest } from './cp12-native-spot.mts';
 import { decodeBookOrders, decodeEngineServiceState } from '@eros/solana-clients/layouts';
 import { ed25519Instruction, signObservation } from '@eros-oracle/oracle-sdk/solana';
 import { solanaTrader } from '../../src/lib/solana/trader.ts';
@@ -117,38 +106,14 @@ const governance = await createKeyPairSignerFromBytes(Uint8Array.from(f.governan
 const admin = createSolanaChain({ rpcUrl: f.rpcUrl, wsUrl: ws.toString(), signer: payer, commitment: 'finalized' });
 const adminSend = async (instructions: readonly Instruction[]) =>
   admin.confirm(await admin.send(await admin.buildTx({ instructions, computeUnitLimit: 1_260_000 })));
-const nativeProgram = native.EROS_NATIVE_PROGRAM_ADDRESS;
 const marketId = Uint8Array.from(f.market.id);
 const ops = { rpc: rpc as never, reads: admin.reads as never, send: adminSend, payer };
 await setupNativeVault(ops, { upgrade, governance, mint: address(f.mint), market: address(f.market.market), marketId });
-// A lookup table of the market's trading accounts (CP12 task 4 sends through it).
+// A lookup table of the market's trading accounts (CP12 task 4 sends through it), the trust inputs and the manifest.
 const altAddresses = [...new Set([trader.core.market, trader.core.traders, trader.core.observations, trader.core.reserve, trader.core.program,
   trader.core.eventAuthority, trader.accounts.book])];
-let alt: Address | undefined;
-// The recent slot must have a block in SlotHashes; a skipped slot is refused ("not a recent slot"), so retry.
-for (let attempt = 0; !alt; attempt++) {
-  // Admin transactions preflight against the finalized bank: the slot must be older than it and present in its
-  // SlotHashes, so step back from the finalized slot (a skipped slot is refused, hence the retry).
-  const finalized = await rpc.getSlot({ commitment: 'finalized' }).send();
-  const create = await getCreateLookupTableInstructionAsync({ authority: payer.address, payer, recentSlot: finalized - 1n - BigInt(attempt) });
-  try {
-    await adminSend([create, getExtendLookupTableInstruction({ address: create.accounts[0].address, authority: payer, payer, addresses: altAddresses })]);
-    alt = create.accounts[0].address;
-  } catch (e) { if (attempt >= 5) throw e; await new Promise((ok) => setTimeout(ok, 1000)); }
-}
-const table = await admin.reads({ address: alt, decoder: getAddressLookupTableDecoder(), expectedOwner: ADDRESS_LOOKUP_TABLE_PROGRAM_ADDRESS });
-while (await rpc.getSlot({ commitment: 'finalized' }).send() <= table.data.lastExtendedSlot) await new Promise((ok) => setTimeout(ok, 250));
-const ids = { engine: engine.EROS_ENGINE_PROGRAM_ADDRESS, oracle: oracle.EROS_ORACLE_PROGRAM_ADDRESS, venue: venue.EROS_VENUE_PROGRAM_ADDRESS, native: nativeProgram };
-const programs = Object.fromEntries(Object.entries(ids).map(([name, id]) => {
-  const artifact = readFileSync(join(root, `solana/target/deploy/eros_${name}.so`));
-  return [name, { address: id, buildSha256: createHash('sha256').update(artifact).digest('hex'), buildBytes: artifact.length, upgradeAuthority: upgrade.address }];
-}));
 mkdirSync(out, { recursive: true, mode: 0o700 });
-const trusted = { cluster: 'localnet', genesisHash: f.genesisHash, programs, altAddresses: [alt] };
-// The indexer (CP11) verifies the manifest against the same trust inputs.
-writeFileSync(join(out, 'trust.json'), JSON.stringify(trusted, null, 2) + '\n');
-await runManifestRoundTrip({ rpc, cluster: 'localnet', trusted: trusted as never,
-  marketIds: [marketId], altAddresses: [alt] }, { rpcUrl: f.rpcUrl, artifactsDir: join(root, 'solana/target/deploy'), outputPath: join(out, 'public-manifest.solana.json') });
+await writeLocalManifest(ops, { rpcUrl: f.rpcUrl, genesisHash: f.genesisHash, upgrade: upgrade.address, marketIds: [marketId], altAddresses, out });
 log('deployment verified; manifest written to tmp/solana-dev/');
 
 // 5. The YES/NO OpenBook books (CP12 task 7).
@@ -164,31 +129,8 @@ const markReady = async () => (await simulateView(rpc, owner.address, [trader.pr
 
 // 3. Funding a browser test wallet (loopback only, dev stack only).
 const mintAuthority = await createKeyPairSignerFromBytes(Uint8Array.from(f.mintAuthority));
-const fund = async (wallet: string) => {
-  if (!isAddress(wallet)) throw new Error('not a base58 address');
-  const recipient = address(wallet);
-  const sig = await rpc.requestAirdrop(recipient, lamports(2_000_000_000n), { commitment: 'confirmed' }).send();
-  for (let i = 0; i < 60; i++) {
-    const [s] = (await rpc.getSignatureStatuses([sig]).send()).value;
-    if (s?.confirmationStatus === 'confirmed' || s?.confirmationStatus === 'finalized') break;
-    await new Promise((ok) => setTimeout(ok, 500));
-  }
-  const [ata] = await findAssociatedTokenPda({ owner: recipient, mint: address(f.mint), tokenProgram: TOKEN_PROGRAM_ADDRESS });
-  await send([getCreateAssociatedTokenIdempotentInstruction({ payer: owner, ata, owner: recipient, mint: address(f.mint) }),
-    getMintToInstruction({ mint: address(f.mint), token: ata, mintAuthority, amount: 1_000_000_000n })], 200_000);
-  return { sol: '2', usdc: '1000', tokenAccount: ata };
-};
-const server = createServer((req, res) => {
-  const reply = (status: number, body: unknown) => { res.writeHead(status, { 'content-type': 'application/json' }); res.end(JSON.stringify(body)); };
-  if (req.method !== 'POST' || req.url !== '/fund') return reply(404, { error: 'not found' });
-  let body = '';
-  req.on('data', (d) => { body += d; if (body.length > 1000) req.destroy(); });
-  req.on('end', () => { void (async () => {
-    try { reply(200, await fund(String(JSON.parse(body).address))); } catch (e) { reply(400, { error: String((e as Error).message) }); }
-  })(); });
-});
-await new Promise<void>((ok) => server.listen(0, '127.0.0.1', ok));
-const controlUrl = `http://127.0.0.1:${(server.address() as { port: number }).port}`;
+const controlUrl = await controlServer({ '/fund': (body) => fundWallet({ rpc: rpc as never, send: (ixs) => send(ixs, 200_000), payer: owner, mintAuthority,
+  mint: address(f.mint) }, String(body.address), 1_000_000_000n) });
 
 // 4. Keep the market priced, forever.
 let rounds = 0;

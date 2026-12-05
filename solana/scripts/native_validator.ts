@@ -5,6 +5,7 @@ import { createHash, randomInt } from 'node:crypto';
 import { createSocket, type Socket } from 'node:dgram';
 import { appendFileSync, closeSync, existsSync, mkdirSync, mkdtempSync, openSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
+import { createServer as createHttpServer } from 'node:http';
 import { createServer, type Server } from 'node:net';
 import { homedir, tmpdir } from 'node:os';
 import { basename, join, resolve } from 'node:path';
@@ -390,6 +391,14 @@ async function handle(req: Input) {
     if (!builds.some(p => p.bytes === bytes.length && p.sha256 === sha256)) throw new Error('OpenBook binary pin mismatch');
     record({ program: pin.dex, id: pin.program_id, file, sha256 });
     common.push('--bpf-program', pubkey(pin.program_id), file);
+    // Opt-in (CP13 local stack): genesis programs and accounts that cannot be created by a transaction, e.g. the CRE
+    // CLI's mock forwarder state at the address the CLI pins. Unset for every test run, so test behaviour is unchanged.
+    const extra = process.env.EROS_VALIDATOR_GENESIS;
+    if (extra) {
+      const g = parse(readFileSync(extra, 'utf8')) as { programs: { id: string; file: string }[]; accounts: { pubkey: string; file: string }[] };
+      for (const p of g.programs) { record({ program: p.file, id: pubkey(p.id), sha256: hash(readFileSync(p.file)) }); common.push('--bpf-program', p.id, p.file); }
+      for (const a of g.accounts) common.push('--account', pubkey(a.pubkey), a.file);
+    }
     await launch([]);
     genesisHash = await rpc('getGenesisHash');
     observed.add(payer);
@@ -420,11 +429,26 @@ async function handle(req: Input) {
     runner.stderr.on('data', data => {
       process.stderr.write(data); appendFileSync(join(evidence, 'cp09.log'), data);
     });
+    // CP13: a long-running runner may warp the clock (POST /advance {unixTimestamp}) while this op is in progress.
+    // Loopback only; requests are served one at a time, as the NDJSON loop would.
+    let queue = Promise.resolve();
+    const control = createHttpServer((request, response) => {
+      let body = '';
+      request.on('data', data => { body += data; });
+      request.on('end', () => { queue = queue.then(async () => {
+        try {
+          if (request.method !== 'POST' || request.url !== '/advance') throw new Error('not found');
+          const after = await advance(Number(parse(body).unixTimestamp));
+          response.writeHead(200, { 'content-type': 'application/json' }).end(json({ clock: after }));
+        } catch (error) { response.writeHead(500, { 'content-type': 'application/json' }).end(json({ error: String(error) })); }
+      }); });
+    });
+    await new Promise<void>(ok => control.listen(0, host, ok));
     runner.stdin.end(json({ ...req.fixture, rpcUrl, genesisHash,
-      artifact: evidence, clock: await clock() }));
+      artifact: evidence, clock: await clock(), advanceUrl: `http://${host}:${(control.address() as { port: number }).port}/advance` }));
     const code = await new Promise<number | null>((ok, bad) => {
       runner.once('error', bad); runner.once('close', ok);
-    });
+    }).finally(() => new Promise<void>(ok => control.close(() => ok())));
     const result = output.split('\n').find(line => line.startsWith('CP09_RESULT:'));
     if (code !== 0 || !result) throw new Error(`CP09 TypeScript workflows exited ${code}: ${output}`);
     const value = parse(result.slice('CP09_RESULT:'.length));

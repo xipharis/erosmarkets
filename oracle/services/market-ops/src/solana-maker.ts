@@ -105,7 +105,9 @@ export class SolanaMaker {
       verifiedMakerQuote({ ...quote, side: this.side }, events, trader.id, c.options.signer.address, state.lastActionAt)
       this.verified.add(quote.signature)
     }
-    const asPolicyOrder = (order: typeof orders[number]) => ({ ...order, flags: 4 | Number(order.isBuy), expiryBlock: order.expirySlot })
+    // The shared policy compares expiryBlock with the number 0 (no expiry); a bigint 0n never equals it, which made every
+    // resting quote look expired.
+    const asPolicyOrder = (order: typeof orders[number]) => ({ ...order, flags: 4 | Number(order.isBuy), expiryBlock: Number(order.expirySlot) })
     const stale = state.quotes.filter(quote => {
       const order = orders.find(row => row.orderId === quote.orderId)
       return order && staleMakerOrder(asPolicyOrder(order), { ...quote, side: this.side }, { trader: trader.id, side: this.side,
