@@ -131,9 +131,10 @@ async function refresh(binding: DexBinding, genesis: string, spanSeconds: number
 }
 
 export async function dexTrades(engine: string): Promise<History | null> {
-  const path = process.env.SOLANA_NATIVE_MANIFEST;
-  if (!path) return null;
-  const manifest = parseDexManifest(JSON.parse(await readFile(/* turbopackIgnore: true */ path, 'utf8')));
+  // Hosted builds have no files: SOLANA_NATIVE_MANIFEST_JSON holds the same (public) binding file's contents.
+  const path = process.env.SOLANA_NATIVE_MANIFEST, inline = process.env.SOLANA_NATIVE_MANIFEST_JSON;
+  if (!path && !inline) return null;
+  const manifest = parseDexManifest(JSON.parse(inline ?? await readFile(/* turbopackIgnore: true */ path!, 'utf8')));
   const binding = manifest.markets.find(m => m.engine === engine);
   if (!binding) return null;
   const hours = Number(process.env.PRICE_HISTORY_HOURS || 24);

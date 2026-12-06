@@ -1,7 +1,7 @@
 // CP11 indexer service and its backfill/replay tooling.
 //
 //   node --import tsx src/main.ts --rpc URL --manifest FILE --trust FILE --chain-id N --journal FILE
-//        (--db FILE | --postgres URL) [--port N] [--interval-ms N] [--once] [--replay] [--start-slot N]
+//        (--db FILE | --postgres URL) [--port N] [--host ADDR, default 127.0.0.1] [--interval-ms N] [--once] [--replay] [--start-slot N]
 // --start-slot: only for a private validator that no longer has older history (bounded ledger or clock warp); must equal its first available block.
 //
 // --once runs a single round (backfill to the finalized head plus the confirmed tail) and exits; otherwise rounds
@@ -21,7 +21,7 @@ import { keepIndexing } from './recover.ts'
 
 export type Args = {
   rpc: string; manifest: string; trust: string; chainId: number; journal: string; store: StoreConfig
-  port?: number; intervalMs: number; once: boolean; replay: boolean; startSlot?: number
+  port?: number; host?: string; intervalMs: number; once: boolean; replay: boolean; startSlot?: number
 }
 
 export function parseArgs(argv: string[]): Args {
@@ -34,7 +34,7 @@ export function parseArgs(argv: string[]): Args {
   const port = get('port') === undefined ? undefined : Number(get('port'))
   return {
     rpc: need('rpc'), manifest: need('manifest'), trust: need('trust'), chainId, journal: need('journal'),
-    store: db ? { kind: 'sqlite', path: db } : { kind: 'postgres', url: pg! }, port, intervalMs: Number(get('interval-ms') ?? 2_000),
+    store: db ? { kind: 'sqlite', path: db } : { kind: 'postgres', url: pg! }, port, ...(get('host') ? { host: get('host')! } : {}), intervalMs: Number(get('interval-ms') ?? 2_000),
     once: argv.includes('--once'), replay: argv.includes('--replay'),
     ...(get('start-slot') === undefined ? {} : { startSlot: Number(get('start-slot')) }),
   }
@@ -120,7 +120,7 @@ export async function run(args: Args, log: (s: string) => void = (s) => console.
   process.on('SIGINT', abort); process.on('SIGTERM', abort)
   try {
     const first = await open() // startup checks fail closed, before the API is served
-    server = args.port === undefined ? undefined : await serve(createApi(store, entities), args.port)
+    server = args.port === undefined ? undefined : await serve(createApi(store, entities), args.port, args.host)
     let reuse: typeof first | undefined = first
     await keepIndexing({ open: async () => { const o = reuse ?? await open(); reuse = undefined; return o },
       signal: stop.signal, intervalMs: args.intervalMs, pause, log })

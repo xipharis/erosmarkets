@@ -16,11 +16,17 @@ const DEVNET_GENESIS = "EtWTRABZaYq6iMfeYKouRu166VU2xqa1wcaWoxPkrZBG";
 /** Devnet test USDC (CP14): only with SOLANA_DEVNET_FAUCET_KEYPAIR, a fee-payer key file outside this repository,
  *  and an upstream RPC whose genesis is devnet and the manifest's. Never for any other cluster. */
 async function devnetUsdc(upstreamUrl: string | undefined): Promise<DevnetUsdc | undefined> {
-  const manifest = solanaManifest(), file = process.env.SOLANA_DEVNET_FAUCET_KEYPAIR;
-  if (manifest.cluster !== "devnet" || !file || !upstreamUrl) return undefined;
-  const real = realpathSync(file), repo = realpathSync(join(process.cwd(), ".."));
-  if (real.startsWith(repo + "/")) throw new Error("SOLANA_DEVNET_FAUCET_KEYPAIR must be outside the repository");
-  const payer = await createKeyPairSignerFromBytes(Uint8Array.from(JSON.parse(readFileSync(real, "utf8")) as number[]));
+  // Hosted builds (Vercel) have no key files: SOLANA_DEVNET_FAUCET_KEYPAIR_JSON holds the same JSON byte array.
+  const manifest = solanaManifest(), file = process.env.SOLANA_DEVNET_FAUCET_KEYPAIR, inline = process.env.SOLANA_DEVNET_FAUCET_KEYPAIR_JSON;
+  if (manifest.cluster !== "devnet" || !(file || inline) || !upstreamUrl) return undefined;
+  let bytes: string;
+  if (inline) bytes = inline;
+  else {
+    const real = realpathSync(file!), repo = realpathSync(join(process.cwd(), ".."));
+    if (real.startsWith(repo + "/")) throw new Error("SOLANA_DEVNET_FAUCET_KEYPAIR must be outside the repository");
+    bytes = readFileSync(real, "utf8");
+  }
+  const payer = await createKeyPairSignerFromBytes(Uint8Array.from(JSON.parse(bytes) as number[]));
   const rpc = createSolanaRpc(upstreamUrl);
   const genesis = await rpc.getGenesisHash().send();
   if (genesis !== DEVNET_GENESIS || genesis !== manifest.genesisHash) throw new Error("Faucet RPC is not the manifest's devnet");

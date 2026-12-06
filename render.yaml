@@ -29,3 +29,26 @@ services:
       name: eros-solana-private
       mountPath: /app/tmp/solana
       sizeGB: 1
+  # CP14 devnet (owner, 2026-12-07): one devnet market's hosted services, from solana/Dockerfile.devnet.
+  # Router + indexer (public GraphQL on $PORT) + spot maker, publisher and market-ops (solana/scripts/devnet/render-start.sh).
+  # Secret files: made by `node --import tsx solana/scripts/devnet/render-secrets.ts <slug>` (outside the repo).
+  - type: web
+    name: eros-solana-devnet
+    runtime: docker
+    dockerfilePath: ./solana/Dockerfile.devnet
+    dockerContext: .
+    branch: port/solana
+    plan: starter
+    numInstances: 1
+    autoDeploy: false
+    disk:
+      name: eros-solana-devnet-data
+      mountPath: /app/tmp
+      sizeGB: 10
+    envVars:
+      - key: EROS_MARKET_SLUG
+        value: sea-lar-20261225
+      - key: SOLANA_NATIVE_RPC
+        sync: false
+      - key: SOLANA_HISTORY_RPC
+        sync: false

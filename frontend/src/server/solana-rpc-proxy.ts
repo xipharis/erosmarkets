@@ -52,18 +52,31 @@ function cleanError(error: unknown) {
   };
 }
 
-export function createSolanaRpcProxy({ upstreamUrl, manifest }: { upstreamUrl: string; manifest: Manifest }) {
+/** Methods that read transaction history. CP14: some providers (OrbitFlare on devnet) serve no history; with
+ * `historyUrl` (SOLANA_HISTORY_RPC_URL) these calls go there and every other call to `upstreamUrl`. */
+const HISTORY = new Set(["getBlock", "getTransaction"]);
+
+export function createSolanaRpcProxy({ upstreamUrl, historyUrl, manifest }: { upstreamUrl: string; historyUrl?: string; manifest: Manifest }) {
   const allowed = allowedSolanaPrograms(manifest);
   let inFlight = 0;
   let cluster: Promise<boolean> | undefined;
-  const upstream = async (body: unknown) => {
-    const r = await fetch(upstreamUrl, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body),
+  const post = async (url: string, body: unknown) => {
+    const r = await fetch(url, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body),
       signal: AbortSignal.timeout(UPSTREAM_TIMEOUT_MS) });
     if (!r.ok) throw new Error("upstream status");
     return r.json() as Promise<unknown>;
   };
-  const onCluster = () => (cluster ??= upstream({ jsonrpc: "2.0", id: 0, method: "getGenesisHash", params: [] })
-    .then((r) => (r as { result?: unknown }).result === manifest.genesisHash)
+  // A batch is split by method: history calls to the history RPC, the rest to the main RPC; replies are joined by id.
+  const upstream = async (requests: RpcRequest[]) => {
+    const history = historyUrl ? requests.filter((r) => HISTORY.has(r.method)) : [];
+    const rest = requests.filter((r) => !history.includes(r));
+    const parts = await Promise.all([rest.length ? post(upstreamUrl, rest) : [], history.length ? post(historyUrl!, history) : []]);
+    return parts.flatMap((p) => (Array.isArray(p) ? p : []));
+  };
+  const genesis = (url: string) => post(url, { jsonrpc: "2.0", id: 0, method: "getGenesisHash", params: [] })
+    .then((r) => (r as { result?: unknown }).result === manifest.genesisHash);
+  const onCluster = () => (cluster ??= Promise.all([upstreamUrl, ...(historyUrl ? [historyUrl] : [])].map(genesis))
+    .then((all) => all.every(Boolean))
     .catch(() => { cluster = undefined; throw new Error("upstream unavailable"); }));
 
   return async function POST(request: Request): Promise<Response> {
