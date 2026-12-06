@@ -12,6 +12,11 @@ publish = false
 # Minimum supported Rust: the platform-tools v1.57 rustc (1.95.0) builds the on-chain programs.
 rust-version = "1.95.0"
 
+# CP14 verifiable builds: `solana-verify build` uses the `solanafoundation/solana-verifiable-build:<solana>` image,
+# the pinned Agave release (TOOLCHAIN.md).
+[workspace.metadata.cli]
+solana = "4.1.2"
+
 # Exact pins only (`=x.y.z`). Sources and dates are recorded in TOOLCHAIN.md.
 # Later checkpoints add their dependencies here, never with a floating range.
 [workspace.dependencies]
