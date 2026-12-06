@@ -5,7 +5,8 @@
   "description": "CP14: deploy and initialise the Solana programs on devnet (or a local validator for rehearsal).",
   "scripts": {
     "deploy": "node --import tsx deploy.ts",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "test": "node --import tsx --test test/*.test.ts"
   },
   "dependencies": {
     "@eros/chain": "file:../../../packages/chain",

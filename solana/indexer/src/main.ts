@@ -17,6 +17,7 @@ import { createApi } from './api.ts'
 import { serve } from './server.ts'
 import { Projector } from './projector.ts'
 import { ChainSource } from './source.ts'
+import { keepIndexing } from './recover.ts'
 
 export type Args = {
   rpc: string; manifest: string; trust: string; chainId: number; journal: string; store: StoreConfig
@@ -99,24 +100,33 @@ export async function run(args: Args, log: (s: string) => void = (s) => console.
   if (await prepareStores(args, () => ChainSource.verify(config))) log('indexer: database and scanner cursors reset; backfilling from the deploy slot')
   const entities = loadEntities()
   const store = await openStore(args.store, entities)
-  const source = await ChainSource.open(config)
-  const projector = await Projector.open(store, source.env, Number(source.manifest.deploySlot))
-  const server = args.port === undefined ? undefined : await serve(createApi(store, entities), args.port)
+  // A chain source and its projector, opened as a process start does; reopened after an RPC outage (recover.ts).
+  const open = async () => {
+    const source = await ChainSource.open(config)
+    const projector = await Projector.open(store, source.env, Number(source.manifest.deploySlot))
+    return {
+      round: async () => {
+        const round = await source.collect(projector)
+        const r = await projector.round(round)
+        log(`indexer: finalized ${round.finalizedSlot} head ${round.headSlot}: applied ${r.applied}, tentative ${r.tentative}, rolled back ${r.rolledBack}`)
+        if (args.once) stop.abort()
+      },
+      close: () => source.close(),
+    }
+  }
   const stop = new AbortController()
+  let server: Awaited<ReturnType<typeof serve>> | undefined
   const abort = () => stop.abort()
   process.on('SIGINT', abort); process.on('SIGTERM', abort)
   try {
-    do {
-      const round = await source.collect(projector)
-      const r = await projector.round(round)
-      log(`indexer: finalized ${round.finalizedSlot} head ${round.headSlot}: applied ${r.applied}, tentative ${r.tentative}, rolled back ${r.rolledBack}`)
-      if (args.once) break
-      await pause(args.intervalMs, stop.signal)
-    } while (!stop.signal.aborted)
+    const first = await open() // startup checks fail closed, before the API is served
+    server = args.port === undefined ? undefined : await serve(createApi(store, entities), args.port)
+    let reuse: typeof first | undefined = first
+    await keepIndexing({ open: async () => { const o = reuse ?? await open(); reuse = undefined; return o },
+      signal: stop.signal, intervalMs: args.intervalMs, pause, log })
   } finally {
     process.off('SIGINT', abort); process.off('SIGTERM', abort)
-    if (server) await new Promise((ok) => server.close(ok))
-    source.close()
+    if (server) await new Promise((ok) => server!.close(ok))
     await store.close()
   }
 }

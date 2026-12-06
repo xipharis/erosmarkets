@@ -1584,6 +1584,53 @@ Add newest entries at the bottom. Copy this template:
 
 **Tests at handoff:** frontend unit 187/187; chain 6/6; pricefeed 463/463; market-ops pass; feedspec 174/174; devnet tool typecheck clean. Local rehearsal: full deploy + market + no-op rerun + manifest + services pass (`KEEP_VALIDATOR=1 MARKET=sea-lar-20261225 ./rehearse.sh`); margin allocation needs a live INDEX, so locally it reports the wait (expected).
 
+### 2026-12-06 agent — CP14 (owner-reported problems: 502, spot maker, "Calculating…"; collateral top-up)
+- Did:
+  1. **"Deployment verification failed (HTTP 502)" and the indexer crash loop.** The private RPC streams large accounts at ~4 KB/s, so full reads of the 2.3 MB program-data accounts never finished inside the app proxy's 15 s timeout. `solana/scripts/devnet/src/router-queue.ts` (new) + `rpc-router.ts`: program data is read once in full (public RPC, 90 s) and then served from memory after a 45-byte probe shows the same owner, length, lamports and header (any upgrade, extend, authority change or close forces a fresh read). Finalized `getBlock` replies are cached. History calls share a two-slot gate, interactive before bulk, with no slot held while backing off. Caches answer per call inside JSON-RPC batches (the app proxy always batches). Live on router 18998: program data in 0.4–1.7 s, indexer API 200. Router 18999 (services) still runs the old code; restart it when convenient.
+  2. **Spot maker stuck.** `packages/pricefeed/src/native/dex-chain.ts` `send()` now confirms by polling signature status up to the blockhash's last valid height (`confirmByPolling`), instead of a subscription that hung. Live: spot.log has posted quotes steadily since the restart; the last "block height exceeded" is before it.
+  3. **"Collateral needed: Calculating…" at 2–5× and "Reduce size to the admissible limit".** On Solana the ticket's leverage estimate called the EVM MarginLens bytecode, which Solana cannot run, so it never resolved. An increase past what the market collateral admits was never offered funding, because the engine halves `acceptedCapLots` instead of rejecting with 8. New (Solana build only, alias `@/lib/collateral-topup`): the ticket asks the engine itself. One simulation of [deposit what the free vault lacks, allocate X, `view_preview_order`] with the owner's own accounts at the snapshot slot (nothing signed or sent). `planTopUp` (`frontend/src/lib/solana/collateral-topup-core.ts`):
+     - full backing, or the whole budget, first;
+     - then the margin slack, with the EVM shortfall's +1% +1 atom buffer;
+     - for a fresh leveraged trade, the ticket's existing `requiredCollateralQ` with the engine's initial margin;
+     - when the engine still halves the size, a bisection between the refused and admitted amounts to 1% of full backing (≤ 9 simulations);
+     - capped by wallet + free vault.
+
+     The ticket shows the same three-step "This trade includes collateral" block and the acknowledgement. The order is previewed again before it is sent. The EVM build's hook is inert (`frontend/src/lib/collateral-topup.ts`), so MarginLens and rejection-8 funding are unchanged.
+- Live check (devnet, simulation only, the owner's account, trader 3, wallet 949 tUSDC, Long YES at 0.520): 700 claims admits 175 today; the planner gives add **206.12 tUSDC** (full backing would be 364; margin slack alone suggested 67.33, which the engine halves to 350 claims). 400 claims: add **47.67 tUSDC**. About 350 ms per simulation.
+- Commits: none (owner has not asked).
+- Tests (command → exit code):
+  - `node --import tsx --test tests/solana-collateral-topup.test.mjs` (frontend) → 0, 10/10 (written first; failed on the missing module)
+  - `npm run test:unit` (frontend) → 0, 197/197
+  - `npx tsc --noEmit` (frontend) → 0; `npm run typecheck:solana` → 9 errors, all pre-existing (resolution/oracle screens, EVM-only Privy and server files, `markets-index` SpotSnapshot); none in the ticket or the new modules
+  - `npm test` (solana/scripts/devnet) → 0, 14/14 router tests; `tsc --noEmit` → 0
+  - `npm test` (packages/pricefeed) → 0, 468/468 (includes 5 new `dex-confirm` tests)
+- Standing suite (TESTING.md): EVM not run (EVM tree untouched) · reference: Python audit still fails on missing numpy (pre-existing environment issue) · Rust not run (no program change) · browser: **unverified (no wallet)**. The app was restarted (`frontend/scripts/solana-devnet-app.sh`, which also restarted the indexer) and serves the new module.
+- Real vs mock: top-up planner unit tests use an engine model with hand-checked numbers (mock). The devnet simulation of the planner against the live engine is real (read-only). No transaction was sent.
+- Spec deltas added/changed: none (UI-only; the engine decides admission, and amounts come from its preview).
+- Open questions / blocked on: the owner's click-through of a leveraged buy and of a 700-claim increase with their wallet; spot-price reference (flat chart); RPC key rotation; Render access.
+- Next turn: owner's first top-up trade through the app (confirm deposit → allocate → place_order on chain and in the indexer); restart router 18999.
+
+### 2026-12-06 agent — CP14 (pipeline: services router, indexer resilience, spot centre follows demand)
+- Did: services router 18999 restarted on the new code. The indexer (`solana/indexer/src/recover.ts`, used by `main.ts`) now reopens its chain source after network or HTTP 429/5xx RPC failures instead of exiting; other failures still stop it. Live: restarted router 18998 under it; it logged "RPC unavailable … reopening" twice and resumed as the same process, with the API up throughout. Spot maker (owner chose option A): `spot-follow` (`packages/pricefeed/src/native/spot-follow.ts`, `solana-ops.ts`, `services.sh`). Every 60 s the centre moves with net YES demand: spot maker YES−NO plus the perp makers' positions. Monad maker parity: 4 ticks per 100 claims, at most 10 a round, range 30–970. State in `<stateDir>/spot-follow.json`. Live first round: perp makers −196.148 claims (baseline), fair 0.500, quotes posted. The keeper runs inside market-ops; `keeper.log` is stale. Spot ws errors were from the old hung process only.
+- Tests: `solana/indexer npm test` → 0 (51 pass, 5 skipped); pricefeed build → 0, `spot-follow.test.js` 1/1.
+- Real vs mock: all checks above are live on devnet except the two unit tests.
+- Next: the owner buys or sells YES and watches spot fair → INDEX → perp quotes → chart move; tune STEP_TICKS/PER_LOTS if too slow.
+
+### 2026-12-06 agent — CP14 (502 again: public getBlock rate limit)
+- Cause: the private RPC refuses `getBlock` (-32011, no history), so the app's block-pinned reads go to the public devnet RPC. That RPC answered our IP with HTTP 429 on every `getBlock` while the indexer shared it, so single calls took 7–65 s and the app proxy's 15 s limit returned 502.
+- Fix (`solana/scripts/devnet/src/router-queue.ts`, `rpc-router.ts`):
+  - A confirmed `getBlock` at a slot at or below the latest finalized slot (polled from the private RPC every 2 s) is cached as final.
+  - After a 429, bulk history (indexer) waits 10 s and interactive calls (app) go first.
+  - Upstream calls over 5 s are logged as "slow".
+- Live: proxy `getBlock` at a finalized slot answered in 0.19 s, 0.23 s, then 0.005 s (cached). Both routers restarted.
+- Tests: `node --import tsx --test test/router.test.ts` → 0 (16/16); devnet tool tsc → 0.
+- Still needed: a history-capable RPC. The public RPC's per-IP limit remains the ceiling.
+
+### 2026-12-06 agent — CP14 (history RPC: Helius devnet)
+- OrbitFlare docs: "Devnet is not archived", so the private RPC refuses `getBlock` (-32011) on every plan. A Helius devnet key (owner-provided, free tier) served `getBlock` back to 31 Oct, `getSignaturesForAddress` past the deploy slot, and `getTransaction` at about 0.4 s each.
+- `rpc-router.ts`: history methods go to `SOLANA_HISTORY_RPC` (root .env, never logged), falling back to the public devnet RPC on error. Genesis is checked at start. Live after the restart: history 52/min, public 0; app-path `getBlock` 0.37–1.6 s; indexer applying rounds.
+- Owner: rotate the key that was pasted in chat; free tier is 1M credits/month against our ~3M of history, so Developer ($49) for continuous use.
+
 ### <YYYY-MM-DD> <who> — <checkpoint(s)>
 - Did: <what changed>
 - Commits: <sha …>

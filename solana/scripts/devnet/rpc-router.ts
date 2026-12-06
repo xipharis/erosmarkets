@@ -3,11 +3,17 @@
 // The private RPC (SOLANA_NATIVE_RPC in the root .env) serves current state but no transaction history; the public
 // devnet RPC serves history but answers bursts with HTTP 429. The router sends history methods to the public RPC
 // (queued, at most HISTORY_CONCURRENCY in flight, retrying 429 with backoff) and everything else to the private RPC.
+// Queue, retry and cache policy: src/router-queue.ts (interactive calls first, no slot held while backing off,
+// finalized block headers cached).
 // Both upstreams must report the devnet genesis hash at start. It listens on 127.0.0.1 only and never logs the
 // private URL (it may carry an API key).
 import { createServer } from 'node:http';
 import { parseArgs } from 'node:util';
-import { loadDotEnv } from './src/env.ts';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { address, getAddressEncoder, getProgramDerivedAddress } from '@solana/kit';
+import { REPO, loadDotEnv } from './src/env.ts';
+import { BlockCache, HistoryGate, ProgramDataCache, answer, forward, priorityOf, type Call, type Priority } from './src/router-queue.ts';
 
 const DEVNET_GENESIS = 'EtWTRABZaYq6iMfeYKouRu166VU2xqa1wcaWoxPkrZBG';
 const PUBLIC = 'https://api.devnet.solana.com';
@@ -15,50 +21,55 @@ const HISTORY = new Set(['getTransaction', 'getSignaturesForAddress', 'getBlock'
   'getFirstAvailableBlock', 'getConfirmedTransaction', 'getConfirmedSignaturesForAddress2', 'getConfirmedBlock']);
 const HISTORY_CONCURRENCY = 2;
 
-const { values } = parseArgs({ options: { port: { type: 'string', default: '18999' } } });
+const { values } = parseArgs({ options: { port: { type: 'string', default: '18999' },
+  manifest: { type: 'string', default: join(REPO, 'tmp/devnet/devnet/public-manifest.solana.json') } } });
 const priv = process.env.SOLANA_NATIVE_RPC ?? loadDotEnv().SOLANA_NATIVE_RPC;
+// History-capable devnet RPC (SOLANA_HISTORY_RPC in the root .env, e.g. Helius; never logged). The private RPC serves no
+// history on devnet. Without it, history goes to the public devnet RPC, which rate-limits our IP (HTTP 429).
+const historyRpc = process.env.SOLANA_HISTORY_RPC ?? loadDotEnv().SOLANA_HISTORY_RPC;
 if (!priv) throw new Error('SOLANA_NATIVE_RPC is not set (root .env)');
 
-type Call = { method?: string; params?: unknown[] };
 /** getSignatureStatuses with searchTransactionHistory needs history too. */
 const needsHistory = (c: Call) => HISTORY.has(c.method ?? '') ||
   (c.method === 'getSignatureStatuses' && (c.params?.[1] as { searchTransactionHistory?: boolean } | undefined)?.searchTransactionHistory === true);
 
-const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
-let inFlight = 0; const waiting: (() => void)[] = [];
-async function slot() { if (inFlight < HISTORY_CONCURRENCY) { inFlight++; return; } await new Promise<void>((r) => waiting.push(r)); inFlight++; }
-function release() { inFlight--; waiting.shift()?.(); }
+// The latest finalized slot, from the private RPC every 2 s: confirmed blocks at or below it are cached as final.
+let finalizedSlot: number | undefined;
+const gate = new HistoryGate(HISTORY_CONCURRENCY), blocks = new BlockCache(4_096, () => finalizedSlot);
+const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
+// A hung upstream connection must not hold a history slot forever: 20 s per attempt.
+const upstream = async (url: string, body: string) => {
+  const res = await fetch(url, { method: 'POST', headers: { 'content-type': 'application/json' }, body, signal: AbortSignal.timeout(20_000) });
+  return { status: res.status, text: await res.text() };
+};
+const send = (url: string, body: string, history: boolean, priority: Priority) =>
+  forward({ fetch: upstream, sleep, gate: history ? gate : undefined }, url, body, priority);
 
-async function forward(url: string, body: string, history: boolean): Promise<{ status: number; text: string }> {
-  if (history) await slot();
-  try {
-    for (let attempt = 0; ; attempt++) {
-      // A hung upstream connection must not hold a history slot forever: 20 s per attempt, network errors retried.
-      let res: Response, text: string;
-      try {
-        res = await fetch(url, { method: 'POST', headers: { 'content-type': 'application/json' }, body, signal: AbortSignal.timeout(20_000) });
-        text = await res.text();
-      } catch (e) {
-        if (attempt < 4) { await sleep(500 * 2 ** attempt); continue; }
-        throw e;
-      }
-      if (res.status === 429 && attempt < 8) { await sleep(Math.min(500 * 2 ** attempt, 15_000)); continue; }
-      // The finalized slot comes from the private RPC; the public RPC can be a moment behind it ("Block not available",
-      // -32004; "slot skipped or missing", -32007 is final and passed through).
-      if (history && res.status === 200 && /"code":\s*-32004/.test(text) && attempt < 6) { await sleep(1_000); continue; }
-      return { status: res.status, text };
-    }
-  } finally { if (history) release(); }
-}
+// Program data of the manifest's programs (see ProgramDataCache): probe on the private RPC, full reads from the public
+// RPC with a long timeout (a 2.3 MB read takes ~17 s there and never finishes on the private RPC).
+const LOADER = address('BPFLoaderUpgradeab1e11111111111111111111111');
+const programs = Object.values((JSON.parse(readFileSync(values.manifest!, 'utf8')) as { programs: Record<string, { address: string }> }).programs);
+const programData = new ProgramDataCache(
+  await Promise.all(programs.map(async (p) => (await getProgramDerivedAddress({ programAddress: LOADER, seeds: [getAddressEncoder().encode(address(p.address))] }))[0] as string)),
+  async (body) => { const r = await send(priv, body, false, 'interactive'); if (r.status !== 200) throw new Error(`HTTP ${r.status}`); return r.text; },
+  async (body) => {
+    const r = await forward({ fetch: async (url, b) => { const res = await fetch(url, { method: 'POST', headers: { 'content-type': 'application/json' }, body: b, signal: AbortSignal.timeout(90_000) }); return { status: res.status, text: await res.text() }; },
+      sleep, gate: undefined }, PUBLIC, body, 'interactive');
+    if (r.status !== 200) throw new Error(`HTTP ${r.status}`);
+    return r.text;
+  });
 
 async function genesis(url: string) {
-  const r = await forward(url, JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'getGenesisHash' }), url === PUBLIC);
+  const r = await send(url, JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'getGenesisHash' }), url === PUBLIC, 'interactive');
   return (JSON.parse(r.text) as { result?: string }).result;
 }
-for (const [name, url] of [['private', priv], ['public', PUBLIC]] as const)
-  if (await genesis(url) !== DEVNET_GENESIS) throw new Error(`${name} RPC is not devnet; refusing`);
+for (const [name, url] of [['private', priv], ['public', PUBLIC], ...(historyRpc ? [['history', historyRpc]] : [])] as const)
+  if (await genesis(url!) !== DEVNET_GENESIS) throw new Error(`${name} RPC is not devnet; refusing`);
 
-let counts = { private: 0, public: 0 };
+let counts = { private: 0, public: 0, history: 0, cached: 0 };
+/** One line per failed request: which upstream, which methods, what failed and after how long. Never the URL. */
+const failure = (upstream: string, methods: string, what: string, started: number) =>
+  console.log(JSON.stringify({ at: new Date().toISOString(), failed: upstream, methods, what, ms: Date.now() - started }));
 createServer((req, res) => {
   if (req.method !== 'POST') { res.writeHead(405).end(); return; }
   const chunks: Buffer[] = [];
@@ -67,9 +78,32 @@ createServer((req, res) => {
     const body = Buffer.concat(chunks).toString();
     try {
       const parsed = JSON.parse(body) as Call | Call[];
-      const history = (Array.isArray(parsed) ? parsed : [parsed]).some(needsHistory);
-      counts[history ? 'public' : 'private']++;
-      const r = await forward(history ? PUBLIC : priv, body, history);
+      // Per call, also inside batches (the app's proxy always sends batches): cached block headers and program data.
+      const local = async (c: Call) => { const hit = blocks.get(c) ?? await programData.serve(c); if (hit !== undefined) counts.cached++; return hit; };
+      const r = await answer(parsed, local, async (rest) => {
+        const calls = JSON.parse(rest) as Call | Call[], list = Array.isArray(calls) ? calls : [calls];
+        const history = list.some(needsHistory), upstreamName = history ? (historyRpc ? 'history' : 'public') : 'private';
+        counts[upstreamName]++;
+        const started = Date.now(), methods = [...new Set(list.map((c) => c.method ?? '?'))].join(',');
+        let out: { status: number; text: string };
+        try {
+          // History: the history RPC first; on a network error or non-200 answer, the public devnet RPC.
+          if (history && historyRpc) {
+            try { out = await send(historyRpc, rest, false, priorityOf(list)); if (out.status !== 200) throw new Error(`HTTP ${out.status}`); }
+            catch (e) { failure('history', methods, e instanceof Error ? e.message.replace(/https?:\/\/\S+/g, '<url>') : 'error', started); out = await send(PUBLIC, rest, true, priorityOf(list)); }
+          } else out = await send(history ? PUBLIC : priv, rest, history, priorityOf(list));
+        }
+        catch (e) { failure(upstreamName, methods, e instanceof Error ? e.name : 'error', started); throw e; }
+        if (Date.now() - started > 5_000) console.log(JSON.stringify({ at: new Date().toISOString(), slow: upstreamName, methods, calls: list.length, bytes: out.text.length, ms: Date.now() - started }));
+        if (out.status !== 200) failure(upstreamName, methods, `HTTP ${out.status}`, started);
+        else {
+          let replies: unknown;
+          try { replies = JSON.parse(out.text); } catch { replies = undefined; }
+          const byId = new Map((Array.isArray(replies) ? replies : [replies]).map((x) => [(x as { id?: unknown })?.id, x]));
+          for (const c of list) if (byId.has(c.id)) blocks.put(c, JSON.stringify(byId.get(c.id)));
+        }
+        return out;
+      });
       res.writeHead(r.status, { 'content-type': 'application/json' }).end(r.text);
     } catch (e) {
       // Upstream detail can name the private URL: return a generic error.
@@ -78,4 +112,14 @@ createServer((req, res) => {
     }
   });
 }).listen(Number(values.port), '127.0.0.1', () => console.log(`rpc-router on http://127.0.0.1:${values.port} (devnet; history → public, rest → private)`));
-setInterval(() => { console.log(JSON.stringify({ at: new Date().toISOString(), ...counts })); counts = { private: 0, public: 0 }; }, 60_000);
+const warmStart = Date.now();
+void programData.warm().then(() => console.log(JSON.stringify({ at: new Date().toISOString(), programData: 'warm', programs: programData.addresses.length, ms: Date.now() - warmStart })));
+setInterval(() => { console.log(JSON.stringify({ at: new Date().toISOString(), ...counts })); counts = { private: 0, public: 0, history: 0, cached: 0 }; }, 60_000);
+const pollFinalized = async () => {
+  try {
+    const r = await upstream(priv!, JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'getSlot', params: [{ commitment: 'finalized' }] }));
+    const slot = (JSON.parse(r.text) as { result?: unknown }).result;
+    if (typeof slot === 'number' && (finalizedSlot === undefined || slot > finalizedSlot)) finalizedSlot = slot;
+  } catch { /* keep the last known slot */ }
+};
+void pollFinalized(); setInterval(() => void pollFinalized(), 2_000).unref();

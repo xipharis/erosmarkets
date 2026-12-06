@@ -187,9 +187,32 @@ export class DexChain {
     const { tx, block } = await this.transaction(payer.publicKey, instructions);
     tx.sign([payer, ...extra]);
     const signature = await this.rpc.sendTransaction(tx, { preflightCommitment: 'confirmed' });
-    const receipt = await this.rpc.confirmTransaction({ ...block, signature }, 'confirmed');
-    if (receipt.value.err) throw new Error('Transaction failed ' + signature + ' ' + JSON.stringify(receipt.value.err));
-    return signature;
+    return confirmByPolling(this.rpc, signature, block.lastValidBlockHeight);
+  }
+}
+
+type StatusRpc = {
+  getSignatureStatuses(signatures: string[]): Promise<{ value: ({ err: unknown; confirmationStatus?: string } | null)[] }>;
+  getBlockHeight(commitment?: 'confirmed'): Promise<number>;
+};
+
+/** Confirm over HTTP only (CP14): web3.js `confirmTransaction` waits on a websocket at the RPC port + 1, which an
+ *  HTTP-only endpoint (the devnet RPC router) never serves, so landed transactions were reported expired. Polls the
+ *  signature status until confirmed or until the blockhash's last valid height passes, then reads the status once more. */
+export async function confirmByPolling(rpc: StatusRpc, signature: string, lastValidBlockHeight: number,
+  sleep: (ms: number) => Promise<void> = ms => new Promise(r => setTimeout(r, ms))): Promise<string> {
+  const settled = async () => {
+    const [status] = (await rpc.getSignatureStatuses([signature])).value;
+    if (status?.err) throw new Error('Transaction failed ' + signature + ' ' + JSON.stringify(status.err));
+    return status?.confirmationStatus === 'confirmed' || status?.confirmationStatus === 'finalized';
+  };
+  for (;;) {
+    if (await settled()) return signature;
+    if (await rpc.getBlockHeight('confirmed') > lastValidBlockHeight) {
+      if (await settled()) return signature;
+      throw new Error(`Signature ${signature} has expired: block height exceeded.`);
+    }
+    await sleep(500);
   }
 }
 export type EngineState = Awaited<ReturnType<DexChain['engineState']>>;

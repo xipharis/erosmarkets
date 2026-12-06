@@ -142,6 +142,28 @@ export class SpotDesk {
     return transactions;
   }
 
+  /** YES minus NO this maker holds (lots): wallet, free on its seats and locked in its asks (CP14 spot-follow). */
+  async heldNetLots() {
+    const c = this.chain, owner = this.owner.publicKey, vault = await c.vaultState(), registered = await c.registered();
+    const indexer = await this.sdk.program.account.openOrdersIndexer.fetchNullable(this.sdk.findOpenOrdersIndexer(owner));
+    const addresses = indexer?.addresses ?? [];
+    const rows = addresses.length ? await this.sdk.program.account.openOrdersAccount.fetchMultiple(addresses) : [];
+    const held: Record<'yes' | 'no', bigint> = { yes: 0n, no: 0n };
+    for (const outcome of ['yes', 'no'] as const) {
+      const key = registered[outcome], m = await this.market(key, c[outcome], vault.collateral);
+      const wallet = await c.rpc.getTokenAccountBalance(getAssociatedTokenAddressSync(m.baseMint, owner), 'confirmed')
+        .then(r => BigInt(r.value.amount)).catch(() => 0n);
+      let native = wallet;
+      rows.forEach(row => {
+        if (!row || !row.owner.equals(owner)) throw new Error('OPEN_ORDERS_IDENTITY_MISMATCH');
+        if (row.market.equals(key)) native += BigInt(row.position.baseFreeNative.toString())
+          + BigInt(row.position.asksBaseLots.toString()) * BigInt(m.baseLotSize.toString());
+      });
+      held[outcome] = native / BigInt(m.baseLotSize.toString()); // base lot = 0.001 claim (checkNativeMarket)
+    }
+    return held.yes - held.no;
+  }
+
   async crank() {
     const c = this.chain, vault = await c.vaultState(), registered = await c.registered();
     const signatures: string[] = [];
