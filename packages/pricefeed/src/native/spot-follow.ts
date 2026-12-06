@@ -3,7 +3,9 @@
 // what our makers hold, in lots (0.001 claim): the spot maker's YES minus NO tokens (spot fills), plus the perp makers'
 // combined position (perp fills, which the Monad maker never saw). When others buy YES our makers hold less YES, so
 // demand = previous holding − current holding. The centre moves STEP ticks per PER_LOTS of demand (half away from zero),
-// at most MAX_MOVE per round, within [MIN_TICK, 1000 − MIN_TICK]. Integer arithmetic only.
+// at most MAX_MOVE per round, within [MIN_TICK, 1000 − MIN_TICK]. Demand worth less than a tick is not dropped: the
+// unspent part carries to the next round (kept as lots × STEP, so nothing is rounded twice), bounded by one round's
+// maximum move so a centre held at the range edge cannot store up unlimited pressure. Integer arithmetic only.
 import { existsSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { address, appendTransactionMessageInstruction, compileTransaction, createNoopSigner, createSolanaRpc, createTransactionMessage,
   getAddressEncoder, getBase64EncodedWireTransaction, getProgramDerivedAddress, pipe, setTransactionMessageFeePayerSigner,
@@ -11,28 +13,32 @@ import { address, appendTransactionMessageInstruction, compileTransaction, creat
 import * as engine from '@eros/solana-clients/engine';
 
 export type FollowPolicy = { openTick: bigint; stepTicks: bigint; perLots: bigint; maxMoveTicks: bigint; minTick: bigint };
-export type FollowState = { fair: bigint; heldLots: bigint };
+export type FollowState = { fair: bigint; heldLots: bigint; carry?: bigint };
 
 const divRound = (a: bigint, b: bigint) => { const q = (2n * (a < 0n ? -a : a) + b) / (2n * b); return a < 0n ? -q : q; };
 
 /** The next centre; a first round (no state) starts at the opening tick and records the current holding. */
-export function nextFair(prev: FollowState | undefined, heldLots: bigint, p: FollowPolicy): FollowState & { demandLots: bigint; move: bigint } {
-  if (!prev) return { fair: p.openTick, heldLots, demandLots: 0n, move: 0n };
+export function nextFair(prev: FollowState | undefined, heldLots: bigint, p: FollowPolicy): Required<FollowState> & { demandLots: bigint; move: bigint } {
+  if (!prev) return { fair: p.openTick, heldLots, carry: 0n, demandLots: 0n, move: 0n };
   const demandLots = prev.heldLots - heldLots;
-  let move = divRound(demandLots * p.stepTicks, p.perLots);
+  const pending = (prev.carry ?? 0n) + demandLots * p.stepTicks;   // in lots × STEP; one tick is PER_LOTS of these
+  let move = divRound(pending, p.perLots);
   if (move > p.maxMoveTicks) move = p.maxMoveTicks; else if (move < -p.maxMoveTicks) move = -p.maxMoveTicks;
   let fair = prev.fair + move;
   if (fair < p.minTick) fair = p.minTick; else if (fair > 1000n - p.minTick) fair = 1000n - p.minTick;
-  return { fair, heldLots, demandLots, move: fair - prev.fair };
+  const bound = p.maxMoveTicks * p.perLots;
+  let carry = pending - (fair - prev.fair) * p.perLots;
+  if (carry > bound) carry = bound; else if (carry < -bound) carry = -bound;
+  return { fair, heldLots, carry, demandLots, move: fair - prev.fair };
 }
 
 export function loadFollow(file: string): FollowState | undefined {
   if (!existsSync(file)) return undefined;
-  const s = JSON.parse(readFileSync(file, 'utf8')) as { fair: string; heldLots: string };
-  return { fair: BigInt(s.fair), heldLots: BigInt(s.heldLots) };
+  const s = JSON.parse(readFileSync(file, 'utf8')) as { fair: string; heldLots: string; carry?: string };
+  return { fair: BigInt(s.fair), heldLots: BigInt(s.heldLots), carry: BigInt(s.carry ?? '0') };
 }
 export function saveFollow(file: string, s: FollowState) {
-  writeFileSync(file + '.tmp', JSON.stringify({ fair: s.fair.toString(), heldLots: s.heldLots.toString() }) + '\n', { mode: 0o600 });
+  writeFileSync(file + '.tmp', JSON.stringify({ fair: s.fair.toString(), heldLots: s.heldLots.toString(), carry: (s.carry ?? 0n).toString() }) + '\n', { mode: 0o600 });
   renameSync(file + '.tmp', file);
 }
 

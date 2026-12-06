@@ -19,7 +19,12 @@ const DEVNET_GENESIS = 'EtWTRABZaYq6iMfeYKouRu166VU2xqa1wcaWoxPkrZBG';
 const PUBLIC = 'https://api.devnet.solana.com';
 const HISTORY = new Set(['getTransaction', 'getSignaturesForAddress', 'getBlock', 'getBlocks', 'getBlocksWithLimit',
   'getFirstAvailableBlock', 'getConfirmedTransaction', 'getConfirmedSignaturesForAddress2', 'getConfirmedBlock']);
-const HISTORY_CONCURRENCY = 2;
+// History calls in flight upstream. 4 at ~0.35 s each is about a free-tier key's rate; a paid plan can raise it.
+const HISTORY_CONCURRENCY = (() => {
+  const n = Number(process.env.ROUTER_HISTORY_CONCURRENCY ?? 4);
+  if (!Number.isSafeInteger(n) || n < 1 || n > 32) throw new Error('ROUTER_HISTORY_CONCURRENCY must be 1..32');
+  return n;
+})();
 
 const { values } = parseArgs({ options: { port: { type: 'string', default: '18999' },
   manifest: { type: 'string', default: join(REPO, 'tmp/devnet/devnet/public-manifest.solana.json') } } });

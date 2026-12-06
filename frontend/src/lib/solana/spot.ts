@@ -30,6 +30,8 @@ export type { Outcome };
 export type SolanaSpotOrder = { id: bigint; outcome: Outcome; isBuy: boolean; tick: number; lots: bigint };
 export type { SolanaDex };
 export type SolanaSpotSnapshot = Omit<SpotSnapshot, "orders"> & { orders?: SolanaSpotOrder[]; dex?: SolanaDex };
+/** The name shared components import from `@/lib/spot`, which the Solana build resolves to this module. */
+export type { SolanaSpotSnapshot as SpotSnapshot };
 
 const MAX_U256 = (1n << 256n) - 1n;
 const pda = async (program: Address, ...seeds: (string | Uint8Array)[]) => (await getProgramDerivedAddress({ programAddress: program, seeds }))[0];

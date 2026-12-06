@@ -26,6 +26,8 @@ export const chainCopy = { network: "Monad testnet", gas: "MON", testGas: "test 
   contracts: "contracts", networkDetail: "Monad testnet (chain ID 10143)", explorerHost: "testnet.monadscan.com",
   firstTradeGas: " 0.2 MON covers a first funded trade.", mainnetGasNote: "Mainnet MON cannot pay testnet gas." };
 export const LOG_BLOCK_CAP = 100n;
+/** Contract state can be read at a past block (archive `eth_call`). */
+export const readsPastState = true;
 
 export const explorerAddress = (a: string) => `${EXPLORER_URL}/address/${a}`;
 export const explorerTx = (h: string) => `${EXPLORER_URL}/tx/${h}`;

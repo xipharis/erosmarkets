@@ -19,3 +19,14 @@ test('the centre follows the owner journey: buy 175 YES on the perp, then sell 1
   assert.equal(nextFair({ fair: 500n, heldLots: 0n }, -12_500n, p).move, 1n);  // 0.5 tick rounds away from zero
   assert.equal(nextFair({ fair: 500n, heldLots: 0n }, 12_500n, p).move, -1n);
 });
+
+test('small demand is carried between rounds: five 5-claim YES buys (0.2 tick each) move the centre one tick, not zero', () => {
+  let s = nextFair(undefined, 0n, p);
+  const moves: bigint[] = [];
+  for (let i = 1n; i <= 5n; i++) { s = nextFair(s, -5_000n * i, p); moves.push(s.move); }
+  // Cumulative 0.2, 0.4, 0.6 → 1 tick (half away from zero), then the −0.4 carry absorbs the next two 0.2s.
+  assert.deepEqual(moves, [0n, 0n, 1n, 0n, 0n]);
+  assert.equal(s.fair, 501n);
+  // 25 claims in total is exactly 1 tick (4 per 100): nothing left over.
+  assert.equal(s.carry, 0n);
+});

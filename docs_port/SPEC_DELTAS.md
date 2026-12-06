@@ -585,3 +585,14 @@ Status values: `proposed` (chosen by the agent, conservative, no approval needed
 - **Spec:** `risk_spec.md` §preview (`previewAccount` returns usable release atoms) holds at the client API; on chain the field is a separate, chunked view. Economics, the release decision and rounding are unchanged.
 - **Tests:** `g3_guarded_release_cannot_bypass_risk_decision` (CP14: the search run three steps per call gives 0 for an account at exactly IM and, for a fully backed short, an amount that `release` accepts while one more atom is rejected), `views_answer_through_simulation_across_the_lifecycle` (CP14: `view_usable_release` equals the native search on the same bytes), `every_instruction_fits_and_matches_the_snapshot` (CP14: `view_usable_release (leveraged, max steps)` runs all 16 steps within the 10% headroom), and R11 `--scenario liquidation` (CP14: makers keep quoting and the keeper liquidates).
 - **Approval:** **yes**. The owner approved the resumable view (option "cursor view") on 2026-12-06. **Status:** approved.
+
+### SD-47 · A wallet may set its own fee on a Solana transaction
+- **EVM:** the app's wallet safety (`lib/wallet-safety.ts`) sends only the call it built; the wallet chooses gas outside the calldata.
+- **Solana (`frontend/src/lib/solana/wallet-safety.ts` `assertWalletKeptMessage`, `send.ts`, CP14):** the fee is part of the signed message (Compute Budget instructions), and Solflare rewrites it before signing; when no price was stated it also inserted one. The byte-identical rule therefore refused every Solflare transaction ("The wallet changed the transaction"). Now:
+  - every transaction states its compute-unit price, 0 included, next to its limit;
+  - the wallet's signed version is accepted only when it has the same version, header, static accounts, lookups, blockhash and instruction list, every non-Compute-Budget instruction is byte-identical, and each Compute Budget instruction keeps its kind (SetComputeUnitLimit or SetComputeUnitPrice) and changes only its value;
+  - the bytes the wallet signed are broadcast, and finality is checked against that message;
+  - a refusal names what changed (instruction added or removed, fee payer, blockhash, accounts, or the changed program's instruction).
+- **Spec:** no economic change. The user pays the fee their own wallet chose; the Eros instructions are unchanged byte for byte.
+- **Tests:** `wallet_set_priority_fee_is_sent_and_recognised_at_finality` (CP14: real validator, fee = 5,000 + limit lamports at 1,000,000 micro-lamports), with `frontend/tests/solana-wallet-safety.test.mjs` (fee-only edit accepted; another order, a changed budget kind and a dropped budget instruction refused) and the base-fee test in `frontend/tests/solana-send.test.mjs` (the zero price is stated).
+- **Approval:** **yes**. The owner chose "allow fee-only edits" on 2026-12-07. **Status:** approved.

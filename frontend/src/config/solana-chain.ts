@@ -14,6 +14,8 @@ if (!Number.isSafeInteger(SOLANA_CHAIN_LABEL) || SOLANA_CHAIN_LABEL < 0 || SOLAN
 export const chain = { id: SOLANA_CHAIN_LABEL, name: manifest.cluster === "devnet" ? "Solana devnet" : "Solana localnet", cluster: `solana:${manifest.cluster}` } as const;
 /** No log-range cap applies: Solana history comes from the indexer. Kept for the shared import. */
 export const LOG_BLOCK_CAP = 100n;
+/** Solana RPCs serve only current account state (a slot is a minimum, never a past state). */
+export const readsPastState = false;
 export const explorerAddress = (a: string) => solanaLinks().address(a);
 export const explorerTx = (h: string) => solanaLinks().tx(h);
 /** The network name shown in the header and footer. */

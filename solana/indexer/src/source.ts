@@ -22,6 +22,13 @@ const READ_ONLY_BUDGET = { computeUnitMarginBps: 0n, maxPriorityFeeMicroLamports
 export const CONSUMER = 'cp11-indexer'
 /** How long a restarted indexer waits for a crashed worker's journal lease (CP10: 30 s) to expire, and how often it checks. */
 const LEASE_WAIT_MS = 45_000, LEASE_POLL_MS = 1_000
+/** History reads in flight during a back-fill (receipts ahead of delivery, blocks per round). The RPC router's own gate
+ * (ROUTER_HISTORY_CONCURRENCY) bounds what reaches the provider. */
+const FETCH_CONCURRENCY = (() => {
+  const n = Number(process.env.INDEXER_FETCH_CONCURRENCY ?? 8)
+  if (!Number.isSafeInteger(n) || n < 1 || n > 64) throw new Error('INDEXER_FETCH_CONCURRENCY must be 1..64')
+  return n
+})()
 
 const json = (v: unknown) => JSON.stringify(v, (_, x) => (typeof x === 'bigint' ? x.toString() : x))
 
@@ -85,7 +92,7 @@ export class ChainSource {
     const journal = new SolanaTxJournal({ path: config.journalPath, identity: { genesisHash: manifest.genesisHash, role: CONSUMER, payer: READ_ONLY }, budget: READ_ONLY_BUDGET })
     const programs = [want.engine, want.oracle, want.venue]
     const scanners = programs.map((p, i) => new ProgramEventScanner({
-      rpc, chain, journal, programAddress: address(p), consumer: CONSUMER,
+      rpc, chain, journal, programAddress: address(p), consumer: CONSUMER, fetchConcurrency: FETCH_CONCURRENCY,
       startSlot: BigInt(start ?? manifest.programs[(['engine', 'oracle', 'venue'] as const)[i]!].deploySlot),
     }))
     return new ChainSource(rpc, start === undefined ? manifest : { ...manifest, deploySlot: String(start) } as SolanaManifest, env, journal, scanners, programs)
@@ -111,7 +118,8 @@ export class ChainSource {
     const chain = createSolanaChain({ rpcUrl: config.rpcUrl, signer: createNoopSigner(READ_ONLY), commitment: 'finalized' })
     const journal = new SolanaTxJournal({ path: config.journalPath, identity: { genesisHash, role: CONSUMER, payer: READ_ONLY }, budget: READ_ONLY_BUDGET })
     const list = [programs.engine, programs.oracle, programs.venue]
-    const scanners = list.map((p) => new ProgramEventScanner({ rpc, chain, journal, programAddress: address(p), consumer: CONSUMER, startSlot: BigInt(startSlot) }))
+    const scanners = list.map((p) => new ProgramEventScanner({ rpc, chain, journal, programAddress: address(p), consumer: CONSUMER, startSlot: BigInt(startSlot),
+      fetchConcurrency: FETCH_CONCURRENCY }))
     return new ChainSource(rpc, manifest, env, journal, scanners, list)
   }
 
@@ -126,9 +134,15 @@ export class ChainSource {
 
   private async decodeAll(raws: { signature: string; slot: number; raw: RawTransaction }[], commitment: 'confirmed' | 'finalized'): Promise<DecodedTransaction[]> {
     const out: DecodedTransaction[] = []
+    // Each distinct slot's block is read once, FETCH_CONCURRENCY at a time; decoding below stays in order.
     const bySlot = new Map<number, Map<string, number> | undefined>()
+    const slots = [...new Set(raws.map((r) => r.slot))]
+    for (let i = 0; i < slots.length; i += FETCH_CONCURRENCY) {
+      const batch = slots.slice(i, i + FETCH_CONCURRENCY)
+      const blocks = await Promise.all(batch.map((slot) => this.positions(slot, commitment)))
+      batch.forEach((slot, j) => bySlot.set(slot, blocks[j]))
+    }
     for (const r of raws) {
-      if (!bySlot.has(r.slot)) bySlot.set(r.slot, await this.positions(r.slot, commitment))
       const pos = bySlot.get(r.slot)?.get(r.signature)
       if (pos === undefined) {
         if (commitment === 'finalized') throw new Error(`indexer: finalized transaction ${r.signature} is not in its block`)

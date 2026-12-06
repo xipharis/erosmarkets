@@ -319,6 +319,44 @@ test('scanner_quiet_program_survives_pruning_without_missing_or_repeating_events
   } finally { journal.close(); await rm(f.directory, { recursive: true, force: true }); }
 });
 
+test('scanner_prefetches_receipts_but_delivers_in_order_and_stops_at_a_bad_one', async () => {
+  const f = await journalFixture();
+  const journal = new tx.SolanaTxJournal({ ...f, budget: TEST_BUDGET });
+  try {
+    const sigs: string[] = [];
+    for (const name of ['a', 'b', 'c', 'd', 'e', 'f']) sigs.push((await f.operation(name)).attempts[0].transaction.signature);
+    const slotOf = (sig: string) => 10n + BigInt(sigs.indexOf(sig));
+    const rpc = {
+      getGenesisHash: () => ({ send: async () => f.identity.genesisHash }),
+      getFirstAvailableBlock: () => ({ send: async () => 0n }), minimumLedgerSlot: () => ({ send: async () => 0n }),
+      getSlot: () => ({ send: async () => 100n }),
+      // Newest first, as the RPC lists them.
+      getSignaturesForAddress: () => ({ send: async () => [...sigs].reverse().map(signature => ({ signature, slot: slotOf(signature), err: null })) }),
+    } as unknown as tx.SolanaRpc;
+    let inFlight = 0, maxInFlight = 0, broken = sigs[3];
+    const receiptAt = async (sig: string) => {
+      inFlight++; maxInFlight = Math.max(maxInFlight, inFlight);
+      // Older transactions answer slowest, so an unordered delivery would show up.
+      await new Promise(ok => setTimeout(ok, 5 * (sigs.length - sigs.indexOf(sig))));
+      inFlight--;
+      return { block: sig === broken ? 999n : slotOf(sig), events: [{ programAddress: engine.EROS_ENGINE_PROGRAM_ADDRESS, name: 'Deposit' }] };
+    };
+    const scanner = () => new tx.ProgramEventScanner({ journal, rpc, chain: { receiptAt } as never, fetchConcurrency: 4,
+      programAddress: engine.EROS_ENGINE_PROGRAM_ADDRESS, consumer: 'prefetch', startSlot: 5n });
+    const seen: string[] = [];
+    const processor = async (batch: { signature: string }) => { seen.push(batch.signature); };
+    // The fourth transaction's receipt is from another slot: everything before it is delivered in order, then the scan stops.
+    await assert.rejects(scanner().scan(processor), /missing or changed slots/);
+    assert.deepEqual(seen, sigs.slice(0, 3));
+    assert.equal(scanner().cursor()?.signature, sigs[2]);
+    assert.ok(maxInFlight > 1 && maxInFlight <= 4, `receipts in flight: ${maxInFlight}`);
+    // Repaired, the retry delivers the rest once, still in order.
+    broken = '';
+    assert.equal((await scanner().scan(processor)).transactions, 3);
+    assert.deepEqual(seen, sigs);
+  } finally { journal.close(); await rm(f.directory, { recursive: true, force: true }); }
+});
+
 // This is the chain half of publisher recovery. A non-idempotent deposit makes
 // double application observable; W2 separately proves observation sequencing.
 test('publisher_recovery_and_scanner_resume_on_real_validator', { timeout: 600_000 }, async () => {

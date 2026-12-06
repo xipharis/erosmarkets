@@ -32,12 +32,15 @@ fi
 # The indexer starts from the manifest's deployment slots (its default); the local-validator supervisor's
 # --start-slot (first available block) does not apply to devnet. Restarted if it exits.
 node24="$root/packages/pricefeed/node_modules/node/bin/node"  # node:sqlite needs the pinned Node 24
-setsid bash -c 'cd "$1/solana/indexer"; while true; do
+# Its own process group, so the trap below stops the supervisor and the indexer together. macOS has no setsid(1);
+# Perl's POSIX::setsid makes the same call.
+new_session() { if command -v setsid >/dev/null; then exec setsid "$@"; else exec perl -MPOSIX -e 'POSIX::setsid(); exec @ARGV or die $!' "$@"; fi; }
+new_session bash -c 'cd "$1/solana/indexer"; while true; do
     "$2" --import tsx src/main.ts --rpc "$3" --manifest "$4/public-manifest.solana.json" --trust "$4/trust.json" \
       --chain-id "$5" --journal "$4/journal.sqlite" --db "$4/index.sqlite" --port "$6"
     echo "indexer exited with $? at $(date +%T); restarting"; sleep 5; done' _ "$root" "$node24" "$rpc" "$dev" "$label" "$port_indexer" > "$dev/indexer.log" 2>&1 &
 indexer=$!
-trap 'kill -- -$indexer 2>/dev/null' EXIT   # the supervisor's process group
+trap 'kill -- -$indexer 2>/dev/null' EXIT; trap 'exit 143' INT TERM   # the supervisor's process group
 # Test USDC for app users (CP14): the devnet faucet fee payer, if its key exists (outside the repository).
 faucet_key="${EROS_DEVNET_KEYS:-$HOME/keys/eros-devnet}/faucet-payer.json"
 faucet_env=(); [ -f "$faucet_key" ] && faucet_env=(SOLANA_DEVNET_FAUCET_KEYPAIR="$faucet_key")

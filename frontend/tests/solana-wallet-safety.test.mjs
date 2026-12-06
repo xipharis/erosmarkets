@@ -8,7 +8,9 @@ import {
   getTransactionEncoder, pipe, setTransactionMessageFeePayer, setTransactionMessageLifetimeUsingBlockhash,
   signTransaction, partiallySignTransaction, blockhash,
 } from '@solana/kit';
-import { COMPUTE_BUDGET_PROGRAM_ADDRESS as COMPUTE_BUDGET } from '@solana-program/compute-budget';
+import {
+  COMPUTE_BUDGET_PROGRAM_ADDRESS as COMPUTE_BUDGET, getSetComputeUnitLimitInstruction, getSetComputeUnitPriceInstruction,
+} from '@solana-program/compute-budget';
 // The CP09 localnet fixture manifest (the app's committed manifest is now devnet, CP14).
 import manifest from './fixtures/public-manifest.solana.localnet.json' with { type: 'json' };
 import {
@@ -20,11 +22,14 @@ const engine = manifest.programs.engine.address;
 const lifetime = { blockhash: blockhash('11111111111111111111111111111111'), lastValidBlockHeight: 10n };
 
 async function wire(payer, programs) {
+  return wireOf(payer, programs.map((programAddress) => ({ programAddress, accounts: [], data: new Uint8Array([1]) })));
+}
+async function wireOf(payer, instructions) {
   const message = pipe(
     createTransactionMessage({ version: 0 }),
     (m) => setTransactionMessageFeePayer(payer.address, m),
     (m) => setTransactionMessageLifetimeUsingBlockhash(lifetime, m),
-    (m) => appendTransactionMessageInstructions(programs.map((programAddress) => ({ programAddress, accounts: [], data: new Uint8Array([1]) })), m),
+    (m) => appendTransactionMessageInstructions(instructions, m),
   );
   return compileTransaction(message);
 }
@@ -59,7 +64,22 @@ test('a wallet may add its signature but must not change the message', async () 
 
   // The wallet returns a different transaction (an extra instruction) carrying a valid signature for it.
   const swapped = await signTransaction([payer.keyPair], await wire(payer, [engine, COMPUTE_BUDGET]));
-  assert.throws(() => assertWalletKeptMessage(sent, bytes(swapped)), /changed the transaction/i);
+  assert.throws(() => assertWalletKeptMessage(sent, bytes(swapped)),
+    /changed the transaction \(it added an instruction for the Compute Budget program\)/i);
+  // A wallet may set its own fee (Solflare rewrites the stated compute-unit price and limit; owner, 2026-12-07); the
+  // signed version is accepted only when nothing outside the Compute Budget values changed.
+  const order = { programAddress: engine, accounts: [], data: new Uint8Array([7, 7]) };
+  const budget = (units, microLamports) => [getSetComputeUnitLimitInstruction({ units }), getSetComputeUnitPriceInstruction({ microLamports })];
+  const priced = await wireOf(payer, [...budget(200_000, 0n), order]);
+  assertWalletKeptMessage(priced, bytes(await signTransaction([payer.keyPair], await wireOf(payer, [...budget(250_000, 5_000n), order]))));
+  // Anything else is still refused: another order, a budget instruction turned into a different kind, or one removed.
+  const otherOrder = await signTransaction([payer.keyPair], await wireOf(payer, [...budget(200_000, 0n), { ...order, data: new Uint8Array([7, 8]) }]));
+  assert.throws(() => assertWalletKeptMessage(priced, bytes(otherOrder)), new RegExp(`changed the instruction for program ${engine}`));
+  const swappedKind = await signTransaction([payer.keyPair], await wireOf(payer,
+    [getSetComputeUnitLimitInstruction({ units: 200_000 }), getSetComputeUnitLimitInstruction({ units: 1 }), order]));
+  assert.throws(() => assertWalletKeptMessage(priced, bytes(swappedKind)), /changed the instruction for the Compute Budget program/i);
+  const dropped = await signTransaction([payer.keyPair], await wireOf(payer, [getSetComputeUnitLimitInstruction({ units: 200_000 }), order]));
+  assert.throws(() => assertWalletKeptMessage(priced, bytes(dropped)), /removed an instruction for the Compute Budget program/i);
   // Unsigned (the wallet declined silently) is not accepted either.
   const unsigned = await partiallySignTransaction([], sent);
   assert.throws(() => assertWalletKeptMessage(sent, bytes(unsigned)), /not signed/i);

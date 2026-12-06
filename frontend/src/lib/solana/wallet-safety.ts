@@ -4,7 +4,7 @@
 // message it was given. `runWalletCalls` from the EVM module is chain-neutral and is reused unchanged.
 import {
   getCompiledTransactionMessageDecoder, getTransactionDecoder, getTransactionEncoder,
-  type Transaction,
+  type ReadonlyUint8Array, type Transaction,
 } from "@solana/kit";
 import { COMPUTE_BUDGET_PROGRAM_ADDRESS } from "@solana-program/compute-budget";
 import { SYSTEM_PROGRAM_ADDRESS } from "@solana-program/system";
@@ -52,15 +52,60 @@ export function assertAllowedPrograms(wire: Uint8Array, allowed: ReadonlySet<str
   return keys;
 }
 
-/** The wallet may only add signatures: the message must be byte-identical and the fee payer must have signed. */
+/** The wallet may add signatures and set its own fee, nothing else: the message must be byte-identical except for the
+ * values of Compute Budget instructions the app already placed (owner, 2026-12-07: Solflare rewrites the stated
+ * compute-unit price/limit before signing). The fee payer must have signed. */
 export function assertWalletKeptMessage(sent: Transaction, signedWire: Uint8Array) {
   const signed = getTransactionDecoder().decode(signedWire);
   const a = sent.messageBytes, b = signed.messageBytes;
   if (a.length !== b.length || a.some((x, i) => x !== b[i])) {
-    throw new Error("The wallet changed the transaction. It was not sent.");
+    let change: string | null | undefined;
+    try { change = messageChange(a, b); } catch { change = undefined; }
+    if (change !== null) throw new Error(`The wallet changed the transaction${change ? ` (${change})` : ""}. It was not sent.`);
   }
   const payer = Object.keys(sent.signatures)[0] as keyof typeof signed.signatures | undefined;
   if (!payer || !signed.signatures[payer]) throw new Error("The wallet has not signed the transaction. It was not sent.");
+}
+
+const PROGRAM_NAMES: Record<string, string> = {
+  [COMPUTE_BUDGET_PROGRAM_ADDRESS]: "the Compute Budget program", [SYSTEM_PROGRAM_ADDRESS]: "the System program",
+  [TOKEN_PROGRAM_ADDRESS]: "the Token program", [ASSOCIATED_TOKEN_PROGRAM_ADDRESS]: "the Associated Token program",
+};
+/** SetComputeUnitLimit and SetComputeUnitPrice: the only instructions whose value a wallet may change. */
+const FEE_KINDS = new Set([2, 3]);
+
+/** `null` when the only differences are fee values in Compute Budget instructions; otherwise what changed, in words, so a
+ * refused wallet can be told apart from a broken app. */
+function messageChange(sentBytes: Transaction["messageBytes"], signedBytes: Transaction["messageBytes"]): string | null {
+  const decode = getCompiledTransactionMessageDecoder();
+  const [a, b] = [decode.decode(sentBytes), decode.decode(signedBytes)];
+  if (a.version === 1 || b.version === 1 || a.version !== b.version) return "it changed the transaction format";
+  const programs = (m: typeof a & { version: "legacy" | 0 }): string[] =>
+    m.instructions.map((ix) => m.staticAccounts[ix.programAddressIndex] as string);
+  const [pa, pb] = [programs(a), programs(b)];
+  const name = (p: string) => PROGRAM_NAMES[p] ?? `program ${p}`;
+  const list = (ps: string[]) => [...new Set(ps)].map(name).join(", ");
+  const added = pb.filter((p, i) => pb.slice(0, i + 1).filter((x) => x === p).length > pa.filter((x) => x === p).length);
+  const removed = pa.filter((p, i) => pa.slice(0, i + 1).filter((x) => x === p).length > pb.filter((x) => x === p).length);
+  if (added.length) return `it added ${added.length === 1 ? "an instruction" : `${added.length} instructions`} for ${list(added)}`;
+  if (removed.length) return `it removed ${removed.length === 1 ? "an instruction" : `${removed.length} instructions`} for ${list(removed)}`;
+  if (pa.some((p, i) => p !== pb[i])) return "it reordered the instructions";
+  if (a.staticAccounts[0] !== b.staticAccounts[0]) return "it changed the fee payer";
+  if (a.lifetimeToken !== b.lifetimeToken) return "it changed the recent blockhash";
+  const json = (v: unknown) => JSON.stringify(v ?? null);
+  const lookups = (m: typeof a) => (m.version === 0 ? (m as { addressTableLookups?: unknown }).addressTableLookups : undefined);
+  if (json(a.header) !== json(b.header) || json(a.staticAccounts) !== json(b.staticAccounts) || json(lookups(a)) !== json(lookups(b)))
+    return "it changed the account list";
+  const same = (x: ReadonlyUint8Array | undefined, y: ReadonlyUint8Array | undefined) =>
+    (x?.length ?? 0) === (y?.length ?? 0) && (x ?? []).every((v, i) => v === y![i]);
+  const changed = pa.filter((p, i) => {
+    const [x, y] = [a.instructions[i], b.instructions[i]];
+    if (json(x.accountIndices) !== json(y.accountIndices)) return true;
+    if (same(x.data, y.data)) return false;
+    // A fee value may differ; the instruction's kind may not.
+    return !(p === COMPUTE_BUDGET_PROGRAM_ADDRESS && x.data?.[0] === y.data?.[0] && FEE_KINDS.has(x.data?.[0] ?? -1));
+  });
+  return changed.length ? `it changed the instruction${changed.length === 1 ? "" : "s"} for ${list(changed)}` : null;
 }
 
 export const solanaWireBytes = (tx: Transaction) => new Uint8Array(getTransactionEncoder().encode(tx));

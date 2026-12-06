@@ -5,9 +5,10 @@
 import assert from 'node:assert/strict';
 import { after, before, test } from 'node:test';
 import {
-  airdropFactory, createSolanaRpc, createSolanaRpcSubscriptions, generateKeyPairSigner, getTransactionDecoder,
-  getTransactionEncoder, lamports, partiallySignTransaction, signTransaction,
+  airdropFactory, createSolanaRpc, createSolanaRpcSubscriptions, generateKeyPairSigner, getCompiledTransactionMessageDecoder,
+  getTransactionDecoder, getTransactionEncoder, lamports, partiallySignTransaction, signTransaction,
 } from '@solana/kit';
+import { COMPUTE_BUDGET_PROGRAM_ADDRESS as COMPUTE_BUDGET } from '@solana-program/compute-budget';
 import { getTransferSolInstruction, SYSTEM_PROGRAM_ADDRESS } from '@solana-program/system';
 import { startValidator } from './support/solana-validator.mjs';
 import { sendSolanaTransaction } from '../src/lib/solana/send.ts';
@@ -42,11 +43,18 @@ const balance = async (a) => (await rpc.getBalance(a, { commitment: 'confirmed' 
 test('a transfer goes through every phase in order and is final; the fee is the 5,000-lamport base fee', { timeout: 120_000 }, async (t) => {
   if (!v) return t.skip('solana-test-validator is not installed: unverified');
   const [A, B] = [await funded(), await generateKeyPairSigner()];
-  const phases = [];
-  const r = await sendSolanaTransaction({ rpc, manifest, owner: A.address, guard: session(A).guard(), signTransaction: wallet(A),
+  const phases = [], seen = [];
+  const r = await sendSolanaTransaction({ rpc, manifest, owner: A.address, guard: session(A).guard(),
+    signTransaction: (wire) => { seen.push(wire); return wallet(A)(wire); },
     instructions: [getTransferSolInstruction({ source: A, destination: B.address, amount: 100_000_000n })],
     onPhase: (p) => phases.push(p), waitFor: 'finalized' });
   assert.deepEqual(phases, ['simulating', 'signing', 'sending', 'confirmed', 'finalized']);
+  // The message states its own compute-unit price (0 here), so a wallet (Solflare) has no reason to insert its own
+  // priority fee and change the message the user is shown.
+  const m = getCompiledTransactionMessageDecoder().decode(getTransactionDecoder().decode(seen[0]).messageBytes);
+  const ixs = m.instructions.map((ix) => ({ program: m.staticAccounts[ix.programAddressIndex], data: ix.data }));
+  assert.deepEqual(ixs.slice(0, 2).map((ix) => [ix.program, ix.data[0]]), [[COMPUTE_BUDGET, 2], [COMPUTE_BUDGET, 3]]);
+  assert.deepEqual([...ixs[1].data.slice(1)], [0, 0, 0, 0, 0, 0, 0, 0]);
   assert.equal(await balance(B.address), 100_000_000n);
   // No priority fee on an idle local validator (recent fees are zero), so the cost is one signature.
   assert.equal(await balance(A.address), 2n * SOL - 100_000_000n - 5_000n);
@@ -83,6 +91,24 @@ test('a wallet that changes the transaction, or returns it unsigned, sends nothi
     signTransaction: wallet(A, (tx) => partiallySignTransaction([], tx)), instructions: ix }), /not signed/i);
   assert.equal(await balance(A.address), 2n * SOL);
   assert.equal(await balance(C.address), 0n);
+});
+
+test('wallet_set_priority_fee_is_sent_and_recognised_at_finality', { timeout: 120_000 }, async (t) => {
+  if (!v) return t.skip('solana-test-validator is not installed: unverified');
+  const [A, B] = [await funded(), await generateKeyPairSigner()];
+  // Rewrites the stated SetComputeUnitPrice (discriminator 3, u64 0) to 1,000,000 micro-lamports per unit and signs that.
+  const reprice = async (tx) => {
+    const m = Uint8Array.from(tx.messageBytes), zero = [3, 0, 0, 0, 0, 0, 0, 0, 0];
+    const at = m.findIndex((_, i) => zero.every((b, j) => m[i + j] === b));
+    assert.ok(at >= 0, 'the app states a zero price');
+    m.set([3, 64, 66, 15, 0, 0, 0, 0, 0], at); // 1,000,000 little-endian
+    return signTransaction([A.keyPair], { messageBytes: m, signatures: { [A.address]: null } });
+  };
+  const r = await sendSolanaTransaction({ rpc, manifest, owner: A.address, guard: session(A).guard(), signTransaction: wallet(A, reprice),
+    instructions: [getTransferSolInstruction({ source: A, destination: B.address, amount: 100_000_000n })], waitFor: 'finalized' });
+  assert.equal(await balance(B.address), 100_000_000n);
+  // Fee = 5,000 base + ceil(1,000,000 × limit / 1,000,000) = 5,000 + limit lamports, paid by the wallet's choice.
+  assert.equal(await balance(A.address), 2n * SOL - 100_000_000n - 5_000n - BigInt(r.computeUnitLimit));
 });
 
 test('a wallet switch while the wallet is open stops the send; a second send for the same wallet waits its turn', { timeout: 60_000 }, async (t) => {

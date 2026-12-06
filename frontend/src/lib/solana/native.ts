@@ -4,7 +4,7 @@
 // the native program's own `view_issuance_open`. Redeemable value uses the same single floor as the program's
 // `view_redeem_value` (YES·p + NO·(1−p), p in WAD).
 import { useQuery } from "@tanstack/react-query";
-import { address, getBooleanDecoder, getU256Decoder, type Address } from "@solana/kit";
+import { address, getBooleanDecoder, getU256Decoder } from "@solana/kit";
 import { findAssociatedTokenPda, getTokenDecoder, TOKEN_PROGRAM_ADDRESS } from "@solana-program/token";
 import * as native from "@eros/solana-clients/native";
 import { solanaManifest } from "@/config/solana";
@@ -56,7 +56,7 @@ export function useNative(engine: string, owner: string | undefined, block: bigi
 }
 
 /** Resolution history is served from EVM logs only; on Solana the route answers "not available" (proxy.ts). */
-export function useResolutionEvents(engine: Address) {
+export function useResolutionEvents(engine: string) {
   return useQuery({ queryKey: ["resolution-events", engine], refetchInterval: 15000, retry: 2,
     queryFn: async ({ signal }) => {
       const response = await fetch(`/api/resolution-events/${engine}`, { signal, cache: "no-store" });

@@ -311,10 +311,10 @@ jobs:
         run: |
           : > sbf-build.log
           for p in programs/*/ tests/math-bench/; do
-            cargo-build-sbf --tools-version v1.57 --manifest-path "$p/Cargo.toml" --sbf-out-dir target/deploy 2>&1 | tee -a sbf-build.log
+            cargo-build-sbf --tools-version v1.57 --arch v3 --manifest-path "$p/Cargo.toml" --sbf-out-dir target/deploy 2>&1 | tee -a sbf-build.log
           done
           for c in eros-math eros-book eros-risk; do
-            cargo-build-sbf --tools-version v1.57 --manifest-path "crates/$c/Cargo.toml" 2>&1 | tee -a sbf-build.log
+            cargo-build-sbf --tools-version v1.57 --arch v3 --manifest-path "crates/$c/Cargo.toml" 2>&1 | tee -a sbf-build.log
           done
           if grep -E "overflows the maximum allowed frame space|overwrites values in the frame" sbf-build.log; then
             echo "SBF stack frame overflow"; exit 1
@@ -331,7 +331,7 @@ jobs:
       - name: CP07 testnet faucet and official CRE simulation forwarder
         shell: bash
         run: |
-          cargo-build-sbf --tools-version v1.57 --manifest-path programs/eros-oracle/Cargo.toml --sbf-out-dir target/deploy-testnet --features testnet 2>&1 | tee cp07-testnet-build.log
+          cargo-build-sbf --tools-version v1.57 --arch v3 --manifest-path programs/eros-oracle/Cargo.toml --sbf-out-dir target/deploy-testnet --features testnet 2>&1 | tee cp07-testnet-build.log
           bash scripts/cre/build-forwarder.sh 2>&1 | tee cp07-forwarder-build.log
           if grep -E "overflows the maximum allowed frame space|overwrites values in the frame" cp07-testnet-build.log cp07-forwarder-build.log; then
             echo "SBF stack frame overflow"; exit 1
@@ -438,7 +438,7 @@ jobs:
       - name: Memo-assertion engine build
         shell: bash
         run: |
-          cargo-build-sbf --tools-version v1.57 --manifest-path programs/eros-engine/Cargo.toml --sbf-out-dir target/deploy-memo -- --config 'profile.release.package.eros-risk.debug-assertions=true' 2>&1 | tee memo-assertions-build.log
+          cargo-build-sbf --tools-version v1.57 --arch v3 --manifest-path programs/eros-engine/Cargo.toml --sbf-out-dir target/deploy-memo -- --config 'profile.release.package.eros-risk.debug-assertions=true' 2>&1 | tee memo-assertions-build.log
           if grep -E "overflows the maximum allowed frame space|overwrites values in the frame" memo-assertions-build.log; then
             echo "SBF stack frame overflow"; exit 1
           fi

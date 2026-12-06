@@ -171,6 +171,8 @@ export function Ticket({ engine, market, trader, intent, bookPrice, levels, read
     free: trader?.free, wallet: trader?.wallet,
   });
   const topUpAdd = topUp.data?.kind === "add" ? topUp.data : undefined;
+  // The Solana estimate simulates the trader's own accounts, so a logged-out leveraged ticket has nothing to compute.
+  const estimateNeedsLogin = topUp.supported && fresh && openLeverage > 1 && !trader;
   const margin = useQuery({
     queryKey: ["side-margin", engine, side, dParsed.ok ? dParsed.lots.toString() : "", markTick, market?.block.toString()],
     enabled: !topUp.supported && fresh && openLeverage > 1 && markTick > 0 && markTick < 1000 && !!profile && dParsed.ok && !readUnavailable,
@@ -203,7 +205,7 @@ export function Ticket({ engine, market, trader, intent, bookPrice, levels, read
   const ackKey = `${engine}:${shortfall}:${sizeLots}:${openLeverage}`;
   const acknowledged = ack === ackKey;
   const maximum = useMaxOrder({ engine, owner: owner.address, market, trader, tick: priceTick,
-    isBuy: side === "buy", reduceOnly, unavailable: readUnavailable, inputRevision });
+    isBuy: side === "buy", reduceOnly, unavailable: readUnavailable, inputRevision, cashDriftsPerRead: topUp.supported });
 
   function chooseIntent(next: TradeIntent) {
     if (next.outcome !== tradeIntent.outcome) {
@@ -261,7 +263,9 @@ export function Ticket({ engine, market, trader, intent, bookPrice, levels, read
       if (max >= want) return;
       setSize(lotsToClaims(max));
       setClampNote(`${x}× would be ${lotsToClaims(want)} claims; the engine admits up to ${lotsToClaims(max)} at this price (margin rises with size).`);
-    });
+      // Solana: searched up to the wanted size, so the result is exact (log2(want) previews), never a partial search
+      // that leaves an unadmittable target for the collateral top-up to dilute.
+    }, topUp.supported ? { maxLots: want, maxCalls: 64 } : undefined);
   }, [targetLeverage, inputRevision]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Nothing tradable to show yet: data still loading, reads down, or the market waking up.
@@ -446,7 +450,7 @@ export function Ticket({ engine, market, trader, intent, bookPrice, levels, read
           </div>
           {fresh && <div className="flex items-baseline justify-between gap-3 rounded-md bg-panel px-3 py-2.5" aria-live="polite">
             <span className="label text-fg-3">Collateral needed</span>
-            <span className="text-right text-sm tnum text-fg">{requiredAtoms === undefined ? (parsed.ok ? (margin.isError || topUp.isError ? "Unavailable" : topUp.data?.kind === "wallet" ? "More than your wallet holds" : "Calculating…") : "Enter a size")
+            <span className="text-right text-sm tnum text-fg">{requiredAtoms === undefined ? (parsed.ok ? (estimateNeedsLogin ? "Log in to see the amount" : margin.isError || topUp.isError ? "Unavailable" : topUp.data?.kind === "wallet" ? "More than your wallet holds" : "Calculating…") : "Enter a size")
               : <>{atomsToUsdc(requiredAtoms)} {symbol}{!owner.connected
                 ? <span className="block text-xs text-fg-3">Comes from your wallet when you trade</span>
                 : shortfall > 0n && <span className="block text-xs text-fg-3">{marketCashAtoms > 0n ? `${atomsToUsdc(marketCashAtoms)} already in this market · ` : ""}{atomsToUsdc(shortfall)} from your wallet</span>}</>}</span>

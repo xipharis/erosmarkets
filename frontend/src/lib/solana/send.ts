@@ -67,8 +67,10 @@ export async function sendSolanaTransaction({ rpc, manifest, owner, guard, signT
     ]);
     const fee = priorityFeeQuote({ recent: recent.map((r) => BigInt(r.prioritizationFee)), computeUnitLimit, baseFeeLamports: BASE_FEE_LAMPORTS,
       availableFeeLamports: BigInt(available), maxPriorityFeeMicroLamports });
+    // The price is always stated, even when it is 0: a wallet that finds no price inserts its own priority fee
+    // (Solflare does), which changes the message and is refused by `assertWalletKeptMessage`.
     const budget = [getSetComputeUnitLimitInstruction({ units: computeUnitLimit }),
-      ...(fee.microLamports > 0n ? [getSetComputeUnitPriceInstruction({ microLamports: fee.microLamports })] : [])];
+      getSetComputeUnitPriceInstruction({ microLamports: fee.microLamports })];
     const unsigned = compileTransaction(pipe(createTransactionMessage({ version: 0 }), (m) => setTransactionMessageFeePayer(owner, m),
       (m) => setTransactionMessageLifetimeUsingBlockhash(lifetime as never, m),
       (m) => appendTransactionMessageInstructions([...budget, ...instructions], m),
@@ -111,7 +113,8 @@ export async function sendSolanaTransaction({ rpc, manifest, owner, guard, signT
     onPhase?.("confirmed");
     let slot = confirmed.slot;
     if (waitFor === "finalized") {
-      slot = (await finalizedOwnerTransaction(rpc, signature, { owner, messageBytes: Uint8Array.from(unsigned.messageBytes) })).slot;
+      // The message that was sent: the wallet's, which `assertWalletKeptMessage` held to the app's except for fee values.
+      slot = (await finalizedOwnerTransaction(rpc, signature, { owner, messageBytes: Uint8Array.from(signedTx.messageBytes) })).slot;
       onPhase?.("finalized");
     }
     return { signature, slot, computeUnitLimit, simulatedUnits: sim.unitsConsumed, priorityFeeMicroLamports: fee.microLamports };

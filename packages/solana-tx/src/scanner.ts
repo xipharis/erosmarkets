@@ -8,11 +8,19 @@ import type { EventCursor, IdempotentEventProcessor, SolanaRpc } from './types.j
 export class ProgramEventScanner {
   private readonly scope: string;
   private readonly pageSize: number;
+  private readonly fetchConcurrency: number;
   constructor(private readonly options: {
     rpc: SolanaRpc; chain: SolanaChain; journal: SolanaTxJournal; programAddress: Address; consumer: string;
     pageSize?: number; initialCursor?: EventCursor; startSlot?: bigint;
+    /** Receipts fetched ahead of delivery (default 1). Delivery, cursor saves and failure handling stay in listing
+     * order, so this only overlaps RPC latency; it suits a long back-fill (the CP11 indexer). */
+    fetchConcurrency?: number;
   }) {
     this.pageSize = options.pageSize ?? 1_000;
+    this.fetchConcurrency = options.fetchConcurrency ?? 1;
+    if (!Number.isSafeInteger(this.fetchConcurrency) || this.fetchConcurrency < 1 || this.fetchConcurrency > 64) {
+      throw new Error('Scanner fetch concurrency must be 1..64.');
+    }
     if (!options.consumer.trim() || !Number.isSafeInteger(this.pageSize) || this.pageSize < 1 || this.pageSize > 1_000) {
       throw new Error('Scanner consumer and a valid RPC page size (1..1000) are required.');
     }
@@ -80,11 +88,26 @@ export class ProgramEventScanner {
         let transactions = 0, events = 0;
         // Finish discovering the boundary before running a side effect: a pruned
         // cursor never silently converts a partial page into complete history.
-        for (const saved of rows.prepare('SELECT signature,slot,failed FROM scan ORDER BY rowid DESC').iterate()) {
-          const row = { signature: String(saved.signature), slot: BigInt(String(saved.slot)) };
+        // Receipts are requested up to `fetchConcurrency` ahead and consumed strictly in listing order. A request
+        // whose turn never comes (an earlier failure ends the scan) is abandoned with its error swallowed.
+        type Listed = { signature: string; slot: bigint; failed: boolean };
+        const listed = rows.prepare('SELECT signature,slot,failed FROM scan ORDER BY rowid DESC').iterate();
+        const ahead: { row: Listed; receipt?: Promise<Awaited<ReturnType<typeof chain.receiptAt>>> }[] = [];
+        const fill = () => {
+          while (ahead.length < this.fetchConcurrency) {
+            const next = listed.next();
+            if (next.done) return;
+            const row = { signature: String(next.value.signature), slot: BigInt(String(next.value.slot)), failed: !!next.value.failed };
+            const receipt = row.failed ? undefined : chain.receiptAt(row.signature, 'finalized');
+            receipt?.catch(() => undefined);
+            ahead.push({ row, receipt });
+          }
+        };
+        for (fill(); ahead.length; fill()) {
+          const { row, receipt: pending } = ahead.shift()!;
           lease.assert();
-          if (!saved.failed) {
-            const receipt = await chain.receiptAt(row.signature, 'finalized');
+          if (!row.failed) {
+            const receipt = await pending;
             if (!receipt || receipt.block !== row.slot) throw new Error('Finalized event transaction is missing or changed slots.');
             const delivery = receipt.events.flatMap((event, index) => event.programAddress === programAddress ?
               [{ id: `${row.signature}:${index}`, index, event }] : []);

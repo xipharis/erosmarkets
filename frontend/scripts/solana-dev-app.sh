@@ -22,9 +22,11 @@ if [ -z "$indexer_url" ]; then
     echo "$genesis" > "$dev/index.genesis"
   fi
   # Restarted if it exits (scripts/solana-indexer-supervised.sh: bounded-ledger start slot, every exit logged).
-  setsid "$root/frontend/scripts/solana-indexer-supervised.sh" "$rpc" "$dev" "$label" "$port_indexer" > "$dev/indexer.log" 2>&1 &
+  # Its own process group for the trap below; macOS has no setsid(1), Perl's POSIX::setsid makes the same call.
+  new_session() { if command -v setsid >/dev/null; then exec setsid "$@"; else exec perl -MPOSIX -e 'POSIX::setsid(); exec @ARGV or die $!' "$@"; fi; }
+  new_session "$root/frontend/scripts/solana-indexer-supervised.sh" "$rpc" "$dev" "$label" "$port_indexer" > "$dev/indexer.log" 2>&1 &
   indexer=$!
-  trap 'kill -- -$indexer 2>/dev/null' EXIT   # the supervisor's process group
+  trap 'kill -- -$indexer 2>/dev/null' EXIT; trap 'exit 143' INT TERM   # the supervisor's process group
 fi   # else the CP13 local stack (solana/scripts/local_stack.py) runs the indexer across its clock warps
 cd "$root/frontend"
 env NEXT_PUBLIC_CHAIN=solana SOLANA_RPC_URL="$rpc" SOLANA_DEV_CONTROL_URL="$control" NEXT_PUBLIC_SOLANA_EXPLORER_RPC_URL="$rpc" \
