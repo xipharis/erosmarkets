@@ -1631,6 +1631,35 @@ Add newest entries at the bottom. Copy this template:
 - `rpc-router.ts`: history methods go to `SOLANA_HISTORY_RPC` (root .env, never logged), falling back to the public devnet RPC on error. Genesis is checked at start. Live after the restart: history 52/min, public 0; app-path `getBlock` 0.37–1.6 s; indexer applying rounds.
 - Owner: rotate the key that was pasted in chat; free tier is 1M credits/month against our ~3M of history, so Developer ($49) for continuous use.
 
+### 2026-12-07 agent — CP14 (bug audit summary; Render hosting, phase 1)
+**Render phase 1 (commit a986fb3, local only, not pushed):** `solana/Dockerfile.devnet` and `solana/scripts/devnet/render-start.sh` run the RPC router, the indexer (GraphQL on `$PORT`, new `--host`) and `services.sh` in one web service. `render-secrets.ts` writes the Render secret files outside the repo. `render.yaml` gains `eros-solana-devnet`; the Monad and older Solana workers are unchanged. The app proxy sends getBlock/getTransaction to `SOLANA_HISTORY_RPC_URL`. The faucet key and the native manifest are accepted as JSON env vars.
+- `docker build` exit 0. The container ran with `EROS_SERVICES=0` (router and indexer only; no writers, because the local services hold the same keys). The router started; GraphQL returned 200. The indexer was still back-filling history after 5 min (real devnet, no mock). Fixed in the same run: a fresh disk failed "directory must be private and owner-controlled"; the start script now chowns and chmods the data directories.
+- Frontend `npm run test:unit`: exit 0, 199/199 (includes the new `solana-rpc-proxy-history.test.mjs`). Frontend `tsc`: exit 0. The Solana typecheck shows the same 9 errors that were there before this change.
+
+**Bugs audited and fixed this CP14 session**
+| # | Bug | Cause | Fix | Verified |
+|---|---|---|---|---|
+| 1 | App 502 "Deployment verification failed" | getBlock went to the public devnet RPC, which rate-limited us (429); OrbitFlare has no devnet history (-32011) | History RPC (Helius) in the router and app proxy; finalized block-header cache; 429 cooldown in `HistoryGate` | live: getBlock about 0.4 s, public calls at 0 |
+| 2 | Indexer died on an RPC blip | No reconnect | `keepIndexing` with backoff (`solana/indexer/src/recover.ts`) | live: survives router restarts |
+| 3 | Flat price graph | Spot centre was fixed at the opening tick | `spot-follow` moves the centre with net demand (Monad maker parity) | live: 250-claim buy moved 0.500 to 0.510; index, perp quotes and mark followed |
+| 4 | Ticket stuck on "Calculating…" | No MarginLens on Solana | Engine-simulated collateral top-up (`collateral-topup-core.ts`) | 11 unit journeys; preview live on devnet |
+| 5 | Top-up simulation Unauthorized | Zero-amount allocate | `add > 0n` guard | unit test |
+| 6 | Top-up underfunded large sizes | The engine halves size beyond margin | Bisection to the smallest admitted amount | unit test; live 700-claim case |
+| 7 | Spot transactions timing out | Confirmation by websocket only | `confirmByPolling` | unit test, live |
+| 8 | Router test hang | Real clock with a fake sleep | One wait before attempt 0 | 16 router tests pass |
+| 9 | Container indexer refused the fresh disk | Disk ownership and mode | chown and chmod in `render-start.sh` | docker run |
+
+**Still open**
+- Perp makers skip about 30–40% of rounds ("source-stale": INDEX older than 18 s).
+- Root cause of the engine halving size beyond margin. Worked around, not explained.
+- 1× leverage button UX.
+- The synthetic risk profile is not calibrated.
+- Engine Rust and Python reference suites were not re-run this session (numpy missing): unverified.
+- Real-wallet browser click-through: unverified (no wallet).
+- Publisher evidence grows about 2.5 GB/day. Owner decision pending: prune, or a larger Render disk.
+- Render phases 2 and 3 (owner: push, service, secrets, Vercel; then switch-over without double signers).
+- The Helius key pasted in chat must be rotated before hosting.
+
 ### <YYYY-MM-DD> <who> — <checkpoint(s)>
 - Did: <what changed>
 - Commits: <sha …>
