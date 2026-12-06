@@ -2,6 +2,7 @@
 // Node or browser APIs, and no floats: numbers stay exact lexemes. URL checks match the registry's, in its order.
 import { evaluateFootball } from './football'
 import { evaluateSports } from './sports'
+import { evaluateTsdb } from './thesportsdb'
 
 export enum ValueType { STRING = 0, INT = 1, DECIMAL = 2 }
 export enum Op { EQ = 0, NEQ = 1, GT = 2, GTE = 3, LT = 4, LTE = 5 }
@@ -247,6 +248,7 @@ export function evaluateResponse(spec: FeedSpec, statusCode: number, body: strin
       if (companion && (companion.statusCode !== 200 || companion.bodyBytes > MAX_BODY_BYTES)) return { status: 'ERROR', code: 'SPORTS_COMPANION_UNAVAILABLE', valueLexeme: '' }
       return evaluateSports(spec, root, companion ? parseJson(companion.body) : undefined)
     }
+    if (spec.finalPath.startsWith('erosTsdb.')) return evaluateTsdb(spec, root)
     // This explicit, versioned provider adapter is shared by CRE, listing checks
     // and watchdogs. Its virtual paths are derived only after identity validation.
     if (spec.finalPath.startsWith('erosFootball.') || spec.urlTemplate.startsWith('https://v3.football.api-sports.io/'))
