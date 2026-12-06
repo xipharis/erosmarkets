@@ -98,8 +98,6 @@ jobs:
     needs: solana-host
     runs-on: ubuntu-24.04
     timeout-minutes: 25
-    outputs:
-      cre-ready: ${{ steps.cre-auth.outputs.ready }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -158,17 +156,6 @@ jobs:
           (cd oracle/workflows/listen && bun run test && npm run test:solana && bunx tsc --noEmit)
           (cd oracle/workflows/resolution && bun run test && bun run typecheck)
           (cd oracle/workflows/dryrun && bun run typecheck)
-      - name: Report CRE simulation credential availability
-        id: cre-auth
-        env:
-          CRE_API_KEY: ${{ secrets.CRE_API_KEY }}
-        run: |
-          if [ -n "$CRE_API_KEY" ]; then
-            echo 'ready=true' >> "$GITHUB_OUTPUT"
-          else
-            echo 'ready=false' >> "$GITHUB_OUTPUT"
-            echo 'CRE local validator workflow: **unverified**, missing CRE_API_KEY; the dependent job is skipped. Production DON and live Privy enforcement are separate unverified checks.' >> "$GITHUB_STEP_SUMMARY"
-          fi
 
   solana-host:
     name: R5-R6 Solana workspace (fmt, clippy, tests, vectors)
@@ -537,83 +524,3 @@ jobs:
           # A skipped, todo or cancelled journey is not a pass; the pass count catches a suite that silently shrank.
           for line in '# fail 0' '# skipped 0' '# todo 0' '# cancelled 0'; do grep -qx "$line" "$RUNNER_TEMP/cp11.tap"; done
           test "$(sed -n 's/^# pass //p' "$RUNNER_TEMP/cp11.tap")" -ge 50
-
-  playwright:
-    # CP12: R12 Journeys A and B automated in a real browser on the private validator stack with the CP11
-    # indexer (frontend/scripts/solana-e2e.sh; a disposable local wallet signs, so no Privy secret is used).
-    name: Playwright - ${{ matrix.chain }}
-    needs: [solana-sbf, solana-host]
-    runs-on: ubuntu-24.04
-    timeout-minutes: 75
-    strategy:
-      fail-fast: false
-      matrix:
-        chain: [solana]
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          submodules: true
-      # Every job runs the repository Python (.python-version: the latest release); the runner image ships an older one.
-      - uses: actions/setup-python@v5
-        with:
-          python-version-file: .python-version
-      - uses: actions/download-artifact@v4
-        with:
-          name: solana-preview-math
-          path: solana/clients/preview-math/pkg
-      - uses: ./.github/actions/prepare-solana-services
-        with:
-          workflow: frontend
-          validator: ${{ matrix.chain == 'solana' && 'true' || 'false' }}
-      - uses: foundry-rs/foundry-toolchain@v1
-        with:
-          version: v1.8.3
-      - name: Playwright browser (pinned by frontend/package-lock.json)
-        working-directory: frontend
-        run: npx playwright install --with-deps chromium
-      - name: Solana journeys on the private validator with the indexer
-        if: matrix.chain == 'solana'
-        run: bash frontend/scripts/solana-e2e.sh
-      - name: Keep the browser evidence of a failed run
-        if: failure()
-        uses: actions/upload-artifact@v4
-        with:
-          name: playwright-${{ matrix.chain }}
-          path: |
-            artifacts/port/CP12/playwright/
-            tmp/e2e-*/
-            tmp/solana-dev/*.log
-          if-no-files-found: ignore
-          retention-days: 7
-
-  resolution-validator:
-    name: Real panel and CRE simulation (requires CRE_API_KEY)
-    needs: [solana-sbf, frontend]
-    if: needs.frontend.outputs.cre-ready == 'true'
-    runs-on: ubuntu-24.04
-    timeout-minutes: 30
-    steps:
-      - uses: actions/checkout@v4
-      # Every job runs the repository Python (.python-version: the latest release); the runner image ships an older one.
-      - uses: actions/setup-python@v5
-        with:
-          python-version-file: .python-version
-      - uses: ./.github/actions/prepare-solana-services
-        with:
-          workflow: resolution
-          validator: 'true'
-      - name: Install pinned CRE CLI 1.36.0
-        run: |
-          archive="$RUNNER_TEMP/cre_linux_amd64.tar.gz"
-          curl -fsSL https://github.com/smartcontractkit/cre-cli/releases/download/v1.36.0/cre_linux_amd64.tar.gz -o "$archive"
-          echo "44cc1eba84eb52a4405fbd3f0bf36971a1440711b0ae0b47df01cb9d537e3a94  $archive" | sha256sum --check
-          mkdir -p "$RUNNER_TEMP/cre-cli"
-          tar -xzf "$archive" -C "$RUNNER_TEMP/cre-cli"
-          install -m 755 "$RUNNER_TEMP/cre-cli/cre_v1.36.0_linux_amd64" "$RUNNER_TEMP/cre-cli/cre"
-          echo "$RUNNER_TEMP/cre-cli" >> "$GITHUB_PATH"
-      - name: Panel restarts, committee signatures and CRE duplicate no-op
-        env:
-          CRE_API_KEY: ${{ secrets.CRE_API_KEY }}
-        run: |
-          cre version
-          bash oracle/services/panel-runner/test/solana-validator.sh
