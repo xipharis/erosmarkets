@@ -64,9 +64,21 @@ export async function manifest(cluster: Cluster, s: Sender, r: DeploymentRecord,
   const cli = join(REPO, 'solana/scripts/manifest.ts');
   // The deployed builds (CP14 task 1), not target/deploy: the verifier compares them with the ProgramData bytes.
   const artifacts = join(REPO, 'tmp', 'devnet', 'build');
-  execFileSync(process.execPath, [cli, 'generate', '--rpc', s.url, '--trust', trustPath, '--selection', selectionPath,
-    '--artifacts', artifacts, '--out', manifestPath], { stdio: 'inherit' });
-  const verified = execFileSync(process.execPath, [cli, 'verify', '--rpc', s.url, '--trust', trustPath, '--manifest', manifestPath]).toString().trim();
+  // The RPC URL may carry an API key: errors name the command without it. The public devnet RPC answers bursts with
+  // HTTP 429, so a rate-limited run is retried (up to 5 times, 30 s apart); any other failure stops.
+  const run = (args: string[], inherit: boolean): string => {
+    for (let attempt = 1; ; attempt++) {
+      try {
+        return execFileSync(process.execPath, [cli, ...args], { stdio: inherit ? ['ignore', 'inherit', 'pipe'] : 'pipe' })?.toString().trim() ?? '';
+      } catch (e) {
+        const err = String((e as { stderr?: Buffer }).stderr ?? '');
+        if (/Too Many Requests|429/.test(err) && attempt < 5) { console.error(`  … RPC rate limit (${args[0]}); retry ${attempt}/4 in 30 s`); execFileSync('sleep', ['30']); continue; }
+        throw new Error(`manifest ${args[0]} failed (RPC URL withheld):\n${err.split(s.url).join('<rpc>').slice(-2000)}`);
+      }
+    }
+  };
+  run(['generate', '--rpc', s.url, '--trust', trustPath, '--selection', selectionPath, '--artifacts', artifacts, '--out', manifestPath], true);
+  const verified = run(['verify', '--rpc', s.url, '--trust', trustPath, '--manifest', manifestPath], false);
   if (verified !== 'manifest verified') throw new Error(`manifest verifier: ${verified}`);
   console.error(`  ✓ ${verified}: ${manifestPath}`);
   writeFileSync(join(out, 'native-dex.json'), JSON.stringify({ genesisHash, markets: rows.map((m) => ({ marketId: Buffer.from(m.id).toString('hex'),

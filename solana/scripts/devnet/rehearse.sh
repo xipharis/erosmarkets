@@ -56,5 +56,6 @@ if [ -n "${MARKET:-}" ]; then
   echo "== market rerun (must be a no-op)"
   node --import tsx deploy.ts market "$MARKET" --cluster local
   node --import tsx deploy.ts manifest "$MARKET" --cluster local
+  node --import tsx deploy.ts services "$MARKET" --cluster local
 fi
 echo "== REHEARSAL OK"

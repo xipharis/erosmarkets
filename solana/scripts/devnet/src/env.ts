@@ -65,6 +65,8 @@ export const ROLES = [
   'attestor', 'committee-1', 'committee-2', 'committee-3', 'watchdog', 'arbiter', 'cre-relayer',
   // Market roles (CP14 market listing): the listings' monitor and the INDEX publisher's signing key.
   'monitor', 'index-publisher',
+  // Service roles (CP14 services against devnet): market-ops keeper, the two makers and the sampler; the panel relayer.
+  'keeper', 'maker-buy', 'maker-sell', 'sampler', 'panel-relayer',
 ] as const;
 export type Role = typeof ROLES[number];
 

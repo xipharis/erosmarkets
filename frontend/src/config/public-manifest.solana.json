@@ -1,40 +1,40 @@
 {
   "manifestVersion": 2,
   "chain": "solana",
-  "cluster": "localnet",
-  "genesisHash": "GqAmQq5vLxGgu7reXgf7xWbF4MpigCe7Q7kZSDBoTmCv",
+  "cluster": "devnet",
+  "genesisHash": "EtWTRABZaYq6iMfeYKouRu166VU2xqa1wcaWoxPkrZBG",
   "programs": {
     "engine": {
       "address": "H2GrtAMYgZvZGFdK6N5j12f4eAGGegmzb6Z3cxF5fofZ",
       "programData": "H9ic2FxeGDDCMWEFsCRTuUGeWt549ar83qGRSe5wH4DU",
-      "buildSha256": "1db15d59d2de5827b2a2b534bdf98b51404d828df07db4b3b68dfdae18a3f6f4",
-      "buildBytes": 1723760,
-      "upgradeAuthority": "H6qenJ9Z171A2RAu8Knda8opQECWxfFzAC1bTa4LCcqc",
-      "deploySlot": "0"
+      "buildSha256": "93240aa17c21eda4256be87c4a656067b0d1789bba5e5ad30e527b528ce9a5d6",
+      "buildBytes": 1727056,
+      "upgradeAuthority": "DzhffFvoEyJXwaNEBZahrLskkQC6HtqwZyw5YqPmKZnp",
+      "deploySlot": "530050487"
     },
     "oracle": {
       "address": "8F6cBj6Zi3okNKK1bo2hn6AAsVyxegwdbdjj4RTojy6v",
       "programData": "BFe5R34pUsCLFDEJDZVeFTyHkkvKvGMMFKPTfEZ7Qfmh",
-      "buildSha256": "a1495ca7620d2f116e2414c3b4c2d0ac7854c90b9cd09e8dd930eeb40811dc71",
-      "buildBytes": 1211672,
-      "upgradeAuthority": "H6qenJ9Z171A2RAu8Knda8opQECWxfFzAC1bTa4LCcqc",
-      "deploySlot": "0"
+      "buildSha256": "451fa479106494ecdc1232f22e4fbc1b8d53aac3676f468d26d3aa6412f43a12",
+      "buildBytes": 1224232,
+      "upgradeAuthority": "DzhffFvoEyJXwaNEBZahrLskkQC6HtqwZyw5YqPmKZnp",
+      "deploySlot": "530051695"
     },
     "venue": {
       "address": "4Jeoq1iswqxDMBARhpb7EUSbrtATx7XATQ5NRYpLiecz",
       "programData": "GTHeS1osjLtWUrLfqjDJRxennbcdGrTqxp6YZEmTbsMd",
-      "buildSha256": "d1b06cdf6be693d974505c9fa57c851193ea4a7907597014b78c7425a0637d4e",
-      "buildBytes": 300824,
-      "upgradeAuthority": "H6qenJ9Z171A2RAu8Knda8opQECWxfFzAC1bTa4LCcqc",
-      "deploySlot": "0"
+      "buildSha256": "902128723ea648c3a9336a6d4a79d916b3cd8902174d6f1333e9e90efecc0215",
+      "buildBytes": 314352,
+      "upgradeAuthority": "DzhffFvoEyJXwaNEBZahrLskkQC6HtqwZyw5YqPmKZnp",
+      "deploySlot": "530052708"
     },
     "native": {
       "address": "9d4sfzyVrx6DkunS8K5uTFpzPiNdrR5r6xGuxvVGdZQ6",
       "programData": "ABp4ryiPsfjMppSHycNT8KmzPh1DXP8BrvBKsfi5KYn7",
-      "buildSha256": "644ba0cb812e54532e8e25d9485522b8350be7a4398a334dc2211281a848ecd3",
+      "buildSha256": "7dca5cfc92d82617ed8001a94010cb23d0c4cdfca79e1d853a61f5d2c55ee443",
       "buildBytes": 484360,
-      "upgradeAuthority": "H6qenJ9Z171A2RAu8Knda8opQECWxfFzAC1bTa4LCcqc",
-      "deploySlot": "46"
+      "upgradeAuthority": "DzhffFvoEyJXwaNEBZahrLskkQC6HtqwZyw5YqPmKZnp",
+      "deploySlot": "530054874"
     }
   },
   "pdas": {
@@ -51,69 +51,69 @@
     "nativeConfig": "8qkKnqdTRzmnJtyCGBLcQuNthczQ7pvVawbFSVu4hwDU"
   },
   "configuration": {
-    "governance": "AuLcHhvxCuuEXWjjHX8Vvi26fYaZ93dB1PgZRgjrEG2i",
-    "oracleGovernance": "AuLcHhvxCuuEXWjjHX8Vvi26fYaZ93dB1PgZRgjrEG2i",
-    "guardian": "G97FnDCqFh1MaFVnhKaFmnjtN1iVD4GUYZr8PTMsWe6h",
-    "lister": "GaXLh5SBmM1bR8F4Lhr8MbTexu1VN5Wt11mf4kW5WZh6",
+    "governance": "DzhffFvoEyJXwaNEBZahrLskkQC6HtqwZyw5YqPmKZnp",
+    "oracleGovernance": "BoyBhDQeQB76zePmfBYbjiivfo3RTknDfMNRR9G2G5v5",
+    "guardian": "DzhffFvoEyJXwaNEBZahrLskkQC6HtqwZyw5YqPmKZnp",
+    "lister": "DzhffFvoEyJXwaNEBZahrLskkQC6HtqwZyw5YqPmKZnp",
     "factory": "H2GrtAMYgZvZGFdK6N5j12f4eAGGegmzb6Z3cxF5fofZ",
-    "treasury": "GtSPqT42rtbcKdqRfyUYjhyfJr2WmqpLuidoYbY7ZUua",
-    "backstopAllocator": "AuLcHhvxCuuEXWjjHX8Vvi26fYaZ93dB1PgZRgjrEG2i",
-    "clusterTag": "2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a",
+    "treasury": "BoyBhDQeQB76zePmfBYbjiivfo3RTknDfMNRR9G2G5v5",
+    "backstopAllocator": "DzhffFvoEyJXwaNEBZahrLskkQC6HtqwZyw5YqPmKZnp",
+    "clusterTag": "ce59db5080fc2c6d3bcf7ca90712d3c2e5e6c28f27f0dfbb9953bdb0894c03ab",
     "creChainSelector": "16423721717087811551",
     "pricingProfile": 1,
-    "globalsVersion": 1,
+    "globalsVersion": 2,
     "activeTrustSetId": 1,
     "simMode": true,
     "venue": {
-      "arbiter": "48HpH3Z38SfG1eBH4KjhviXnh7KaNmdzPmeZm1BQCtx1",
+      "arbiter": "8Kid28MQjnEnCsaFfSGQspCE4uqFJuC1WLDm3FmveZAh",
       "minimumBond": "1000000",
       "burnedBondBps": 5000
     },
     "native": {
-      "governance": "AuLcHhvxCuuEXWjjHX8Vvi26fYaZ93dB1PgZRgjrEG2i"
+      "governance": "DzhffFvoEyJXwaNEBZahrLskkQC6HtqwZyw5YqPmKZnp"
     }
   },
   "mints": {
     "collateral": {
-      "address": "6d4sk4gmu8NMEfVhsbLZ6hZbraQmcgAg33dLdPsexgF6",
+      "address": "D4GrX2fARciWGRpoAKKUEkfaW5ia7y6AwbZssnaHo7Lz",
       "decimals": 6,
-      "mintAuthority": "3uriTSRL1ZtYvYsWsMUJ3xWEPBjNFPzjyMZfbsuHkDpc",
+      "mintAuthority": "HzBq9UwLuG7XYGxgBGo2U3LoxVnZ9fM5wUFoYUKsJxzW",
       "freezeAuthority": null
     }
   },
   "markets": [
     {
-      "marketId": "1313131313131313131313131313131313131313131313131313131313131313",
-      "marketCore": "9hMDqd6MpGqgwgL4ATG3MV9hVDZK1rM78akoVxHyhPDc",
-      "resolution": "EwaBGY4qrUUeCo5wepw2Du9qaKzWFYRQBsWyVzMoAVqH",
-      "engine": "JAeZuxwxVLxYogYtEyMZ6CXaftrmmzxMRJ7GTWHGB7VH",
+      "marketId": "58c8974c79b4c9484fe3aba43f4afaacc259e86840c086aba237a1a40265912c",
+      "marketCore": "AoADVYhVSvHMwvyB7rvA4ziAYJWDnJygLNA5BA6SF76G",
+      "resolution": "Dq5CJ2QqZ2tZQgVxMxJe1wkAttLESMyFpLL2YEtQ27nP",
+      "engine": "6wp4BTghhn55hGXWLsjLbZNWT7viRqN5P2NcG7XSEAWJ",
       "engineProgram": "H2GrtAMYgZvZGFdK6N5j12f4eAGGegmzb6Z3cxF5fofZ",
       "kind": "perpetual",
-      "listingHash": "95eac26d5d2556b3ed5ffbf7f3ae8de3ee03f8ea1caa3a7ffe8192a171a03ed3",
-      "sourceId": "0202020202020202020202020202020202020202020202020202020202020202",
-      "rulesHash": "989451cc7ee711463c66c934dfe25ef4ad11975e38d0a9e2c4b6fb83e8966967",
-      "specHash": "c461df1d045e83a7d580b46d2c7d11427c66f4c8a3fc38d25ae2796890d82792",
-      "gateHash": "7f03b1ef5f333c4473a952b4156d77b668dabd69ddc0195e6f46d6e38b0fc6ca",
-      "scheduledT": "1796211990",
-      "globalsVersion": 1,
-      "trustSetId": 1,
-      "book": "95ZDqAc5xUe3BAeGFShxa4zwzwPVDjJh2e62DesJqPEL",
-      "traders": "FRoFYDuHiWbx4drGtEBLHbQDwuFQJytF3QZhoF2d9Skq",
-      "observations": "DbfVi1MAwbmEFSDbeuLRGAgfbU6yCP8Qmq2LkeJSQngS",
-      "reserve": "GXTfSJWiq6fkw59SgLahEBsmnCnx9bTzoEgd4dT6uWmB",
+      "listingHash": "be78a9850f830f5e92a9ecae699c1fd864d79eb483bde5a0e132135845247d20",
+      "sourceId": "c7bb373c81d84c7eb38eb85f76d5efe411702926ea09fd45408e7ae4ece6e899",
+      "rulesHash": "6848d1c7ad9a36bf88dc7e94d1ba8c988d1820097a2c0748394db23de60db15b",
+      "specHash": "92b736b84ffcad5d77aaae4ae31fa6b4d9b60ae47a75ad69af2c19477fbf9d1f",
+      "gateHash": "d738daa9384fd00ba80a7c10572f59ab9b51336494b21d97af44e7abf3ef74b3",
+      "scheduledT": "1798247700",
+      "globalsVersion": 0,
+      "trustSetId": 0,
+      "book": "2WjFUumv9rVnhRewFYAY24jFjnBumYNYYVbdNc27onBE",
+      "traders": "5gVpAB5hb4fip231V5EXqWMnvv8saBxiYSmLxtMWR3kf",
+      "observations": "9ab8Xd5oFdNadn1UH9dRt5JWQiayC2RNCKRTHfqnrfXi",
+      "reserve": "HtioBM53KgV7jgwFYYtgkCuNdFX1XwUpv1Jgiw6sLBGG",
       "outcomes": {
-        "vault": "6vBuq9FskEfgvWJekvbtk1w2NMdUhyUYBBZxBn1Vwru6",
-        "escrow": "DHbU21tSWtqVabQjWAYvpsafuwPA1PTonpAY92jJhg1m",
+        "vault": "CE9KuJQ6s2jXZYKgC5SR9UnxKfWcQABFeq1Svfa5xjQZ",
+        "escrow": "8wZyJwhHxd5nA1tJSXhx9BognJoUsPeQ6kvrMBK4B6rg",
         "yes": {
-          "address": "5PYLQUrnP6kW1Yx3X8rqp9K8cAuZi8HRwu7ZyD6yTUWQ",
+          "address": "AuZs1ZXP6U3KPZkGbq3UARXJjmGPUNosfjytFHo8HAk8",
           "decimals": 6,
-          "mintAuthority": "6vBuq9FskEfgvWJekvbtk1w2NMdUhyUYBBZxBn1Vwru6",
+          "mintAuthority": "CE9KuJQ6s2jXZYKgC5SR9UnxKfWcQABFeq1Svfa5xjQZ",
           "freezeAuthority": null
         },
         "no": {
-          "address": "DZ8cuHLvDSA6bqz7BKvTZEZp4MK2YKeS4FrcpGizLvzW",
+          "address": "ADKBq4KNSXn6kV4FGZtbD3K9ahfijvn1fe47CNFAGPxG",
           "decimals": 6,
-          "mintAuthority": "6vBuq9FskEfgvWJekvbtk1w2NMdUhyUYBBZxBn1Vwru6",
+          "mintAuthority": "CE9KuJQ6s2jXZYKgC5SR9UnxKfWcQABFeq1Svfa5xjQZ",
           "freezeAuthority": null
         }
       }
@@ -121,33 +121,24 @@
   ],
   "addressLookupTables": [
     {
-      "address": "B9v2Zx8S1hNtWKE9U3NCrTXMprSu6KJxZ6LrMR62eZ2E",
-      "authority": "8AfNxS5MVhXTbfqXNQCXetPKVae3JBn3yBkiroJXUnUi",
+      "address": "2dDiqnEcmb3oNphPXwHu1TvGims5y9qhREUSRDeqeHS9",
+      "authority": "DzhffFvoEyJXwaNEBZahrLskkQC6HtqwZyw5YqPmKZnp",
       "addresses": [
-        "8xLuLKVvzSPziR5m9akCHEYzM2hesgHQLbGoU4QnZYR1",
-        "9hMDqd6MpGqgwgL4ATG3MV9hVDZK1rM78akoVxHyhPDc",
-        "EwaBGY4qrUUeCo5wepw2Du9qaKzWFYRQBsWyVzMoAVqH",
-        "4WaCWbPrjRbPQUUXL2SVEHwWNAYpVfbuNnpuuC7rWrNM",
-        "11111111111111111111111111111111",
-        "Sysvar1nstructions1111111111111111111111111",
-        "2AKVyo34rTWCg3Ahp44ZLQvRPvogYjr5T42JPKdaa2k2",
-        "HHEqejG3rnV3Q6NJ9bikvW69mpB9VEHhcbcjA8QfdmxS",
-        "JAeZuxwxVLxYogYtEyMZ6CXaftrmmzxMRJ7GTWHGB7VH",
-        "FRoFYDuHiWbx4drGtEBLHbQDwuFQJytF3QZhoF2d9Skq",
-        "DbfVi1MAwbmEFSDbeuLRGAgfbU6yCP8Qmq2LkeJSQngS",
-        "GXTfSJWiq6fkw59SgLahEBsmnCnx9bTzoEgd4dT6uWmB",
-        "14NHaJn2acMzfoDZKsWuXePtzf5F4DroP4VNyEeRErno",
         "H2GrtAMYgZvZGFdK6N5j12f4eAGGegmzb6Z3cxF5fofZ",
-        "CfKRWkK4mPH2JPKY9XGLQ4Hb2WwKmDXk8ZmczU4mkT4J",
-        "8F6cBj6Zi3okNKK1bo2hn6AAsVyxegwdbdjj4RTojy6v"
+        "14NHaJn2acMzfoDZKsWuXePtzf5F4DroP4VNyEeRErno",
+        "6wp4BTghhn55hGXWLsjLbZNWT7viRqN5P2NcG7XSEAWJ",
+        "5gVpAB5hb4fip231V5EXqWMnvv8saBxiYSmLxtMWR3kf",
+        "9ab8Xd5oFdNadn1UH9dRt5JWQiayC2RNCKRTHfqnrfXi",
+        "HtioBM53KgV7jgwFYYtgkCuNdFX1XwUpv1Jgiw6sLBGG",
+        "2WjFUumv9rVnhRewFYAY24jFjnBumYNYYVbdNc27onBE"
       ],
       "deactivationSlot": "18446744073709551615",
-      "lastExtendedSlot": "178"
+      "lastExtendedSlot": "530101359"
     }
   ],
-  "deploySlot": "46",
+  "deploySlot": "530054874",
   "verifiedAt": {
-    "slot": "211",
-    "blockhash": "5d8PRB3oEa7RfUXPUcNS1ibWgayzMEfcQrY1XPHxdj34"
+    "slot": "530101681",
+    "blockhash": "Ge1Yo2bkEw1hSFaYGfmU2pXnJUhJ549TiuXqDVm9byrV"
   }
 }

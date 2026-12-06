@@ -1539,6 +1539,14 @@ Add newest entries at the bottom. Copy this template:
 - Real vs mock: devnet transactions real; CRE stays the simulation forwarder; risk profile synthetic.
 - Next: market rehearsal → list on devnet → publish manifest → services on this machine against devnet → localhost app for the owner.
 
+### 2026-12-06 agent — CP14 (Seahawks–Rams market live on devnet; manifest; services starting)
+- **Listing fixes found by the local rehearsal** (engine rules, not owner choices): book capacity 16 → 64 (`MIN_BOOK_CAPACITY`); `max_traders` 8 → 1024 (`check_engine_config` requires exactly 1024 at deployment, as the EVM constructor). The trader table still grows one row per trader. Rehearsal rerun with both fixes in progress.
+- **Market listed and active on devnet** (`deploy.ts market sea-lar-20261225 --cluster devnet --send` → 0): governed providers (thesportsdb, nfl.com, espn.com) and the sports category through Squads; native vault, OpenBook YES/NO books, registration; listing text, bond, `create_market` (`4WtdtPNj…`, slot 530101212), market accounts, native bind, calibrated_5x params, reserve, `activate_market` (`4iH3PS3v…`, slot 530101311). Engine market `6wp4BTghhn55hGXWLsjLbZNWT7viRqN5P2NcG7XSEAWJ`. Every step is in `docs_port/DEVNET_DEPLOYMENT.md`.
+- **Devnet manifest** generated, verified (`manifest verified`) and published to `frontend/src/config/public-manifest.solana.json` (replaces the localnet example). The public devnet RPC rate-limited the first try (429); the private RPC has no blocks, so generation stays on the public RPC with retries. The tool now withholds RPC URLs from its errors (one earlier error printed the private RPC URL in this session's local output; owner told to consider rotating that key).
+- **Devnet write guard opened** (owner: devnet only, `EROS_ALLOW_DEVNET_WRITES=1`); see the chain commit.
+- **Services** (`deploy.ts services <slug>`, `solana/scripts/devnet/services.sh`): roles keeper, maker-buy, maker-sell, sampler, panel-relayer (keys outside the repo). Funded on devnet (SOL from the deployer; 50,000 and 20,000 test USDC from the faucet). Spot maker: one 100-USDC complete-set split, then quotes on both books at 480/520, 5,000 lots (CP12's tested demo quotes, neutral 50%; owner may change). **Live: spot quotes on devnet.** Keeper and INDEX publisher not yet running: the public RPC rate-limits them and the private RPC has no transaction history (in progress).
+- Real vs mock: all devnet transactions real; CRE still the simulation forwarder; risk profile synthetic (calibrated_5x fixture).
+
 ### <YYYY-MM-DD> <who> — <checkpoint(s)>
 - Did: <what changed>
 - Commits: <sha …>
