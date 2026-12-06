@@ -9,7 +9,9 @@
 set -euo pipefail
 root="$(cd "$(dirname "$0")/../.." && pwd)"
 dev="$root/tmp/devnet/devnet"
-rpc="${1:-http://127.0.0.1:18999}"
+# The app and its indexer use their own router instance (port 18998), so the indexer's history backfill never queues
+# ahead of the services' history calls on 18999 (start: `rpc-router.ts --port 18998`).
+rpc="${1:-http://127.0.0.1:18998}"
 for f in public-manifest.solana.json trust.json native-dex.json; do
   [ -f "$dev/$f" ] || { echo "Missing $dev/$f: run 'deploy.ts manifest <slug> --cluster devnet' first." >&2; exit 1; }
 done

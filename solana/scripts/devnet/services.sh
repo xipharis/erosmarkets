@@ -4,7 +4,7 @@
 # Needs `deploy.ts services <slug> --cluster devnet --send` first (funded roles and private configs next to the keys).
 # Runs, each restarted if it exits (logs in tmp/devnet/devnet/services/<slug>/):
 #   spot     maker-sell re-quotes both outcome books every 5 minutes (after one complete-set split);
-#   publish  the index publisher signs the finalized YES book every 5 s (keeper pays fees; makers need INDEX ≤ 18 s old);
+#   publish  the index publisher signs the finalized YES book back to back (0.5 s pause; each round waits for its finalization, ~13 s on devnet; an INDEX sample stays valid 30 s);
 #   market-ops  keeper, perp makers (maker-buy, maker-sell) and sampler, every 2 s;
 #   spot also cranks both OpenBook books every minute.
 set -euo pipefail
@@ -47,7 +47,7 @@ spot_loop() {
 supervise spot spot_loop &
 supervise publish env SOLANA_KEYPAIR="$(get keeper)" SOLANA_PUBLISHER_KEYPAIR="$(get publisher)" \
   SOLANA_PUBLISHER_STATE_DIRECTORY="$(get stateDir)/publisher" SOLANA_PUBLISHER_FEE_BUDGET="$(node -p "JSON.stringify(require('$cfg').budget)")" \
-  "$ops" publish "$engine" 0 5000 &
+  "$ops" publish "$engine" 0 500 &
 # Perp side: market-ops (keeper, makers, sampler every 2 s; the CP13 service). The CP10 native keeper sampled about once
 # every 70 s, while a book sample is valid for 30 s, so the mark never had full coverage.
 node24="$root/packages/pricefeed/node_modules/node/bin/node"; tsx="$root/oracle/node_modules/tsx/dist/loader.mjs"
