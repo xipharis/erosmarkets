@@ -27,8 +27,15 @@ const publicGenesis = new Set([
   'EtWTRABZaYq6iMfeYKouRu166VU2xqa1wcaWoxPkrZBG',
 ]);
 
-/** CP10 writes are authorized only on an owned local validator. */
-export function assertLocalSolanaWrites(rpcUrl: string, genesisHash: string): void {
+const DEVNET_GENESIS = 'EtWTRABZaYq6iMfeYKouRu166VU2xqa1wcaWoxPkrZBG';
+
+/**
+ * CP10 writes are authorized on an owned local validator. CP14 (owner decision 2026-12-06): devnet writes too, but
+ * only when the RPC's genesis is devnet and the process sets EROS_ALLOW_DEVNET_WRITES=1. Mainnet and testnet stay
+ * refused.
+ */
+export function assertLocalSolanaWrites(rpcUrl: string, genesisHash: string, env: Record<string, string | undefined> = process.env): void {
+  if (genesisHash === DEVNET_GENESIS && env.EROS_ALLOW_DEVNET_WRITES === '1') return;
   const url = new URL(rpcUrl);
   if (!['localhost', '127.0.0.1', '[::1]'].includes(url.hostname) || publicGenesis.has(genesisHash)) {
     throw new Error('Public Solana spending requires separate owner approval.');

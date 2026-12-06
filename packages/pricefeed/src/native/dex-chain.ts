@@ -64,7 +64,8 @@ export class DexChain {
     const binding = m.markets.find(b => b.engine === engine);
     if (!binding) throw new Error('Unknown native Solana engine');
     const url = new URL(process.env.SOLANA_NATIVE_RPC || 'http://127.0.0.1:8899');
-    if (writes && !['localhost', '127.0.0.1', '[::1]'].includes(url.hostname))
+    // Devnet writes (CP14, owner 2026-12-06) need EROS_ALLOW_DEVNET_WRITES=1; the shared guard below then checks genesis.
+    if (writes && !['localhost', '127.0.0.1', '[::1]'].includes(url.hostname) && process.env.EROS_ALLOW_DEVNET_WRITES !== '1')
       throw new Error('Public network spending requires separate owner approval; CP08 writes use a local validator');
     const rpc = new Connection(url.toString(), 'confirmed');
     const genesis = await rpc.getGenesisHash();
