@@ -4,12 +4,12 @@
 # Inputs come from the devnet deployment tool (solana/scripts/devnet: `deploy.ts manifest <slug>`), written under
 # tmp/devnet/devnet/: the verified manifest (also published to frontend/src/config), its trust inputs and the native
 # trade route. No keys are used here.
-#   frontend/scripts/solana-devnet-app.sh [RPC_URL]      (default: the public devnet RPC, which serves history)
+#   frontend/scripts/solana-devnet-app.sh [RPC_URL]      (default: the local RPC router, solana/scripts/devnet/rpc-router.ts)
 # Wallet login needs NEXT_PUBLIC_PRIVY_APP_ID in frontend/.env.local, with http://localhost:3000 allowed in Privy.
 set -euo pipefail
 root="$(cd "$(dirname "$0")/../.." && pwd)"
 dev="$root/tmp/devnet/devnet"
-rpc="${1:-https://api.devnet.solana.com}"
+rpc="${1:-http://127.0.0.1:18999}"
 for f in public-manifest.solana.json trust.json native-dex.json; do
   [ -f "$dev/$f" ] || { echo "Missing $dev/$f: run 'deploy.ts manifest <slug> --cluster devnet' first." >&2; exit 1; }
 done
@@ -27,7 +27,13 @@ if [ "$(cat "$dev/index.manifest" 2>/dev/null)" != "$stamp" ]; then
   rm -f "$dev"/journal.sqlite* "$dev"/index.sqlite*
   echo "$stamp" > "$dev/index.manifest"
 fi
-setsid "$root/frontend/scripts/solana-indexer-supervised.sh" "$rpc" "$dev" "$label" "$port_indexer" > "$dev/indexer.log" 2>&1 &
+# The indexer starts from the manifest's deployment slots (its default); the local-validator supervisor's
+# --start-slot (first available block) does not apply to devnet. Restarted if it exits.
+node24="$root/packages/pricefeed/node_modules/node/bin/node"  # node:sqlite needs the pinned Node 24
+setsid bash -c 'cd "$1/solana/indexer"; while true; do
+    "$2" --import tsx src/main.ts --rpc "$3" --manifest "$4/public-manifest.solana.json" --trust "$4/trust.json" \
+      --chain-id "$5" --journal "$4/journal.sqlite" --db "$4/index.sqlite" --port "$6"
+    echo "indexer exited with $? at $(date +%T); restarting"; sleep 5; done' _ "$root" "$node24" "$rpc" "$dev" "$label" "$port_indexer" > "$dev/indexer.log" 2>&1 &
 indexer=$!
 trap 'kill -- -$indexer 2>/dev/null' EXIT   # the supervisor's process group
 cd "$root/frontend"

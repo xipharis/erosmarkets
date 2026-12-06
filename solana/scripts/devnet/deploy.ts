@@ -96,8 +96,8 @@ async function main() {
     const slug = positionals[1];
     if (!slug) throw new Error('services <slug>');
     return services({ s, r, k, conn, squads, deployerKey: keyBytes(cluster, 'deployer'),
-      // Services run on the default (private) RPC: they need current state only, and the public RPC rate-limits them.
-      step: (name, check, run) => step(r, name, check, run) }, cluster, slug, rpcUrl(cluster, undefined));
+      // Services confirm their transactions from history (getTransaction), so they need a history RPC (--rpc).
+      step: (name, check, run) => step(r, name, check, run) }, cluster, slug, url);
   }
   if (command === 'market') {
     const slug = positionals[1];

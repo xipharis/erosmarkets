@@ -6,13 +6,14 @@
 //   - INDEX publisher (`solana-ops publish`): signs the finalized YES book with the listing's index signer, keeper pays;
 //   - spot maker (`solana-ops spot-quotes`): maker-sell quotes both outcome books from split complete sets.
 // `services.sh` runs them.
-import { address, AccountRole, type Address, type Instruction } from '@solana/kit';
+import { address, AccountRole, getAddressEncoder, type Address, type Instruction } from '@solana/kit';
 import { getTransferSolInstruction } from '@solana-program/system';
 import { findAssociatedTokenPda, getCreateAssociatedTokenIdempotentInstruction, TOKEN_PROGRAM_ADDRESS } from '@solana-program/token';
 import * as oracle from '@eros/solana-clients/oracle';
+import * as engine from '@eros/solana-clients/engine';
 import { getProgramDerivedAddress } from '@solana/kit';
 import { createHash } from 'node:crypto';
-import { chmodSync, mkdirSync, writeFileSync } from 'node:fs';
+import { chmodSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { REPO, keysDir, type Cluster, type Role } from './env.ts';
 import { value } from './record.ts';
@@ -23,6 +24,8 @@ const SOL_TARGET: Partial<Record<Role, bigint>> = { keeper: 3_000_000_000n, 'mak
   monitor: 500_000_000n, sampler: 500_000_000n };
 const USDC_UNITS: Partial<Record<Role, bigint>> = { 'maker-buy': 50_000n, 'maker-sell': 20_000n };
 const USDC_DECIMALS = 6n;
+/** The perp maker's engine margin for this market (of its 50,000 test USDC). */
+const MAKER_MARGIN_UNITS = 40_000n;
 /** Spot quotes on both outcome books: CP12's tested demo quotes (bid 480 / ask 520, 5,000 lots), centred at 50%. This is
  *  a neutral demo price, not a forecast; the owner can change it here. */
 const SPOT = { fairTick: '500', halfTicks: '20', lots: '5000' };
@@ -63,6 +66,30 @@ export async function services(c: MarketCtx, cluster: Cluster, slug: string, rpc
         await faucetIx(usdc, ata, units * 10n ** USDC_DECIMALS)], `faucet ${role}`)).signature);
     }
     return { signatures, values: Object.fromEntries(Object.entries(USDC_UNITS).map(([role, n]) => [role, String(n)])) };
+  });
+
+  // The perp maker's engine margin (as the CP13 stack): deposit, then allocate to this market, which creates its trader
+  // row. Accounts come from the verified manifest (run `manifest <slug>` first).
+  const dev0 = join(REPO, 'tmp', 'devnet', cluster);
+  const man = JSON.parse(readFileSync(join(dev0, 'public-manifest.solana.json'), 'utf8')) as { markets: { marketId: string; engine: string; book: string; traders: string; observations: string; reserve: string }[] };
+  const row = man.markets.find((x) => x.marketId === Buffer.from(marketIdOf(slug)).toString('hex'));
+  if (!row) throw new Error(`market ${slug} is not in the manifest: run "manifest ${slug}" first`);
+  await c.step(`services:${slug}:maker-margin`, async () => r.steps[`services:${slug}:maker-margin`] !== undefined, async () => {
+    const owner = k['maker-buy'], program = engine.EROS_ENGINE_PROGRAM_ADDRESS;
+    const atoms = MAKER_MARGIN_UNITS * 10n ** USDC_DECIMALS;
+    const eventAuthority = (await getProgramDerivedAddress({ programAddress: program, seeds: ['__event_authority'] }))[0];
+    const [global] = await engine.findGlobalPda();
+    const [vaultAccount] = await engine.findVaultAccountPda({ owner: owner.address });
+    const [ownerToken] = await findAssociatedTokenPda({ owner: owner.address, mint: usdc, tokenProgram: TOKEN_PROGRAM_ADDRESS });
+    const enc = getAddressEncoder();
+    const [traderIndex] = await getProgramDerivedAddress({ programAddress: program,
+      seeds: ['trader', Uint8Array.from(enc.encode(address(row.engine))), Uint8Array.from(enc.encode(owner.address))] });
+    const dep = await s.send(owner, [engine.getDepositInstruction({ global, collateralVault: (await engine.findCollateralVaultPda())[0],
+      vaultToken: (await engine.findVaultTokenPda())[0], mint: usdc, ownerToken, vaultAccount, owner, eventAuthority, program, atoms })], 'maker-buy deposit');
+    const alloc = await s.send(owner, [engine.getAllocateInstruction({ market: address(row.engine), traders: address(row.traders),
+      observations: address(row.observations), reserve: address(row.reserve), program, eventAuthority, owner,
+      traderIndex, global, vaultAccount, atoms })], 'maker-buy allocate');
+    return { signatures: [dep.signature, alloc.signature], values: { atoms: String(atoms), traderIndex } };
   });
 
   // Private configs: next to the keys, mode 600; they name key files, never key bytes.

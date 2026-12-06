@@ -3,5 +3,5 @@
     "target": "ES2023", "module": "ESNext", "moduleResolution": "Bundler", "strict": true,
     "noEmit": true, "skipLibCheck": true, "allowImportingTsExtensions": true, "types": ["node"]
   },
-  "include": ["deploy.ts", "src/**/*.ts"]
+  "include": ["deploy.ts", "rpc-router.ts", "src/**/*.ts"]
 }
