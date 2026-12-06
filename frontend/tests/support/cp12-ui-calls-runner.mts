@@ -35,10 +35,16 @@ const refs = { engine: f.market.market, book: f.market.book, traders: f.market.t
 const m = await solanaTrader(refs, maker, address(f.mint), address(f.token));
 const send = async (instructions: readonly Instruction[], computeUnitLimit: number) =>
   chain.confirm(await chain.send(await chain.buildTx({ instructions, computeUnitLimit })));
-const sendSized = async (instructions: readonly Instruction[]) => {
+const sendSized = async (instructions: readonly Instruction[], rolled = false): Promise<void> => {
   const sim = await simulateInstructions(rpc, maker.address, instructions);
   assert.equal(sim.err, null, `fixture simulation failed: ${sim.logs.join('\n')}`);
-  await send(instructions, computeUnitLimitFor(sim.unitsConsumed));
+  try { await send(instructions, computeUnitLimitFor(sim.unitsConsumed)); }
+  catch (error) {
+    // Accounting epochs are hour-aligned: a transaction simulated before the hour and executed after it meets an expired
+    // epoch (BadState, CI run 47582927410 at 00:00:03 UTC). Only then roll over and send once more; any other failure stands.
+    if (rolled || (error as { identity?: { name?: string } }).identity?.name !== 'BadState' || !(await rollover())) throw error;
+    await sendSized(instructions, true);
+  }
 };
 const source = await createKeyPairSignerFromBytes(Uint8Array.from(f.indexSigner));
 let sequence = 0n;
@@ -58,12 +64,16 @@ const tryKeep = async (ix: Instruction) => {
   return true;
 };
 let activated = false;
-const keep = async () => {
-  if (await tryKeep(engine.getBeginRolloverInstruction(m.core))) {
-    for (let page = 0; !(await tryKeep(engine.getFinishRolloverInstruction(m.core))); page++) {
-      if (page > 64 || !(await tryKeep(engine.getRollPageInstruction({ ...m.core, maximum: 32 })))) throw new Error('rollover did not complete');
-    }
+/** Roll an expired accounting epoch over; true when one was rolled. */
+const rollover = async () => {
+  if (!(await tryKeep(engine.getBeginRolloverInstruction(m.core)))) return false;
+  for (let page = 0; !(await tryKeep(engine.getFinishRolloverInstruction(m.core))); page++) {
+    if (page > 64 || !(await tryKeep(engine.getRollPageInstruction({ ...m.core, maximum: 32 })))) throw new Error('rollover did not complete');
   }
+  return true;
+};
+const keep = async () => {
+  await rollover();
   if (!activated) activated = await tryKeep(engine.getActivatePricingInstruction(m.core));
 };
 const sample = () => tryKeep(engine.getSamplePerpInstruction({ ...m.core, book: m.accounts.book }));
