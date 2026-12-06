@@ -14,7 +14,7 @@
     "venue": {
       "source": "../idl/eros_venue.json",
       "programAddress": "4Jeoq1iswqxDMBARhpb7EUSbrtATx7XATQ5NRYpLiecz",
-      "sha256": "2bb0343c60c8439792914af88fff7fee3d8d220b280e58d8d04e9af40b49d406"
+      "sha256": "0e73ffda8f0bddf76f737c088df3052918ff1151b405d1f82df3fbf6624f99a1"
     },
     "native": {
       "source": "../idl/eros_native.json",

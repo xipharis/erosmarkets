@@ -25,10 +25,13 @@ export const EROS_VENUE_ERROR__BAD_ARGUMENT = 0x1772; // 6002
 export const EROS_VENUE_ERROR__NOT_DISPUTABLE = 0x1773; // 6003
 /** NotResolvable: the assertion is not disputed or is already resolved */
 export const EROS_VENUE_ERROR__NOT_RESOLVABLE = 0x1774; // 6004
+/** NothingHeld: no settled payout is held for this assertion */
+export const EROS_VENUE_ERROR__NOTHING_HELD = 0x1775; // 6005
 
 export type ErosVenueError =
   | typeof EROS_VENUE_ERROR__BAD_ARGUMENT
   | typeof EROS_VENUE_ERROR__NOT_DISPUTABLE
+  | typeof EROS_VENUE_ERROR__NOTHING_HELD
   | typeof EROS_VENUE_ERROR__NOT_RESOLVABLE
   | typeof EROS_VENUE_ERROR__UNAUTHORIZED
   | typeof EROS_VENUE_ERROR__ZERO_ADDRESS;
@@ -38,6 +41,7 @@ if (process.env["NODE_ENV"] !== "production") {
   erosVenueErrorMessages = {
     [EROS_VENUE_ERROR__BAD_ARGUMENT]: `an argument is out of range`,
     [EROS_VENUE_ERROR__NOT_DISPUTABLE]: `the assertion is disputed, settled or past its liveness`,
+    [EROS_VENUE_ERROR__NOTHING_HELD]: `no settled payout is held for this assertion`,
     [EROS_VENUE_ERROR__NOT_RESOLVABLE]: `the assertion is not disputed or is already resolved`,
     [EROS_VENUE_ERROR__UNAUTHORIZED]: `the signer is not the required authority`,
     [EROS_VENUE_ERROR__ZERO_ADDRESS]: `a required address is zero`,

@@ -227,3 +227,98 @@ fn non_arbiter_cannot_resolve_dispute() {
     w.env
         .fails("resolve (not the arbiter)", &[i], &[&d], "Unauthorized");
 }
+
+/// CP15 security review SR-02: the asserter funds the bond from a keypair token account, which
+/// the bond pull empties, and then closes it (an empty SPL account closes, and a keypair account
+/// can never be recreated at that address). After liveness the undisputed assertion must still
+/// settle: the oracle's `finalize_market` and `void_market` both run `try_settle` first, so a
+/// settlement that can never succeed leaves the market unable to reach Final (on EVM the bond is
+/// paid to an address, which cannot disappear). The bond is held and only the asserter's own key
+/// can withdraw it; no other account can stand in for the recorded one.
+#[test]
+fn closed_funding_account_does_not_block_settlement() {
+    use anchor_spl::token::spl_token;
+    let mut w = V::new();
+    let a = kp();
+    w.env.svm.airdrop(&a.pubkey(), 10_000_000_000).unwrap();
+    let usdc = w.env.usdc;
+    let at = w.env.token_account(&usdc, &a.pubkey(), BOND);
+    let id = w.assert(&a, &at, BOND, 0).unwrap();
+    assert_eq!(w.balance(&at), 0);
+    let close =
+        spl_token::instruction::close_account(&spl_token::ID, &at, &a.pubkey(), &a.pubkey(), &[])
+            .unwrap();
+    w.env
+        .ok("close the emptied funding account", &[close], &[&a]);
+    w.env.set_time(T0 + LIVENESS as i64);
+    let settle = |_w: &V, winner_token: Pk| {
+        vix_(
+            eros_venue::accounts::Settle {
+                venue: v(&[eros_venue::VENUE_SEED]),
+                escrow: v(&[eros_venue::ESCROW_SEED]),
+                bond_mint: usdc,
+                assertion: v(&[eros_venue::ASSERTION_SEED, &id]),
+                winner_token,
+                token_program: anchor_spl::token::ID,
+                event_authority: ev(),
+                program: eros_venue::ID,
+            },
+            vix::TrySettle {},
+        )
+    };
+    let (stranger, other) = w.party();
+    let i = settle(&w, other);
+    w.env.fails(
+        "another account for the recorded one",
+        &[i],
+        &[],
+        "BadArgument",
+    );
+    let i = settle(&w, at);
+    let m = w
+        .env
+        .ok("settle with the closed recorded account", &[i], &[]);
+    assert_eq!(m.return_data.data, [1]);
+    let s: eros_venue::Assertion = w.env.anchor(&v(&[eros_venue::ASSERTION_SEED, &id]));
+    assert!(s.settled && s.truthful);
+    assert_eq!(s.unpaid, BOND, "the bond is held");
+    let claim = |who: &Pk, to: Pk| {
+        vix_(
+            eros_venue::accounts::ClaimUnpaid {
+                winner: *who,
+                venue: v(&[eros_venue::VENUE_SEED]),
+                escrow: v(&[eros_venue::ESCROW_SEED]),
+                assertion: v(&[eros_venue::ASSERTION_SEED, &id]),
+                to,
+                token_program: anchor_spl::token::ID,
+                event_authority: ev(),
+                program: eros_venue::ID,
+            },
+            vix::ClaimUnpaid {},
+        )
+    };
+    let i = claim(&stranger.pubkey(), other);
+    w.env.fails(
+        "a stranger claims the held bond",
+        &[i],
+        &[&stranger],
+        "Unauthorized",
+    );
+    let fresh = w.env.token_account(&usdc, &a.pubkey(), 0);
+    let i = claim(&a.pubkey(), fresh);
+    w.env.ok("the asserter claims", &[i], &[&a]);
+    assert_eq!(
+        w.balance(&fresh),
+        BOND,
+        "the whole bond, to the asserter's new account"
+    );
+    let s: eros_venue::Assertion = w.env.anchor(&v(&[eros_venue::ASSERTION_SEED, &id]));
+    assert_eq!(s.unpaid, 0);
+    let i = claim(&a.pubkey(), fresh);
+    w.env.fails("claimed once", &[i], &[&a], "NothingHeld");
+    assert_eq!(
+        w.balance(&other),
+        10_000_000,
+        "nothing reached the stranger's account"
+    );
+}

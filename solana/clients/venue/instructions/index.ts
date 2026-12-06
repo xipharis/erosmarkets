@@ -8,6 +8,7 @@
 
 export * from "./arbiterResolve.js";
 export * from "./assertOutcome.js";
+export * from "./claimUnpaid.js";
 export * from "./dispute.js";
 export * from "./initializeVenue.js";
 export * from "./trySettle.js";

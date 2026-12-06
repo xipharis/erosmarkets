@@ -210,7 +210,7 @@ MUTATING: dict[tuple[str, str], tuple[str, str, str]] = {
     # ---- venue
     ("UmaAdapter", "assertOutcome"): ("`eros-venue::assert_outcome`", "eros-oracle PDA (CPI)", "Replaces UMA OOv3 `assertTruth` (SD-11)."),
     ("UmaAdapter", "disputeFor"): ("`eros-venue::dispute`", "eros-oracle treasury PDA (CPI)", "SD-11."),
-    ("UmaAdapter", "trySettle"): ("`eros-venue::try_settle`", "permissionless (also oracle CPI)", "SD-11."),
+    ("UmaAdapter", "trySettle"): ("`eros-venue::try_settle`", "permissionless (also oracle CPI)", "SD-11, SD-11a."),
     ("UmaAdapter", "assertionResolvedCallback"): ("dropped (pull model)", "n/a", "`sync_assertion` reads the `Assertion` account (SD-11)."),
     ("UmaAdapter", "assertionDisputedCallback"): ("dropped (pull model)", "n/a", "SD-11."),
     ("ErosSandboxOracle", "pushPriceByRequestId"): ("`eros-venue::arbiter_resolve`", "`VenueConfig.arbiter`", "The arbiter decides a disputed assertion (SD-11)."),

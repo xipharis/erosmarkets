@@ -118,7 +118,7 @@ Large zero-copy accounts use **keypair addresses**: a PDA can't be created above
 5. **Assertion and dispute:**
    1. `assert_proposal` CPIs `eros-venue::assert_outcome` as an oracle PDA, which funds the bond from the treasury ledger.
    2. A watchdog disputes through `eros-oracle::dispute_via_venue` → `eros-venue::dispute`.
-   3. `eros-venue::arbiter_resolve` decides a disputed assertion; `try_settle` settles an undisputed one after liveness.
+   3. `eros-venue::arbiter_resolve` decides a disputed assertion; `try_settle` settles an undisputed one after liveness. If the winner's funding token account can no longer receive the payout, the assertion still settles and `claim_unpaid` lets the winner's key withdraw it later (SD-11a, CP15 SR-02).
    4. `eros-oracle::sync_assertion` **pulls** the venue's `Assertion` account. The UMA callbacks (`assertionResolvedCallback`, `assertionDisputedCallback`) aren't needed (SD-11).
 6. **Native market:** `eros-native::split`/`merge` mint and burn SPL YES/NO against collateral. Users trade on real OpenBook markets. The publisher decodes finalized book accounts and signs the existing guarded observation; the engine is unchanged (SD-32). Oracle finality resolves the perp Market or spot-only SpotAnchor. Permissionless `sync_resolution` latches that read-only finality, and `redeem` pays the combined YES/NO value rounded down.
 

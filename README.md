@@ -115,6 +115,50 @@ An Eros-native prediction market: YES/NO tokens trade on Kuru spot books, and a 
 
 These run on test USDC with made-up risk calibration, and resolution goes through a testnet oracle sandbox. Nothing here is production collateral.
 
+## Solana port
+
+The protocol is being ported from Monad to Solana (`port/solana` branch, plan and status in [`docs_port/`](docs_port/README.md)). The economics are unchanged: every expected value comes from the same Python reference in `reference/`, and every chain-forced difference is a numbered delta in [`docs_port/SPEC_DELTAS.md`](docs_port/SPEC_DELTAS.md), each approved by the owner except SD-04 (the production upgrade policy, open until mainnet). The Monad deployment above stays live until a separate, approved cutover.
+
+| Monad | Solana | Notes |
+| --- | --- | --- |
+| Per-market engine contract (book + risk) | `eros-engine` program, one zero-copy account set per market | Same order book and risk engine, ported to Rust (`solana/crates/eros-book`, `eros-risk`) |
+| MarketRegistry, ResolutionOracle, BondTreasury, KeeperRouter | `eros-oracle` program | Chainlink CRE stays for Layer 1, through the Keystone Forwarder |
+| UMA OOv3 + DVM | `eros-venue` program | OOv3 bond semantics with the Eros arbiter multisig instead of the DVM (SD-11, owner-approved trust-model change) |
+| Native YES/NO vault and Kuru spot books | `eros-native` program and OpenBook v2 | SD-12 |
+| EIP-712 signatures | ed25519 over a domain-separated digest | SD-08 |
+
+**Status:** every checkpoint up to the full local stack (CP13) is done, except that CP08's live-data browser check is still unverified. Devnet deployment (CP14) is in progress. The devnet program and market addresses will be listed here from `docs_port/DEVNET_DEPLOYMENT.md` once deployed. Mainnet is not authorized. A team security review, not an independent audit, is in [`docs_port/SECURITY_REVIEW.md`](docs_port/SECURITY_REVIEW.md).
+
+### Solana quick start
+
+Prerequisites (exact pins in [`solana/TOOLCHAIN.md`](solana/TOOLCHAIN.md)):
+
+- Rust 1.96.0 (host; `solana/rust-toolchain.toml`)
+- Agave 4.1.2 (`cargo-build-sbf` with platform-tools v1.57, `solana-test-validator`)
+- Anchor CLI 1.2.2
+- Node.js 24.21.0, Python 3 (`.python-version`)
+
+```bash
+cd solana
+
+# Build every program for SBF and regenerate the IDLs
+anchor build
+
+# Rust workspace: math kernel, order book, risk engine and every program journey (LiteSVM)
+cargo test --workspace
+
+# Compute-unit snapshots for every instruction (fails above snapshot + 5% or below 10% headroom)
+bash scripts/cu-check.sh
+```
+
+To run the whole product on one private validator (programs, markets, services, indexer and the app on `http://localhost:3000`), follow [`docs_port/LOCAL_RUNBOOK.md`](docs_port/LOCAL_RUNBOOK.md):
+
+```bash
+python3 solana/scripts/local_stack.py
+```
+
+The complete standing test suite is listed in [`docs_port/TESTING.md`](docs_port/TESTING.md).
+
 ## Architecture & User Flow
 
 ![Eros Markets architecture: external price publication, on-chain execution and risk, collateral, resolution, and indexing](docs/assets/architecture/01-system.svg)

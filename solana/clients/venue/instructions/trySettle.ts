@@ -134,7 +134,10 @@ export type TrySettleAsyncInput<
   escrow?: TAccountEscrow;
   bondMint: TAccountBondMint;
   assertion: TAccountAssertion;
-  /** The winner's funding token account (checked in the handler); unused while not settleable. */
+  /**
+   * only while it is still a live, unfrozen account of the bond mint. Unused while not
+   * settleable.
+   */
   winnerToken: TAccountWinnerToken;
   tokenProgram?: TAccountTokenProgram;
   eventAuthority: TAccountEventAuthority;
@@ -331,7 +334,10 @@ export type TrySettleInput<
   escrow: TAccountEscrow;
   bondMint: TAccountBondMint;
   assertion: TAccountAssertion;
-  /** The winner's funding token account (checked in the handler); unused while not settleable. */
+  /**
+   * only while it is still a live, unfrozen account of the bond mint. Unused while not
+   * settleable.
+   */
   winnerToken: TAccountWinnerToken;
   tokenProgram?: TAccountTokenProgram;
   eventAuthority: TAccountEventAuthority;
@@ -514,7 +520,10 @@ export type ParsedTrySettleInstruction<
     escrow: TAccountMetas[1];
     bondMint: TAccountMetas[2];
     assertion: TAccountMetas[3];
-    /** The winner's funding token account (checked in the handler); unused while not settleable. */
+    /**
+     * only while it is still a live, unfrozen account of the bond mint. Unused while not
+     * settleable.
+     */
     winnerToken: TAccountMetas[4];
     tokenProgram: TAccountMetas[5];
     eventAuthority: TAccountMetas[6];

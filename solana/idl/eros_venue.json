@@ -186,6 +186,87 @@
       ]
     },
     {
+      "name": "claim_unpaid",
+      "docs": [
+        "The winner of a settled assertion whose payout was held (SR-02) withdraws it to a token",
+        "account of the bond mint that it owns."
+      ],
+      "discriminator": [
+        104,
+        161,
+        26,
+        105,
+        110,
+        189,
+        32,
+        204
+      ],
+      "accounts": [
+        {
+          "name": "winner",
+          "docs": [
+            "The settled assertion's winner (checked in the handler)."
+          ],
+          "signer": true
+        },
+        {
+          "name": "venue",
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  118,
+                  101,
+                  110,
+                  117,
+                  101
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "name": "escrow",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  101,
+                  115,
+                  99,
+                  114,
+                  111,
+                  119
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "name": "assertion",
+          "writable": true
+        },
+        {
+          "name": "to",
+          "writable": true
+        },
+        {
+          "name": "token_program",
+          "address": "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA"
+        },
+        {
+          "name": "event_authority"
+        },
+        {
+          "name": "program"
+        }
+      ],
+      "args": []
+    },
+    {
       "name": "dispute",
       "docs": [
         "`disputeAssertion`: `payer` disputes, before liveness ends, with a bond equal to the",
@@ -427,7 +508,8 @@
         {
           "name": "winner_token",
           "docs": [
-            "The winner's funding token account (checked in the handler); unused while not settleable."
+            "only while it is still a live, unfrozen account of the bond mint. Unused while not",
+            "settleable."
           ],
           "writable": true
         },
@@ -525,6 +607,32 @@
         59,
         13
       ]
+    },
+    {
+      "name": "PayoutHeld",
+      "discriminator": [
+        112,
+        193,
+        0,
+        96,
+        239,
+        85,
+        134,
+        73
+      ]
+    },
+    {
+      "name": "UnpaidClaimed",
+      "discriminator": [
+        152,
+        63,
+        45,
+        62,
+        181,
+        125,
+        228,
+        151
+      ]
     }
   ],
   "errors": [
@@ -552,6 +660,11 @@
       "code": 6004,
       "name": "NotResolvable",
       "msg": "the assertion is not disputed or is already resolved"
+    },
+    {
+      "code": 6005,
+      "name": "NothingHeld",
+      "msg": "no settled payout is held for this assertion"
     }
   ],
   "types": [
@@ -635,6 +748,14 @@
           {
             "name": "bump",
             "type": "u8"
+          },
+          {
+            "name": "unpaid",
+            "docs": [
+              "A settled payout held in escrow because the winner's funding account could not receive",
+              "it (SR-02); `claim_unpaid` pays it out."
+            ],
+            "type": "u64"
           }
         ]
       }
@@ -747,6 +868,52 @@
           },
           {
             "name": "burned",
+            "type": "u64"
+          }
+        ]
+      }
+    },
+    {
+      "name": "PayoutHeld",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "assertion_id",
+            "type": {
+              "array": [
+                "u8",
+                32
+              ]
+            }
+          },
+          {
+            "name": "amount",
+            "type": "u64"
+          }
+        ]
+      }
+    },
+    {
+      "name": "UnpaidClaimed",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "assertion_id",
+            "type": {
+              "array": [
+                "u8",
+                32
+              ]
+            }
+          },
+          {
+            "name": "to",
+            "type": "pubkey"
+          },
+          {
+            "name": "amount",
             "type": "u64"
           }
         ]

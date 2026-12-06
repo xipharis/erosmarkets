@@ -925,6 +925,40 @@ export function decodeAnchorEvents(
             data: venue.getAssertionSettledEventDecoder().decode(bytes),
           },
         ];
+      if (
+        bytes[0] === 112 &&
+        bytes[1] === 193 &&
+        bytes[2] === 0 &&
+        bytes[3] === 96 &&
+        bytes[4] === 239 &&
+        bytes[5] === 85 &&
+        bytes[6] === 134 &&
+        bytes[7] === 73
+      )
+        return [
+          {
+            programAddress,
+            name: 'PayoutHeld',
+            data: venue.getPayoutHeldEventDecoder().decode(bytes),
+          },
+        ];
+      if (
+        bytes[0] === 152 &&
+        bytes[1] === 63 &&
+        bytes[2] === 45 &&
+        bytes[3] === 62 &&
+        bytes[4] === 181 &&
+        bytes[5] === 125 &&
+        bytes[6] === 228 &&
+        bytes[7] === 151
+      )
+        return [
+          {
+            programAddress,
+            name: 'UnpaidClaimed',
+            data: venue.getUnpaidClaimedEventDecoder().decode(bytes),
+          },
+        ];
       break;
     }
     case native.EROS_NATIVE_PROGRAM_ADDRESS: {

@@ -45,20 +45,24 @@ import {
 import {
   getArbiterResolveInstructionAsync,
   getAssertOutcomeInstructionAsync,
+  getClaimUnpaidInstructionAsync,
   getDisputeInstructionAsync,
   getInitializeVenueInstructionAsync,
   getTrySettleInstructionAsync,
   parseArbiterResolveInstruction,
   parseAssertOutcomeInstruction,
+  parseClaimUnpaidInstruction,
   parseDisputeInstruction,
   parseInitializeVenueInstruction,
   parseTrySettleInstruction,
   type ArbiterResolveAsyncInput,
   type AssertOutcomeAsyncInput,
+  type ClaimUnpaidAsyncInput,
   type DisputeAsyncInput,
   type InitializeVenueAsyncInput,
   type ParsedArbiterResolveInstruction,
   type ParsedAssertOutcomeInstruction,
+  type ParsedClaimUnpaidInstruction,
   type ParsedDisputeInstruction,
   type ParsedInitializeVenueInstruction,
   type ParsedTrySettleInstruction,
@@ -118,10 +122,14 @@ export const ErosVenueEvent = {
   1: "AssertionMade",
   2: "AssertionResolved",
   3: "AssertionSettled",
+  4: "PayoutHeld",
+  5: "UnpaidClaimed",
   AssertionDisputed: 0,
   AssertionMade: 1,
   AssertionResolved: 2,
   AssertionSettled: 3,
+  PayoutHeld: 4,
+  UnpaidClaimed: 5,
 } as const;
 
 export type ErosVenueEvent = (typeof ErosVenueEvent)[Exclude<
@@ -177,6 +185,28 @@ export function identifyErosVenueEvent(
   ) {
     return ErosVenueEvent.AssertionSettled;
   }
+  if (
+    containsBytes(
+      data,
+      fixEncoderSize(getBytesEncoder(), 8).encode(
+        new Uint8Array([112, 193, 0, 96, 239, 85, 134, 73]),
+      ),
+      0,
+    )
+  ) {
+    return ErosVenueEvent.PayoutHeld;
+  }
+  if (
+    containsBytes(
+      data,
+      fixEncoderSize(getBytesEncoder(), 8).encode(
+        new Uint8Array([152, 63, 45, 62, 181, 125, 228, 151]),
+      ),
+      0,
+    )
+  ) {
+    return ErosVenueEvent.UnpaidClaimed;
+  }
   throw new Error(
     "The provided event could not be identified as a erosVenue event.",
   );
@@ -185,14 +215,16 @@ export function identifyErosVenueEvent(
 export const ErosVenueInstruction = {
   0: "ArbiterResolve",
   1: "AssertOutcome",
-  2: "Dispute",
-  3: "InitializeVenue",
-  4: "TrySettle",
+  2: "ClaimUnpaid",
+  3: "Dispute",
+  4: "InitializeVenue",
+  5: "TrySettle",
   ArbiterResolve: 0,
   AssertOutcome: 1,
-  Dispute: 2,
-  InitializeVenue: 3,
-  TrySettle: 4,
+  ClaimUnpaid: 2,
+  Dispute: 3,
+  InitializeVenue: 4,
+  TrySettle: 5,
 } as const;
 
 export type ErosVenueInstruction = (typeof ErosVenueInstruction)[Exclude<
@@ -225,6 +257,17 @@ export function identifyErosVenueInstruction(
     )
   ) {
     return ErosVenueInstruction.AssertOutcome;
+  }
+  if (
+    containsBytes(
+      data,
+      fixEncoderSize(getBytesEncoder(), 8).encode(
+        new Uint8Array([104, 161, 26, 105, 110, 189, 32, 204]),
+      ),
+      0,
+    )
+  ) {
+    return ErosVenueInstruction.ClaimUnpaid;
   }
   if (
     containsBytes(
@@ -275,6 +318,9 @@ export type ParsedErosVenueInstruction<
       instructionType: typeof ErosVenueInstruction.AssertOutcome;
     } & ParsedAssertOutcomeInstruction<TProgram>)
   | ({
+      instructionType: typeof ErosVenueInstruction.ClaimUnpaid;
+    } & ParsedClaimUnpaidInstruction<TProgram>)
+  | ({
       instructionType: typeof ErosVenueInstruction.Dispute;
     } & ParsedDisputeInstruction<TProgram>)
   | ({
@@ -301,6 +347,13 @@ export function parseErosVenueInstruction<TProgram extends string>(
       return {
         instructionType: ErosVenueInstruction.AssertOutcome,
         ...parseAssertOutcomeInstruction(instruction),
+      };
+    }
+    case ErosVenueInstruction.ClaimUnpaid: {
+      assertIsInstructionWithAccounts(instruction);
+      return {
+        instructionType: ErosVenueInstruction.ClaimUnpaid,
+        ...parseClaimUnpaidInstruction(instruction),
       };
     }
     case ErosVenueInstruction.Dispute: {
@@ -362,6 +415,11 @@ export type ErosVenuePluginInstructions = {
     config?: { programAddress?: Address | HasAddress },
   ) => ReturnType<typeof getAssertOutcomeInstructionAsync> &
     SelfPlanAndSendFunctions;
+  claimUnpaid: (
+    input: ClaimUnpaidAsyncInput,
+    config?: { programAddress?: Address | HasAddress },
+  ) => ReturnType<typeof getClaimUnpaidInstructionAsync> &
+    SelfPlanAndSendFunctions;
   dispute: (
     input: DisputeAsyncInput,
     config?: { programAddress?: Address | HasAddress },
@@ -414,6 +472,14 @@ export function erosVenueProgram(
             addSelfPlanAndSendFunctions(
               client,
               getAssertOutcomeInstructionAsync(input, {
+                programAddress:
+                  instructionConfig?.programAddress ?? config.programAddress,
+              }),
+            ),
+          claimUnpaid: (input, instructionConfig) =>
+            addSelfPlanAndSendFunctions(
+              client,
+              getClaimUnpaidInstructionAsync(input, {
                 programAddress:
                   instructionConfig?.programAddress ?? config.programAddress,
               }),

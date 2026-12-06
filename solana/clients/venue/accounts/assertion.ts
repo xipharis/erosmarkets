@@ -72,6 +72,11 @@ export type Assertion = {
   /** Meaningful once resolved or settled. */
   truthful: boolean;
   bump: number;
+  /**
+   * A settled payout held in escrow because the winner's funding account could not receive
+   * it (SR-02); `claim_unpaid` pays it out.
+   */
+  unpaid: bigint;
 };
 
 export type AssertionArgs = {
@@ -92,6 +97,11 @@ export type AssertionArgs = {
   /** Meaningful once resolved or settled. */
   truthful: boolean;
   bump: number;
+  /**
+   * A settled payout held in escrow because the winner's funding account could not receive
+   * it (SR-02); `claim_unpaid` pays it out.
+   */
+  unpaid: number | bigint;
 };
 
 /** Gets the encoder for {@link AssertionArgs} account data. */
@@ -111,6 +121,7 @@ export function getAssertionEncoder(): FixedSizeEncoder<AssertionArgs> {
       ["settled", getBooleanEncoder()],
       ["truthful", getBooleanEncoder()],
       ["bump", getU8Encoder()],
+      ["unpaid", getU64Encoder()],
     ]),
     (value) => ({ ...value, discriminator: ASSERTION_DISCRIMINATOR }),
   );
@@ -132,6 +143,7 @@ export function getAssertionDecoder(): FixedSizeDecoder<Assertion> {
     ["settled", getBooleanDecoder()],
     ["truthful", getBooleanDecoder()],
     ["bump", getU8Decoder()],
+    ["unpaid", getU64Decoder()],
   ]);
 }
 
@@ -210,5 +222,5 @@ export async function fetchAllMaybeAssertion(
 }
 
 export function getAssertionSize(): number {
-  return 220;
+  return 228;
 }

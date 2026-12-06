@@ -10,3 +10,5 @@ export * from "./assertionDisputed.js";
 export * from "./assertionMade.js";
 export * from "./assertionResolved.js";
 export * from "./assertionSettled.js";
+export * from "./payoutHeld.js";
+export * from "./unpaidClaimed.js";

@@ -37,10 +37,33 @@ Run it from the repo root at the end of every checkpoint. Record each command an
 | R10b | Indexer | `cd solana/indexer && npm ci && npx tsc --noEmit -p . && npm test` (store, Hasura-shaped API vs Envio's surface, every extracted consumer query, handlers, decoder, projector incl. `fork_skipped_confirmed_slot_leaves_no_rows`, replay reset: `interrupted_replay_is_completed_on_next_start`, `interrupted_replay_never_keeps_advanced_cursors`, `replay_refused_at_verification_keeps_last_projection`; service: `poll_waits_leave_no_listeners_and_shutdown_is_prompt`, HTTP `operationName` selection). CI (`solana-port.yml`): typecheck and this suite in the `frontend` job; the `indexer` service-validator job runs it with `EROS_CP11_VALIDATOR=1` and fails on any fail, skip, todo or cancel or fewer than 50 passes. On a private validator (after `anchor build`, `bash scripts/fetch_dex.sh` and the CP08 driver's `npm ci`): `EROS_CP11_VALIDATOR=1 node --import tsx --test test/workflows.test.ts` runs `cp11_validator_scenario` (engine-tests) and `cp11_validator_dispute` (oracle-tests) and checks the lifecycle projections, restart/replay and `consumer_queries_match_evm_fixture_shapes`. Regenerate the EVM fixture only from `oracle/indexer` (after its `pnpm install`): `npx vitest run --root . --dir ../../solana/indexer evm-fixture/export`. All of this runs on SQLite; the Postgres store (`--postgres`) is **unverified** until it is run against a Postgres server. | CP11 |
 | R11 | Local end-to-end | `python3 solana/scripts/local_stack.py --scenario all` (seven rows, including liquidation since CP14, then `audit_local_run.py`; `--parallel` runs one stack per row, three at once), and the chaos pass `--scenario all --parallel --chaos`. Needs `CREDITED_API_KEY` (or `AI_CREDITS_API_KEY` in `.env`) for the real panel; `docs_port/LOCAL_RUNBOOK.md`. CI: `workflow_dispatch` or a tag only (owner). | CP13 |
 | R12 | **Browser check** | the protocol below, **only when a change can affect what the browser shows**: anything under `frontend/`, the SDKs or ABIs/IDLs it imports, the deployment manifest, or the contracts/programs/services/indexer it reads from a running deployment. Checkpoints that only add new code under `solana/` (CP02–CP04, for example) skip it; record the skip and the reason. | CP12 (and any earlier change that touches the frontend's inputs) |
-| R14 | Mapping and spec-delta guards | after `forge build` in `contracts/` and `oracle/`: `python3 solana/scripts/check_mapping.py && python3 -m unittest solana/scripts/test_check_mapping.py solana/scripts/test_check_deltas.py && python3 solana/scripts/check_deltas.py` (`--strict` from CP15) | CP01 |
+| R14 | Mapping and spec-delta guards | after `forge build` in `contracts/` and `oracle/`: `python3 solana/scripts/check_mapping.py && python3 -m unittest solana/scripts/test_check_mapping.py solana/scripts/test_check_deltas.py && python3 solana/scripts/check_deltas.py` (`--strict` from CP15; it exits 1 while SD-31's CP14 test is missing and SD-04 is open, both recorded in STATUS.md) | CP01 |
 
 
 If a row's tool is missing, that row is `unverified`, not passed.
+
+## CP15 fuzzing
+
+Coverage-guided fuzzing with `cargo-fuzz` 0.13.1 (libFuzzer, `libfuzzer-sys` 0.4.13) on the pinned nightly `nightly-2026-06-05`. `solana/fuzz` is its own workspace, and its `Cargo.lock` started as a copy of `solana/Cargo.lock`, so shared dependencies match the tested build. Install the tool with `cargo +nightly-2026-06-05 install cargo-fuzz --version =0.13.1 --locked`.
+
+| Target | What it drives | What must hold |
+|---|---|---|
+| `book_ops` | `eros-book` with the scripted risk double of its tests: place (limit/IOC/post-only, expiry, max fills), cancel, cancel-all, slot advance, failing makers | the tests' `check_invariants` after every accepted step, and the book is never crossed |
+| `risk_engine` | `eros-risk` + `eros-book` on the CP04 leveraged (calibrated 5x) market with four funded traders: places, cancels, top-ups, index/perp observations, time steps, rollovers, liquidations; a failed instruction is rolled back | the vault custody identity in Q and INV-03 (`custody_check`) after every step; no panic |
+| `oracle_host` | the listing rules' URL, host, template and parameter parsers (`eros-oracle-core::host`) | no panic; a found substring is really there; a host is a slice of its URL |
+| `sig_parsers` | eros-oracle `sig::signers` and eros-engine `verified_signer` over arbitrary Ed25519-precompile instruction data in a real instructions-sysvar layout | no panic; only precompile instructions are accepted, with exactly the declared entry count (oracle) or one entry (engine), and the returned digest is in that instruction's own data |
+
+The recorded duration is **one hour per target**, with all four run in parallel (owner-approved CP15 task, 2026-12-06):
+
+```
+cd solana/fuzz
+for t in book_ops risk_engine oracle_host sig_parsers; do
+  case $t in book_ops|risk_engine) L=1200;; *) L=4096;; esac
+  cargo +nightly-2026-06-05 fuzz run -O $t -- -max_total_time=3600 -max_len=$L -print_final_stats=1 &
+done; wait
+```
+
+Every crash (`solana/fuzz/artifacts/<target>/crash-*`) becomes a regression test in the crate it exercises before the fix. Corpora and artifacts are not committed. The results are in `docs_port/SECURITY_REVIEW.md`.
 
 ## CP09 reproducible package and live workflows
 

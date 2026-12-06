@@ -85,6 +85,24 @@ explains how to restore login. Privy's SDK is loaded only after this check.
 
 For a production preview on port 3100, stop any running `next start` process, run `npm run build -- --webpack`, then run `npm run start -- -p 3100`. Restart the server after every production rebuild: a running server can retain old HTML that references CSS/JS files replaced by the new build, leaving the page unstyled.
 
+## Solana build
+
+`NEXT_PUBLIC_CHAIN=solana` builds the app against the Solana programs instead of Monad (CP12, `docs_port/`). The EVM build never loads the Solana manifest, and the default stays Monad until an approved cutover. The deployment comes from the verified `src/config/public-manifest.solana.json`; never copy addresses into it by hand.
+
+| Variable | Scope | Purpose |
+| --- | --- | --- |
+| `NEXT_PUBLIC_CHAIN` | public | `solana` selects the Solana build |
+| `NEXT_PUBLIC_SOLANA_CHAIN_ID` | public | the indexer's 32-bit chain label for this cluster |
+| `SOLANA_RPC_URL` | server only | upstream RPC behind `/api/solana-rpc` (pinned reads only; sends go through the wallet) |
+| `SOLANA_INDEXER_URL` | server only | the CP11 indexer's GraphQL endpoint behind `/api/solana-indexer` (queries only, uploads bounded in size and time) |
+| `PRIVY_SOLANA_APP_ID`, `PRIVY_SOLANA_APP_SECRET` | server only | delegated Solana signing for background trading and protection (SD-40) |
+| `SOLANA_AUTOMATION_CONFIG` | server only | path of the automation service configuration; unset disables background trading |
+| `SOLANA_NATIVE_RPC`, `SOLANA_NATIVE_MANIFEST` | server only | the native (OpenBook) spot market's trade history |
+| `NEXT_PUBLIC_SOLANA_MAX_PRIORITY_FEE_MICROLAMPORTS` | public | priority-fee ceiling for user transactions (default 0) |
+| `NEXT_PUBLIC_SOLANA_EXPLORER_RPC_URL` | public | optional custom-cluster link for the explorer |
+
+Reads are pinned to one finalized slot, and a head whose block time is more than 30 seconds old or 5 seconds in the future is refused, so the app shows no data rather than stale data. To run the whole product locally (validator, programs, services, indexer and this app) use `python3 solana/scripts/local_stack.py` from the repository root (`docs_port/LOCAL_RUNBOOK.md`). The browser journeys run with `npm run test:e2e:solana`; they start their own validator stack and are run locally, not in CI.
+
 ## Wallet flow
 
 - **New users:** Privy login with email/Google creates an Ethereum embedded wallet when the user has no wallet.

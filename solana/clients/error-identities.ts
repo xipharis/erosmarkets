@@ -578,6 +578,10 @@ export const errorIdentities: Readonly<
       name: 'NotResolvable',
       message: 'the assertion is not disputed or is already resolved',
     },
+    '6005': {
+      name: 'NothingHeld',
+      message: 'no settled payout is held for this assertion',
+    },
   },
   '9d4sfzyVrx6DkunS8K5uTFpzPiNdrR5r6xGuxvVGdZQ6': {
     '6000': {

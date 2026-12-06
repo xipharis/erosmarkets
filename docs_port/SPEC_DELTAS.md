@@ -16,7 +16,7 @@ Status values: `proposed` (chosen by the agent, conservative, no approval needed
 - **Chosen:** slots, same semantics. A user-facing "expires in N blocks" becomes N slots; the UI shows time using ~400 ms per slot.
 - **Spec:** book_interface (order expiry); risk_spec "Liquidation algorithm and failure rules"; `BookDepthSampler`.
 - **Tests:** `order_expiry_is_inclusive_of_expiry_slot` (CP03), `second_book_sample_in_same_slot_is_rejected` (CP05), `liquidation_lots_budget_resets_each_slot` (CP04).
-- **Approval:** no. **Status:** proposed.
+- **Approval:** no. **Status:** approved (owner, 2026-12-06, CP15 spec-delta closure: approved as written).
 
 ### SD-02 · `block.timestamp` → `Clock::unix_timestamp` with a monotonic guard
 - **EVM:** `block.timestamp` never goes backwards between blocks. Stages (T−12.5 h, T−12 h, T−1 h, halt), freshness, funding accrual, liveness and deadlines all read it.
@@ -25,7 +25,7 @@ Status values: `proposed` (chosen by the agent, conservative, no approval needed
 - **Alternatives:** trust the raw clock (rejected: a regression could re-enable trading after a stage boundary); slot-derived time (rejected: slot duration varies).
 - **Spec:** risk_spec "Time-derived rules and bounded reconciliation", "Separate clocks and one immutable economic halt".
 - **Tests:** `clock_regression_cannot_reopen_wind_down_stage` (CP04), `funding_accrual_never_negative_under_clock_regression` (CP04).
-- **Approval:** no. **Status:** proposed.
+- **Approval:** no. **Status:** approved (owner, 2026-12-06, CP15 spec-delta closure: approved as written).
 
 ### SD-03 · Gas → compute units; bounded work per instruction
 - **EVM:** the work in one call is bounded by caller parameters (`maxFills`, `maxExaminations`, `maxAccounts`, `maxPages`) and by gas. Worst measured case: a taker examining 64 failing makers costs 1,273,137 gas (`contracts/snapshots/BookGas.json`).
@@ -149,13 +149,13 @@ Status values: `proposed` (chosen by the agent, conservative, no approval needed
 - **Solana:** a `TraderTable` keypair account with one row per trader id, plus a `TraderIndex` PDA `(market, owner) → id`. Matching can touch any maker's row without listing it in the transaction, as on EVM. The table grows by one row (≈ 656 B) on each trader's first `allocate`, and that trader pays the rent.
 - **Spec:** risk_spec "Authoritative state", "Canonical state names and counter widths".
 - **Tests:** `first_allocate_registers_trader_and_grows_table` (CP05), `trader_1025_is_rejected_like_evm` (CP05).
-- **Approval:** no (the 1024 limit is unchanged). **Status:** proposed.
+- **Approval:** no (the 1024 limit is unchanged). **Status:** approved (owner, 2026-12-06, CP15 spec-delta closure: approved as written).
 
 ### SD-07 · Observation rings in their own account
 - **EVM:** `ObservationStore` keeps 3 series × 1024 cumulative checkpoints in storage mappings.
 - **Solana:** same rings, in an `ObservationStore` zero-copy keypair account (~344 KB, `CAPACITY.md`). Ring length 1024 is unchanged, so the TWAP windows (60/300/900 s) behave identically.
 - **Tests:** `twap_windows_match_reference_after_ring_wrap` (CP04).
-- **Approval:** no. **Status:** proposed.
+- **Approval:** no. **Status:** approved (owner, 2026-12-06, CP15 spec-delta closure: approved as written).
 
 ### SD-08 · EIP-712 + ECDSA → ed25519 over a domain-separated digest
 - **CP09 SDK:** panel, reviewed-proposal and observation digests use canonical generated Borsh codecs and match the existing CP07 vectors. Kit message signers produce ed25519 signatures; the SDK builds the same-instruction shared-digest precompile layout, sorts raw public keys and refuses duplicate keys/different digests. Real validator transactions consume these SDK signatures. FeedSpec hashing/encoding remains ABI + Keccak; Solana signing and base58 claim rendering do not change that algorithm. The signing-domain type is `SolanaSigningDomain`: its program is the verifying program (the oracle for panel/reviewed digests, the engine for observations). The oracle SDK reader and `oracle-cli solana-read` treat the manifest file as unverified: they refuse a non-canonical oracle program id (`MANIFEST_PROGRAM_ID_MISMATCH:oracle`) and derive the resolution PDA from the market id.
@@ -170,13 +170,13 @@ Status values: `proposed` (chosen by the agent, conservative, no approval needed
 - **Alternatives:** keep secp256k1 through the `secp256k1_recover` syscall (rejected: non-native keys and wallets, higher CU, and no benefit once the services are re-keyed anyway).
 - **CP04/CP05 implementation:** for price observations, `domain = sha256("eros:" || "observation" || program_id || cluster_tag || version)` with version 1 as u32 little-endian, and the signed message is `sha256(domain || payload)`, the payload being the observation's fixed 280-byte encoding (equal to the Borsh encoding of `ObservationArgs`, and carrying the market id). The cluster tag is `Global.cluster_tag`, set by `initialize_global` from its argument (nonzero; from the deployment manifest, never a constant in code). The engine stores the domain when the market is created and derives the message itself; `submit_observation` refuses any signed digest that is not this observation's own (`BadSignature`), and the program verifies the ed25519 signature over the same bytes (`BadSignatureInstruction` otherwise). Both use `eros_risk::pricing::{observation_domain, observation_message}`.
 - **Tests:** `observation_signed_for_other_market_or_cluster_is_rejected` (CP05), `a_signed_panel_result_routes_post_t_markets` (CP07), `reviewed_proposals_require_ordered_active_committee_signers` (CP07), `independent_ts_signatures_bind_payload_key_domain_and_offsets` (CP07), `a_signature_over_any_other_observation_or_market_is_refused` (CP04).
-- **Approval:** no. **Status:** proposed.
+- **Approval:** no. **Status:** approved (owner, 2026-12-06, CP15 spec-delta closure: approved as written).
 
 ### SD-09 · Vault ↔ engine callbacks become single instructions; reentrancy lock
 - **EVM:** `CollateralVault.allocate` calls `engine.onAllocate`, `claim` calls `engine.onCashClaim`, and the engine calls back `release`, `escrow`, `assignKeeperFee`, `reclassifyFees`, `addBackingFromEngine`. `ReserveVault` and `BackstopPool.draw` are engine-only. Both sides use `nonReentrant` / `lock`.
 - **Solana:** the vault ledgers and the engine live in one program, so each pair becomes **one instruction** that updates both ledgers in the same order the EVM call chain did. Solana forbids re-entering a program through CPI (except self-recursion), so the reentrancy locks become unnecessary. A defensive `Market.in_action` flag remains for the book→risk hook sequence.
 - **Tests:** `allocate_updates_vault_and_market_ledgers_atomically` (CP05), `deposit_allocate_trade_release_withdraw_conserves_atoms` (CP05).
-- **Approval:** no. **Status:** proposed.
+- **Approval:** no. **Status:** approved (owner, 2026-12-06, CP15 spec-delta closure: approved as written).
 
 ### SD-10 · CRE `onReport`: authenticated forwarder and workflow on Solana
 - **EVM:** `onReport(metadata, report)` authenticates the forwarder and pinned workflow ID/owner/name. The sim path checks the mock forwarder plus an allowlisted `tx.origin`.
@@ -225,8 +225,9 @@ Status values: `proposed` (chosen by the agent, conservative, no approval needed
 - **EVM:** OOv3 lets the payer name another `asserter`/`disputer` and pays the winner's address.
 - **Solana:** a PDA winner (the oracle treasury) owns any token account created for it, so a permissionless settlement could pay its winnings into a stray account it owns but no instruction spends from, leaving the ASSERTION ledger above the balance forever.
 - **Chosen:** the payer is the asserter (or disputer), and the venue records the token account that funded each bond. `try_settle` pays only the winner's recorded account; any other is refused with `BadArgument`. The oracle already funds team bonds and watchdog disputes from the canonical treasury token account.
-- **Tests:** `a_watchdog_dispute_left_unanswered_ends_in_void_with_a_stuck_bond` (CP07: a stray treasury-owned account is refused, the canonical one is paid).
-- **Approval:** the owner asked for this fix on 2026-12-01 (deep audit H1). **Status:** approved.
+- **Amendment (CP15 security review SR-02):** an SPL account can stop accepting transfers after it funds a bond: an emptied account can be closed (and a keypair account never recreated at its address), or the mint can freeze it. Paying only that account then made `try_settle` fail forever. `finalize_market` and `void_market` settle the venue first, so the market could never reach Final. Now `try_settle` still requires the recorded address, but when that account is not a live, unfrozen token account of the bond mint the assertion settles anyway and the payout is held in escrow (`Assertion.unpaid`, event `PayoutHeld`). `claim_unpaid` pays it out only when the winner's own key signs, to a token account of the bond mint that the winner owns (`UnpaidClaimed`). A PDA winner such as the oracle treasury never closes its account, so its payouts are unaffected.
+- **Tests:** `a_watchdog_dispute_left_unanswered_ends_in_void_with_a_stuck_bond` (CP07: a stray treasury-owned account is refused, the canonical one is paid), `closed_funding_account_does_not_block_settlement` (CP15: a closed funding account still settles, only the asserter's key claims the held bond, once).
+- **Approval:** the owner asked for this fix on 2026-12-01 (deep audit H1); the owner approved the SR-02 amendment (held payout and `claim_unpaid`) on 2026-12-06. **Status:** approved.
 
 ### SD-12 · Kuru spot books → a Solana order-book DEX (native market)
 - **EVM:** native YES/NO ERC-20s trade on Kuru books; an off-chain publisher reads the YES book and signs observations checked by the engine's SourceGuards.
@@ -253,7 +254,7 @@ Status values: `proposed` (chosen by the agent, conservative, no approval needed
 - **EVM:** `TestUSDC` and `OutcomeToken` support `permit`; users `approve` the vault and then call `deposit`.
 - **Solana:** SPL tokens. The owner signs the instruction that moves their tokens (`transfer_checked` CPI with the user as signer), so neither `approve` nor `permit` is needed for deposits. `permit`, `nonces` and `DOMAIN_SEPARATOR` are dropped. Delegation (`approve`) is still available through the SPL Token program.
 - **Tests:** `deposit_requires_owner_signature_not_allowance` (CP05), `vault_binding_and_token_substitutions` (CP08).
-- **Approval:** no. **Status:** proposed.
+- **Approval:** no. **Status:** approved (owner, 2026-12-06, CP15 spec-delta closure: approved as written).
 
 ### SD-14 · 1232-byte transactions: batches, signature bundles and account lists
 - **CP09 adapter:** v0 wire size is checked after signing. Oversized bundles require an ALT or shorter valid URI/signature bundle. The live SDK workflow creates/extends an ALT, waits for activation and submits three reviewed signatures with a 256-byte URI; the no-ALT packet is refused. Existing six-signature/69-byte URI and on-chain bounds are unchanged.
@@ -273,7 +274,7 @@ Status values: `proposed` (chosen by the agent, conservative, no approval needed
   - SD-30 and `CAPACITY.md` give the exact URI budget for each threshold; an ALT is required above two signatures. Signature membership/order tests belong to SD-08; `threshold_packet_bound_with_lookup_table` proves size.
 - **CP07 keeper:** `finalize_many`, `assert_many` and `halt_and_request` invoke the existing individual instructions in separate transactions. Confirmed reverts retain EVM status/boolean semantics; uncertain RPC submission is a separate error to reconcile before retrying. Other transactions can interleave, and each item has its own signature/fee/confirmation. The deep-audit rerun's largest keeper submission is 1,013 bytes and largest transaction 87,042 CU. No on-chain batch-size cap is added. The engine owns `roll_pages` (four pages then; one since the deep audit, SD-03d).
 - **Tests:** `max_size_batch_fits_one_transaction` (CP05), `each_market_commits_independently_and_failed_request_preserves_halt` (CP07), including a real failed venue CPI followed by a successful different market, `threshold_packet_bound_with_lookup_table` (CP07).
-- **Approval:** only if a batch limit lands below what current services use. **Status:** proposed.
+- **Approval:** only if a batch limit lands below what current services use. **Status:** approved (owner, 2026-12-06, CP15 spec-delta closure: approved as written).
 
 ### SD-15 · Listing text staged into an account before `create_market`
 - **EVM:** `MarketRegistry.createMarket` takes the whole listing in calldata (question, rules, claim template, allow-list, FeedSpec). Real listing packs are 3.6–4.4 KB (`oracle/listings/*/pack.json`).
@@ -287,20 +288,20 @@ Status values: `proposed` (chosen by the agent, conservative, no approval needed
   - Governance may reset that consumed flag only by abandoning a still-CREATED listing through the atomic cleanup in SD-23. The staged bytes remain available for a retry; the shared Group remains intact.
   - Measured: 101,403 CU, and 872 bytes with one allow-list host and no lookup table. Each further host adds one 32-byte account.
 - **Tests:** `a_market_is_listed_from_its_staged_pack_with_its_bond_committed` (CP07), which refuses a wrong pack hash and lists nothing.
-- **Approval:** no. **Status:** proposed.
+- **Approval:** no. **Status:** approved (owner, 2026-12-06, CP15 spec-delta closure: approved as written).
 
 ### SD-16 · 256-bit integer widths kept
 - **EVM:** `int256`/`uint256` throughout; `CASH_Q_BOUND = 2^180`, `MAX_POSITION_LOTS = 2^40`; `fullMulDiv` with 512-bit intermediates.
 - **Solana:** keep 256-bit signed/unsigned types (one pinned crate, CP02) with full-width `mul_div`, so results match bit-for-bit. Narrowing to `i128` (realistic Q values stay under ~2^116) would change the declared bounds. **It needs owner approval and a proof of bounds**, and is only considered if CP02/CP05 measurements show 256-bit math can't fit the CU budget.
 - **Tests:** `reference_vectors_bit_exact` (CP02), `cash_bound_overflow_is_typed_error` (CP02).
-- **Approval:** only for a narrowing. **Status:** proposed.
+- **Approval:** only for a narrowing. **Status:** approved (owner, 2026-12-06, CP15 spec-delta closure: approved as written).
 
 ### SD-17 · Token program: SPL Token only for collateral
 - **EVM:** one ERC-20 collateral (`TestUSDC`, 6 decimals) fixed per factory.
 - **Solana:** collateral is a classic **SPL Token** mint (6 decimals), fixed in `Global`. Token-2022 mints are rejected: transfer fees, transfer hooks or confidential extensions would break atom conservation.
 - **CP08:** native configuration fixes the classic SPL collateral mint. YES/NO are also classic six-decimal SPL mints, with the vault PDA as mint authority and no freeze authority; token accounts must match the bound mint and owner. The substitution table covers wrong programs, mints, decimals and authorities.
 - **Tests:** `token_2022_collateral_mint_is_rejected` (CP05), `vault_binding_and_token_substitutions` (CP08), `native_lifecycle_yes_and_invalid` (CP08).
-- **Approval:** no. **Status:** proposed.
+- **Approval:** no. **Status:** approved (owner, 2026-12-06, CP15 spec-delta closure: approved as written).
 
 ### SD-18 · Events through `emit_cpi!`; errors collapse by name
 - **CP09 consumers:** confirmed inner instructions are decoded using the canonical event-CPI tag, event-authority PDA and generated event decoders; engine batches are flattened in order. WebSocket logs locate transactions, not event payloads. Known error identity is `(programAddress, code)` from actual runtime invocation/failure records, including Kit preflight context. Numeric codes are never mapped globally; unknown/runtime failures retain their details. EVM uses its unchanged event ABI and error messages. Receipts decode event-CPIs only from the four Eros program ids; other programs' tag-prefixed inner instructions are ignored, and a per-notification failure in `subscribeEvents` is reported through `onError` without ending the stream. Every name the frontend's `knownMessage` maps (BadState with and without the `allocate` context, Unauthorized, BadUnits, Coverage, Rejected, Stale, TransferFailed, PostOnlyCrosses) shows the same message on both chains; `Reentrant` is EVM-only (the Solana runtime rejects cross-program reentrancy). Withdrawing more than the free balance differs: EVM `CollateralVault.withdraw` reverts with Solidity panic 0x11 (shown as `Reverted: Panic`), the Solana engine returns `Arith` (6068, shown as `Arith: Arith`); neither is in `knownMessage`, so each chain shows its raw fallback text.
@@ -326,7 +327,7 @@ Status values: `proposed` (chosen by the agent, conservative, no approval needed
 - **Solana:** there is no chain id. `eros-math::pricing::PricingProfile` (`Production` | `FastTestnet`) carries the same two value sets, and the program stores the profile in its configuration when initialised. Values are unchanged.
 - **Chosen:** devnet uses `FastTestnet`, matching today's Monad testnet behaviour. Anything aimed at mainnet must use `Production`; CP15's security review checks this.
 - **Tests:** `twap_windows_match_reference_exactly` (CP02, the window arithmetic), `pricing_profile_is_fixed_at_initialisation` (CP05).
-- **Approval:** no. **Status:** proposed.
+- **Approval:** no. **Status:** approved (owner, 2026-12-06, CP15 spec-delta closure: approved as written).
 
 ### SD-20 · Preview math: the same kernel compiled to WebAssembly
 - **CP09 SDK:** `/solana` settlement preview invokes CP02 WASM and converts decimal strings to bigint. Accounting adapts generated events, preserving 256-bit signs/widths and base58 case; EVM default key normalization stays lowercase. No duplicate TypeScript kernel or new rounding is introduced.
@@ -340,13 +341,13 @@ Status values: `proposed` (chosen by the agent, conservative, no approval needed
 - **EVM:** profile hashes, the listing hash, the tariff hash, the halt `snapshotId`, the finality id, the INVALID provenance hash, the book-depth fingerprint and the index checkpoint are `keccak256(abi.encode(...))`, some including `block.chainid` and `address(this)`. Envelope arrays in `RiskParams` are unbounded (`BookRiskEngine` limits a *calibrated* profile to 32 bins).
 - **Solana:** the same identifiers are a domain-separated 32-byte hash over the same fields in their stored (Pod) layout, through `Host::hash`. The program will use a hashing syscall. The values differ from the EVM ones by design, but every use of them compares for equality, so the behaviour is the same. The profile hash is canonical: the scalars, each envelope's window and lengths and only its live bins, then template and calibration, so storage past `h_len`/`sigma_len` can never change a profile's identity (EVM `abi.encode` sees only the array elements). Each stored envelope keeps at most 32 bins. A profile with more bins is rejected (`BadUnits`) even when uncalibrated. That case is meaningless on EVM too: uncalibrated means 1x full backing.
 - **Tests:** `parallel_history_activates_the_mark_mid_epoch_after_exactly_sixty_seconds` (CP04, the fingerprint and index checkpoint decide when a capture is sealed), `calibrated_profiles_must_be_structurally_sound` (CP04), `the_profile_hash_ignores_bins_past_each_envelope` (CP04).
-- **Approval:** no. **Status:** proposed.
+- **Approval:** no. **Status:** approved (owner, 2026-12-06, CP15 spec-delta closure: approved as written).
 
 ### SD-22 · A risk profile is staged through a buffer account
 - **EVM:** `stageRiskParams(params)` takes the whole `RiskParams` struct in one call.
 - **Solana:** a stored profile (`ParamsS`, with two 32-bin envelopes) is about 2.9 KB, more than a 1,232-byte transaction carries. Governance writes it in chunks into a `ParamsBuffer` PDA `["params", market]` (`write_params(offset, bytes)`, governance only), then calls `stage_risk_params()`, which reads the buffer. The engine's checks and activation rule (next completed epoch) are unchanged.
 - **Tests:** `every_instruction_refuses_every_substituted_account` (CP05, stages a profile through the buffer), `a_staged_profile_activates_only_at_the_next_epoch_opening` (CP04).
-- **Approval:** no. **Status:** proposed.
+- **Approval:** no. **Status:** approved (owner, 2026-12-06, CP15 spec-delta closure: approved as written).
 
 ### SD-23 · Engine program account layout and instruction shapes (CP05)
 - **EVM:** one engine contract per market owns all its mappings; `CollateralVault` keeps `marketAtoms`, `marketDebitQ`, `keeperPoolQ` and `claimAtoms` per engine; `allocate(engine, atoms, reserve)` takes a flag; `deployMarket` reverts as a whole if the engine constructor rejects the listing.
@@ -378,7 +379,7 @@ Status values: `proposed` (chosen by the agent, conservative, no approval needed
 - **Alternatives:** sha256 over Borsh (rejected: every off-chain hasher would change, for no safety gain).
 - **Spec:** oracle plan §6.3 (listing), Appendix C.7 (spec-hash vectors).
 - **Tests:** `spec_hashes_equal_the_viem_abi_encoding` (CP07).
-- **Approval:** no. **Status:** proposed.
+- **Approval:** no. **Status:** approved (owner, 2026-12-06, CP15 spec-delta closure: approved as written).
 
 ### SD-26 · Claim tokens `{{CHAIN_ID}}` and `{{ORACLE}}` on Solana
 - **EVM:** `{{CHAIN_ID}}` renders `block.chainid` (bounded at 20 digits) and `{{ORACLE}}` the oracle's checksummed address (42 characters) in the claim the venue asserts; the registry bounds the worst-case claim length with those sizes.
