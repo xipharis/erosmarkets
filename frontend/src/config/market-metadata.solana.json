@@ -5,5 +5,12 @@
     "source": "Local fixture",
     "category": "Test",
     "archived": false
+  },
+  "58c8974c79b4c9484fe3aba43f4afaacc259e86840c086aba237a1a40265912c": {
+    "title": "Will the Seattle Seahawks beat the Los Angeles Rams on 25 December 2026 (NFL regular season)?",
+    "short": "Seahawks beat Rams (25 Dec)",
+    "source": "Eros native (OpenBook)",
+    "category": "Sports",
+    "archived": false
   }
 }

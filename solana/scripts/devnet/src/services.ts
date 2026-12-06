@@ -74,23 +74,35 @@ export async function services(c: MarketCtx, cluster: Cluster, slug: string, rpc
   const man = JSON.parse(readFileSync(join(dev0, 'public-manifest.solana.json'), 'utf8')) as { markets: { marketId: string; engine: string; book: string; traders: string; observations: string; reserve: string }[] };
   const row = man.markets.find((x) => x.marketId === Buffer.from(marketIdOf(slug)).toString('hex'));
   if (!row) throw new Error(`market ${slug} is not in the manifest: run "manifest ${slug}" first`);
-  await c.step(`services:${slug}:maker-margin`, async () => r.steps[`services:${slug}:maker-margin`] !== undefined, async () => {
-    const owner = k['maker-buy'], program = engine.EROS_ENGINE_PROGRAM_ADDRESS;
-    const atoms = MAKER_MARGIN_UNITS * 10n ** USDC_DECIMALS;
-    const eventAuthority = (await getProgramDerivedAddress({ programAddress: program, seeds: ['__event_authority'] }))[0];
-    const [global] = await engine.findGlobalPda();
-    const [vaultAccount] = await engine.findVaultAccountPda({ owner: owner.address });
-    const [ownerToken] = await findAssociatedTokenPda({ owner: owner.address, mint: usdc, tokenProgram: TOKEN_PROGRAM_ADDRESS });
-    const enc = getAddressEncoder();
-    const [traderIndex] = await getProgramDerivedAddress({ programAddress: program,
-      seeds: ['trader', Uint8Array.from(enc.encode(address(row.engine))), Uint8Array.from(enc.encode(owner.address))] });
+  // Deposit, then allocate (two resumable steps). Allocation needs a live, fresh INDEX (the engine refuses with BadState
+  // before the first publication), so on a fresh market start services.sh first, then rerun this command.
+  const owner = k['maker-buy'], program = engine.EROS_ENGINE_PROGRAM_ADDRESS;
+  const atoms = MAKER_MARGIN_UNITS * 10n ** USDC_DECIMALS;
+  const eventAuthority = (await getProgramDerivedAddress({ programAddress: program, seeds: ['__event_authority'] }))[0];
+  const [global] = await engine.findGlobalPda();
+  const [vaultAccount] = await engine.findVaultAccountPda({ owner: owner.address });
+  const [ownerToken] = await findAssociatedTokenPda({ owner: owner.address, mint: usdc, tokenProgram: TOKEN_PROGRAM_ADDRESS });
+  const enc = getAddressEncoder();
+  const [traderIndex] = await getProgramDerivedAddress({ programAddress: program,
+    seeds: ['trader', Uint8Array.from(enc.encode(address(row.engine))), Uint8Array.from(enc.encode(owner.address))] });
+  // Devnet's first run did both in one recorded step (maker-margin, 2026-12-06).
+  const legacy = r.steps[`services:${slug}:maker-margin`] !== undefined;
+  await c.step(`services:${slug}:maker-deposit`, async () => legacy || await s.exists(vaultAccount), async () => {
     const dep = await s.send(owner, [engine.getDepositInstruction({ global, collateralVault: (await engine.findCollateralVaultPda())[0],
       vaultToken: (await engine.findVaultTokenPda())[0], mint: usdc, ownerToken, vaultAccount, owner, eventAuthority, program, atoms })], 'maker-buy deposit');
-    const alloc = await s.send(owner, [engine.getAllocateInstruction({ market: address(row.engine), traders: address(row.traders),
-      observations: address(row.observations), reserve: address(row.reserve), program, eventAuthority, owner,
-      traderIndex, global, vaultAccount, atoms })], 'maker-buy allocate');
-    return { signatures: [dep.signature, alloc.signature], values: { atoms: String(atoms), traderIndex } };
+    return { signatures: [dep.signature], values: { atoms: String(atoms) } };
   });
+  try {
+    await c.step(`services:${slug}:maker-allocate`, async () => legacy || await s.exists(traderIndex), async () => {
+      const alloc = await s.send(owner, [engine.getAllocateInstruction({ market: address(row.engine), traders: address(row.traders),
+        observations: address(row.observations), reserve: address(row.reserve), program, eventAuthority, owner,
+        traderIndex, global, vaultAccount, atoms })], 'maker-buy allocate');
+      return { signatures: [alloc.signature], values: { atoms: String(atoms), traderIndex } };
+    });
+  } catch (e) {
+    if (!/Custom":"?6018/.test(String(e))) throw e;
+    console.error(`  … maker-buy allocate waits for a live INDEX (BadState): start services.sh ${slug}, then rerun "services ${slug}"`);
+  }
 
   // Private configs: next to the keys, mode 600; they name key files, never key bytes.
   const keys = keysDir(cluster), dir = join(keys, 'services', slug), dev = join(REPO, 'tmp', 'devnet', cluster);

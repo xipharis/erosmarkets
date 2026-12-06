@@ -275,8 +275,10 @@ export async function listMarket(c: MarketCtx, slug: string) {
 
   // 5. Bind the vault to the listed market.
   await c.step(`${tag}:bound`, async () => {
-    const x = (await native.fetchOutcomeVault(s.rpc, vault)).data as unknown as { market?: Address; bound?: boolean };
-    return x.market === engineMarket || x.bound === true;
+    // OutcomeVault.engine is set by bind_market (default before); a vault bound to another market is a mismatch.
+    const bound = (await native.fetchOutcomeVault(s.rpc, vault)).data.engine;
+    if (bound !== engineMarket && bound !== '11111111111111111111111111111111') throw new Error(`native vault bound to ${bound}, not ${engineMarket}`);
+    return bound === engineMarket;
   }, async () => {
     const t = await s.send(d, [native.getBindMarketInstruction({ config: (await native.findConfigPda())[0], vault, registryCore: core,
       market: engineMarket, eventAuthority: await eventAuthority(nativeId), program: nativeId })], 'native bind_market');
