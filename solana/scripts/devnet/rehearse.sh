@@ -22,10 +22,12 @@ console.log(m.PROGRAM_ID.toBase58(), p.toBase58(), c.treasury.toBase58());' "$de
 read -r squads squads_cfg squads_treasury <<<"$cfg"
 # The CRE simulation forwarder and state, from deploy's DECISIONS (cre-cli v1.36.0 supported_chains.go).
 read -r cre_fwd cre_state <<<"$(cd "$here" && node --import tsx -e 'import { DECISIONS as d } from "./src/env.ts"; console.log(d.creSimForwarder, d.creSimForwarderState)')"
+# OpenBook v2 (the native YES/NO books), from the generated client.
+openbook="$(cd "$here" && node --import tsx -e 'import { OPENBOOK_V2_PROGRAM_ADDRESS as a } from "@eros/solana-clients/openbook"; console.log(a)')"
 
 solana-test-validator --quiet --reset --ledger "$ledger" --bind-address 127.0.0.1 --rpc-port 18899 --faucet-port 19900 \
   --url "$devnet" --clone-upgradeable-program "$squads" --clone "$squads_cfg" --maybe-clone "$squads_treasury" \
-  --clone-upgradeable-program "$cre_fwd" --clone "$cre_state" > "$repo/tmp/devnet/local-validator.log" 2>&1 &
+  --clone-upgradeable-program "$cre_fwd" --clone "$cre_state" --clone-upgradeable-program "$openbook" > "$repo/tmp/devnet/local-validator.log" 2>&1 &
 validator=$!
 # KEEP_VALIDATOR=1 leaves the validator running after a failure, for inspection.
 trap '[ "${KEEP_VALIDATOR:-}" = 1 ] || { kill $validator 2>/dev/null || true; wait $validator 2>/dev/null || true; }' EXIT
@@ -48,4 +50,11 @@ node --import tsx deploy.ts all --cluster local
 echo "== rerun (must be a no-op: every step already recorded and present on chain)"
 node --import tsx deploy.ts all --cluster local
 node --import tsx deploy.ts report --cluster local
+# MARKET=<slug>: also list that market file (markets/<slug>.json), then rerun it (must be a no-op).
+if [ -n "${MARKET:-}" ]; then
+  node --import tsx deploy.ts market "$MARKET" --cluster local
+  echo "== market rerun (must be a no-op)"
+  node --import tsx deploy.ts market "$MARKET" --cluster local
+  node --import tsx deploy.ts manifest "$MARKET" --cluster local
+fi
 echo "== REHEARSAL OK"

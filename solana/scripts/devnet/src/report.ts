@@ -96,7 +96,8 @@ export async function report(cluster: Cluster, s: Sender, r: DeploymentRecord, c
     `- Oracle guardian / lister: \`${v('oracle-init', 'guardian')}\` / \`${v('oracle-init', 'lister')}\``,
     `- Venue arbiter \`${v('venue-init', 'arbiter')}\`, minimum bond ${v('venue-init', 'minimumBond')} atoms, burned ${v('venue-init', 'burnedBondBps')} bps`,
     `- Trust set 1: committee \`${v('oracle-trust-set-1', 'committee').split(',').join('`, `')}\` (threshold ${v('oracle-trust-set-1', 'threshold')}), attestor \`${v('oracle-trust-set-1', 'attestor')}\`, watchdog \`${v('oracle-trust-set-1', 'watchdog')}\`, forwarder \`${v('oracle-trust-set-1', 'forwarder')}\` (production ${v('oracle-trust-set-1', 'production')})`,
-    `- Cluster tag (hex, the genesis hash): \`${v('oracle-init', 'clusterTag')}\`; CRE chain selector ${v('oracle-init', 'creChainSelector')}`);
+    `- Cluster tag (hex, the genesis hash): \`${v('oracle-init', 'clusterTag')}\`; CRE chain selector ${v('oracle-init', 'creChainSelector')}`,
+    `- Oracle globals: v1 = the Monad testnet globals; v2 (owner decision 2026-12-06, current) widens only bufferMaxSecs to ${v('oracle-globals-v2', 'bufferMaxSecs')}, l1TimeoutMaxSecs to ${v('oracle-globals-v2', 'l1TimeoutMaxSecs')} and maxVoidSecs to ${v('oracle-globals-v2', 'maxVoidSecs')} for sports feeds`);
 
   // Every transaction, step by step.
   rows.push('', '## Transactions', '', '| Step | Recorded at | Signatures |', '| --- | --- | --- |');

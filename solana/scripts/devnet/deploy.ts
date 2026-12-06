@@ -3,7 +3,7 @@
 // values only) and re-checked on chain, so an interrupted run resumes.
 //
 //   node --import tsx deploy.ts <command> --cluster local|devnet [--rpc URL] [--send]
-//   commands: keys | plan | programs | core | native | verify | all | report
+//   commands: keys | plan | programs | core | native | verify | all | report | market <slug> | manifest <slug>... [--publish]
 //
 // Nothing is sent to devnet without --send. Mainnet is refused (CLAUDE.md: not authorized).
 import {
@@ -27,13 +27,15 @@ import { CLUSTERS, DECISIONS, REPO, ROLES, SOLANA, deployerKeyPath, ensureKey, e
 import { done, loadRecord, value, type DeploymentRecord } from './src/record.ts';
 import { sender, type Sender } from './src/chain.ts';
 import { report } from './src/report.ts';
+import { listMarket } from './src/market.ts';
+import { manifest } from './src/manifest.ts';
 import { createMultisig, executeEarlyMustFail, governed, keypair, readMultisig, squadsFor, type GovernedAction, type Squads } from './src/squads.ts';
 
 const { values: flags, positionals } = parseArgs({
   allowPositionals: true,
   options: {
     cluster: { type: 'string', default: 'local' }, rpc: { type: 'string' }, send: { type: 'boolean', default: false },
-    'priority-micro-lamports': { type: 'string', default: '0' },
+    'priority-micro-lamports': { type: 'string', default: '0' }, publish: { type: 'boolean', default: false },
   },
 });
 const command = positionals[0] ?? 'plan';
@@ -88,6 +90,13 @@ async function main() {
   if (command === 'plan') return plan(ctx);
   if (command === 'report') return report(cluster, s, r, conn, squads);
   if (!sending) throw new Error(`${cluster}: add --send to send transactions (run "plan" first)`);
+  if (command === 'manifest') return manifest(cluster, s, r, k.deployer, positionals.slice(1), flags.publish!);
+  if (command === 'market') {
+    const slug = positionals[1];
+    if (!slug) throw new Error('market <slug>: one of solana/scripts/devnet/markets/*.json');
+    return listMarket({ s, r, k, conn, squads, deployerKey: keyBytes(cluster, 'deployer'),
+      step: (name, check, run) => step(r, name, check, run) }, slug);
+  }
   if (command === 'programs' || command === 'all') await programs(ctx);
   if (command === 'core' || command === 'all') await core(ctx);
   if (command === 'native' || command === 'all') await nativeInit(ctx);
@@ -247,17 +256,21 @@ async function core(ctx: Ctx) {
     .sort((a, b) => Buffer.compare(Buffer.from(enc.encode(a)), Buffer.from(enc.encode(b))));
   const trustSet = await pda(oracleId, 'trust_set', u32le(1));
   const treasury = (await oracle.findTreasuryPda())[0];
+  const globalsV1 = {
+    minHorizonSecs: g.minHorizonSecs!, maxListingHorizon: g.maxListingHorizon!, maxVoidSecs: g.maxVoidSecs!, l2MinSecs: g.l2MinSecs!,
+    l2MaxSecs: g.l2MaxSecs!, bufferMinSecs: g.bufferMinSecs!, bufferMaxSecs: g.bufferMaxSecs!, l1TimeoutMinSecs: g.l1TimeoutMinSecs!,
+    l1TimeoutMaxSecs: g.l1TimeoutMaxSecs!, tMinSecs: g.tMinSecs!, bondBpsFloor: g.bondBpsFloor!, highConfFloorBps: g.highConfFloorBps!,
+    maxClaimBytes: g.maxClaimBytes!, dvmRoundSecs: g.dvmRoundSecs!, dvmMaxRolls: g.dvmMaxRolls!, reviewTargetSecs: g.reviewTargetSecs!,
+    voidSlackSecs: g.voidSlackSecs!, retryWindowSecs: g.retryWindowSecs!, earlyTtlSecs: g.earlyTtlSecs!,
+    minRequestIntervalSecs: g.minRequestIntervalSecs!, heartbeatMaxAgeSecs: g.heartbeatMaxAgeSecs!, deltaPmaxBps: g.deltaPmaxBps!,
+    nMin: g.nMin!, reviewLimitAtoms: BigInt(g.reviewLimitAtoms!), proposerRewardAtoms: BigInt(g.proposerRewardAtoms!) };
   const actions: (GovernedAction & { step: string; check: () => Promise<boolean> })[] = [
     { step: 'oracle-globals-v1', label: 'set_globals v1', check: async () => s.exists(await pda(oracleId, 'globals', u32le(1))),
       instructions: [await oracle.getSetGlobalsInstructionAsync({ governance: gov, globals: await pda(oracleId, 'globals', u32le(1)),
-        eventAuthority: ev, program: oracleId, g: {
-          minHorizonSecs: g.minHorizonSecs!, maxListingHorizon: g.maxListingHorizon!, maxVoidSecs: g.maxVoidSecs!, l2MinSecs: g.l2MinSecs!,
-          l2MaxSecs: g.l2MaxSecs!, bufferMinSecs: g.bufferMinSecs!, bufferMaxSecs: g.bufferMaxSecs!, l1TimeoutMinSecs: g.l1TimeoutMinSecs!,
-          l1TimeoutMaxSecs: g.l1TimeoutMaxSecs!, tMinSecs: g.tMinSecs!, bondBpsFloor: g.bondBpsFloor!, highConfFloorBps: g.highConfFloorBps!,
-          maxClaimBytes: g.maxClaimBytes!, dvmRoundSecs: g.dvmRoundSecs!, dvmMaxRolls: g.dvmMaxRolls!, reviewTargetSecs: g.reviewTargetSecs!,
-          voidSlackSecs: g.voidSlackSecs!, retryWindowSecs: g.retryWindowSecs!, earlyTtlSecs: g.earlyTtlSecs!,
-          minRequestIntervalSecs: g.minRequestIntervalSecs!, heartbeatMaxAgeSecs: g.heartbeatMaxAgeSecs!, deltaPmaxBps: g.deltaPmaxBps!,
-          nMin: g.nMin!, reviewLimitAtoms: BigInt(g.reviewLimitAtoms!), proposerRewardAtoms: BigInt(g.proposerRewardAtoms!) } })] },
+        eventAuthority: ev, program: oracleId, g: globalsV1 })] },
+    { step: 'oracle-globals-v2', label: 'set_globals v2 (sports timing, owner 2026-12-06)', check: async () => s.exists(await pda(oracleId, 'globals', u32le(2))),
+      instructions: [await oracle.getSetGlobalsInstructionAsync({ governance: gov, globals: await pda(oracleId, 'globals', u32le(2)),
+        eventAuthority: ev, program: oracleId, g: { ...globalsV1, ...DECISIONS.globalsV2 } })] },
     { step: 'oracle-factory', label: 'set_factory engine', check: async () => (await readOracle()).factory === engine.EROS_ENGINE_PROGRAM_ADDRESS,
       instructions: [await oracle.getSetFactoryInstructionAsync({ governance: gov, eventAuthority: ev, program: oracleId, factory: engineId })] },
     { step: 'oracle-sim-forwarder', label: 'set_sim_forwarder (CRE devnet simulation)',
@@ -295,6 +308,7 @@ async function core(ctx: Ctx) {
     return c;
   }
   const extra: Record<string, Record<string, unknown>> = {
+    'oracle-globals-v2': { ...DECISIONS.globalsV2 },
     'oracle-trust-set-1': { trustSet, committee: committee.join(','), threshold: DECISIONS.committeeThreshold, attestor: k.attestor.address,
       watchdog: k.watchdog.address, forwarder: DECISIONS.creSimForwarder, forwarderState: DECISIONS.creSimForwarderState, production: false },
   };

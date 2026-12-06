@@ -31,6 +31,13 @@ export const DECISIONS = {
   /** Chainlink's devnet simulation forwarder (cre-cli v1.36.0 supported_chains.go). Trust set v1 (sim). */
   creSimForwarder: '7kuEAA3mSC1Tz8gQjnvH7bKFda9xSPRRin9SZbH49cNK',
   creSimForwarderState: '5Tipz3yhTBdVsDbaBxZkrp7Gjf3brGq5SKkxReefPMP7',
+  /**
+   * Oracle globals v2 (owner decision 2026-12-06, devnet only): v1 (the Monad testnet globals) with three timing limits
+   * widened for sports feeds. bufferMaxSecs 7,200 and l1TimeoutMaxSecs 21,600 are the 2 h / 6 h the sports adapters use;
+   * maxVoidSecs 2,592,000 (30 d) = maxListingHorizon 2,588,400 + the engine's 3,600 s capture grace, so a market can list
+   * anywhere inside the horizon. Every other field is unchanged.
+   */
+  globalsV2: { bufferMaxSecs: 7_200, l1TimeoutMaxSecs: 21_600, maxVoidSecs: 2_592_000 },
 } as const;
 
 export function loadDotEnv(path = join(REPO, '.env')): Record<string, string> {
@@ -56,6 +63,8 @@ export function rpcUrl(cluster: Cluster, override?: string): string {
 export const ROLES = [
   'deployer', 'squads-1', 'squads-2', 'squads-3', 'squads-create',
   'attestor', 'committee-1', 'committee-2', 'committee-3', 'watchdog', 'arbiter', 'cre-relayer',
+  // Market roles (CP14 market listing): the listings' monitor and the INDEX publisher's signing key.
+  'monitor', 'index-publisher',
 ] as const;
 export type Role = typeof ROLES[number];
 
