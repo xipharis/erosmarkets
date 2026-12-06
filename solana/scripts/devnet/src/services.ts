@@ -26,8 +26,9 @@ const SOL_TARGET: Partial<Record<Role, bigint>> = { keeper: 3_000_000_000n, 'mak
   'faucet-payer': 2_000_000_000n };
 const USDC_UNITS: Partial<Record<Role, bigint>> = { 'maker-buy': 50_000n, 'maker-sell': 20_000n };
 const USDC_DECIMALS = 6n;
-/** The perp maker's engine margin for this market (of its 50,000 test USDC). */
-const MAKER_MARGIN_UNITS = 40_000n;
+/** The perp makers' engine margin for this market: maker-buy of its 50,000 test USDC; maker-sell of its 20,000 (the
+ *  rest backs its OpenBook spot quotes). */
+const MAKER_MARGIN_UNITS: Partial<Record<Role, bigint>> = { 'maker-buy': 40_000n, 'maker-sell': 15_000n };
 /** Spot quotes on both outcome books: CP12's tested demo quotes (bid 480 / ask 520, 5,000 lots), centred at 50%. This is
  *  a neutral demo price, not a forecast; the owner can change it here. */
 const SPOT = { fairTick: '500', halfTicks: '20', lots: '5000' };
@@ -78,32 +79,35 @@ export async function services(c: MarketCtx, cluster: Cluster, slug: string, rpc
   if (!row) throw new Error(`market ${slug} is not in the manifest: run "manifest ${slug}" first`);
   // Deposit, then allocate (two resumable steps). Allocation needs a live, fresh INDEX (the engine refuses with BadState
   // before the first publication), so on a fresh market start services.sh first, then rerun this command.
-  const owner = k['maker-buy'], program = engine.EROS_ENGINE_PROGRAM_ADDRESS;
-  const atoms = MAKER_MARGIN_UNITS * 10n ** USDC_DECIMALS;
+  const program = engine.EROS_ENGINE_PROGRAM_ADDRESS;
   const eventAuthority = (await getProgramDerivedAddress({ programAddress: program, seeds: ['__event_authority'] }))[0];
   const [global] = await engine.findGlobalPda();
-  const [vaultAccount] = await engine.findVaultAccountPda({ owner: owner.address });
-  const [ownerToken] = await findAssociatedTokenPda({ owner: owner.address, mint: usdc, tokenProgram: TOKEN_PROGRAM_ADDRESS });
   const enc = getAddressEncoder();
-  const [traderIndex] = await getProgramDerivedAddress({ programAddress: program,
-    seeds: ['trader', Uint8Array.from(enc.encode(address(row.engine))), Uint8Array.from(enc.encode(owner.address))] });
-  // Devnet's first run did both in one recorded step (maker-margin, 2026-12-06).
-  const legacy = r.steps[`services:${slug}:maker-margin`] !== undefined;
-  await c.step(`services:${slug}:maker-deposit`, async () => legacy || await s.exists(vaultAccount), async () => {
-    const dep = await s.send(owner, [engine.getDepositInstruction({ global, collateralVault: (await engine.findCollateralVaultPda())[0],
-      vaultToken: (await engine.findVaultTokenPda())[0], mint: usdc, ownerToken, vaultAccount, owner, eventAuthority, program, atoms })], 'maker-buy deposit');
-    return { signatures: [dep.signature], values: { atoms: String(atoms) } };
-  });
-  try {
-    await c.step(`services:${slug}:maker-allocate`, async () => legacy || await s.exists(traderIndex), async () => {
-      const alloc = await s.send(owner, [engine.getAllocateInstruction({ market: address(row.engine), traders: address(row.traders),
-        observations: address(row.observations), reserve: address(row.reserve), program, eventAuthority, owner,
-        traderIndex, global, vaultAccount, atoms })], 'maker-buy allocate');
-      return { signatures: [alloc.signature], values: { atoms: String(atoms), traderIndex } };
+  for (const [role, units] of Object.entries(MAKER_MARGIN_UNITS) as [Role, bigint][]) {
+    const owner = k[role], atoms = units * 10n ** USDC_DECIMALS;
+    const [vaultAccount] = await engine.findVaultAccountPda({ owner: owner.address });
+    const [ownerToken] = await findAssociatedTokenPda({ owner: owner.address, mint: usdc, tokenProgram: TOKEN_PROGRAM_ADDRESS });
+    const [traderIndex] = await getProgramDerivedAddress({ programAddress: program,
+      seeds: ['trader', Uint8Array.from(enc.encode(address(row.engine))), Uint8Array.from(enc.encode(owner.address))] });
+    // Devnet's first run recorded maker-buy's deposit and allocation as one step (maker-margin, 2026-12-06).
+    const legacy = role === 'maker-buy' && r.steps[`services:${slug}:maker-margin`] !== undefined;
+    const tag = role === 'maker-buy' ? 'maker' : role;
+    await c.step(`services:${slug}:${tag}-deposit`, async () => legacy || await s.exists(vaultAccount), async () => {
+      const dep = await s.send(owner, [engine.getDepositInstruction({ global, collateralVault: (await engine.findCollateralVaultPda())[0],
+        vaultToken: (await engine.findVaultTokenPda())[0], mint: usdc, ownerToken, vaultAccount, owner, eventAuthority, program, atoms })], `${role} deposit`);
+      return { signatures: [dep.signature], values: { atoms: String(atoms) } };
     });
-  } catch (e) {
-    if (!/Custom":"?6018/.test(String(e))) throw e;
-    console.error(`  … maker-buy allocate waits for a live INDEX (BadState): start services.sh ${slug}, then rerun "services ${slug}"`);
+    try {
+      await c.step(`services:${slug}:${tag}-allocate`, async () => legacy || await s.exists(traderIndex), async () => {
+        const alloc = await s.send(owner, [engine.getAllocateInstruction({ market: address(row.engine), traders: address(row.traders),
+          observations: address(row.observations), reserve: address(row.reserve), program, eventAuthority, owner,
+          traderIndex, global, vaultAccount, atoms })], `${role} allocate`);
+        return { signatures: [alloc.signature], values: { atoms: String(atoms), traderIndex } };
+      });
+    } catch (e) {
+      if (!/Custom":"?6018/.test(String(e))) throw e;
+      console.error(`  … ${role} allocate waits for a live INDEX (BadState): start services.sh ${slug}, then rerun "services ${slug}"`);
+    }
   }
 
   // Private configs: next to the keys, mode 600; they name key files, never key bytes.
@@ -116,9 +120,30 @@ export async function services(c: MarketCtx, cluster: Cluster, slug: string, rpc
     nativeManifestPath: join(dev, 'native-dex.json'), marketId, rpcUrl, stateDir: join(dir, 'state-keeper'), intervalMs: 30_000,
     roles: { keeper: { keypairPath: key('keeper'), budget: BUDGET }, maker: { keypairPath: key('maker-buy'), budget: BUDGET },
       monitor: { keypairPath: key('monitor'), budget: BUDGET } } });
+  // market-ops (oracle/services/market-ops solana-main): keeper, both perp makers and the sampler, every 2 s (as CP13).
+  write('market-ops.json', { version: 1, manifestPath: join(dev, 'public-manifest.solana.json'), trustPath: join(dev, 'trust.json'),
+    rpcUrl, stateDir: join(dir, 'state-market-ops'), markets: 'all', intervalMs: 2_000,
+    roles: { keeper: { keypairPath: key('keeper'), budget: BUDGET }, makerBuy: { keypairPath: key('maker-buy'), budget: BUDGET },
+      makerSell: { keypairPath: key('maker-sell'), budget: BUDGET }, sampler: { keypairPath: key('sampler'), budget: BUDGET } } });
   // services.sh reads this file for everything the shell commands need (paths and engine address; no secrets).
   write('services.env.json', { rpcUrl, marketId, nativeManifest: join(dev, 'native-dex.json'),
     keeper: key('keeper'), publisher: key('index-publisher'), spotMaker: key('maker-sell'), monitor: key('monitor'),
     stateDir: join(dir, 'state'), budget: BUDGET, spot: SPOT });
   console.log(`  ✓ service configs in ${dir}`);
+}
+
+/** One-time cleanup when a maker changes service (CP10 native keeper → market-ops): cancel every resting engine order of
+ *  `role` on this market, so the new service tracks all of its own orders. */
+export async function cancelOrders(c: MarketCtx, cluster: Cluster, slug: string, role: Role) {
+  const man = JSON.parse(readFileSync(join(REPO, 'tmp', 'devnet', cluster, 'public-manifest.solana.json'), 'utf8')) as { markets: { marketId: string; engine: string; book: string; traders: string; observations: string; reserve: string }[] };
+  const row = man.markets.find((x) => x.marketId === Buffer.from(marketIdOf(slug)).toString('hex'));
+  if (!row) throw new Error(`market ${slug} is not in the manifest`);
+  const owner = c.k[role], program = engine.EROS_ENGINE_PROGRAM_ADDRESS, enc = getAddressEncoder();
+  const [traderIndex] = await getProgramDerivedAddress({ programAddress: program,
+    seeds: ['trader', Uint8Array.from(enc.encode(address(row.engine))), Uint8Array.from(enc.encode(owner.address))] });
+  const eventAuthority = (await getProgramDerivedAddress({ programAddress: program, seeds: ['__event_authority'] }))[0];
+  const t = await c.s.send(owner, [engine.getCancelAllInstruction({ market: address(row.engine), traders: address(row.traders),
+    observations: address(row.observations), reserve: address(row.reserve), program, eventAuthority, owner,
+    book: address(row.book), traderIndex })], `${role} cancel_all`);
+  console.log(`  ✓ ${role}: all resting orders cancelled  ${t.signature}`);
 }

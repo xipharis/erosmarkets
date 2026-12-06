@@ -33,9 +33,20 @@ async function forward(url: string, body: string, history: boolean): Promise<{ s
   if (history) await slot();
   try {
     for (let attempt = 0; ; attempt++) {
-      const res = await fetch(url, { method: 'POST', headers: { 'content-type': 'application/json' }, body });
+      // A hung upstream connection must not hold a history slot forever: 20 s per attempt, network errors retried.
+      let res: Response, text: string;
+      try {
+        res = await fetch(url, { method: 'POST', headers: { 'content-type': 'application/json' }, body, signal: AbortSignal.timeout(20_000) });
+        text = await res.text();
+      } catch (e) {
+        if (attempt < 4) { await sleep(500 * 2 ** attempt); continue; }
+        throw e;
+      }
       if (res.status === 429 && attempt < 8) { await sleep(Math.min(500 * 2 ** attempt, 15_000)); continue; }
-      return { status: res.status, text: await res.text() };
+      // The finalized slot comes from the private RPC; the public RPC can be a moment behind it ("Block not available",
+      // -32004; "slot skipped or missing", -32007 is final and passed through).
+      if (history && res.status === 200 && /"code":\s*-32004/.test(text) && attempt < 6) { await sleep(1_000); continue; }
+      return { status: res.status, text };
     }
   } finally { if (history) release(); }
 }

@@ -27,7 +27,7 @@ import { CLUSTERS, DECISIONS, REPO, ROLES, SOLANA, deployerKeyPath, ensureKey, e
 import { done, loadRecord, value, type DeploymentRecord } from './src/record.ts';
 import { sender, type Sender } from './src/chain.ts';
 import { report } from './src/report.ts';
-import { services } from './src/services.ts';
+import { services, cancelOrders } from './src/services.ts';
 import { listMarket } from './src/market.ts';
 import { manifest } from './src/manifest.ts';
 import { createMultisig, executeEarlyMustFail, governed, keypair, readMultisig, squadsFor, type GovernedAction, type Squads } from './src/squads.ts';
@@ -92,6 +92,12 @@ async function main() {
   if (command === 'report') return report(cluster, s, r, conn, squads);
   if (!sending) throw new Error(`${cluster}: add --send to send transactions (run "plan" first)`);
   if (command === 'manifest') return manifest(cluster, s, r, k.deployer, positionals.slice(1), flags.publish!);
+  if (command === 'cancel-orders') {
+    const [slug, role] = [positionals[1], positionals[2] as Role];
+    if (!slug || !(ROLES as readonly string[]).includes(role)) throw new Error('cancel-orders <slug> <role>');
+    return cancelOrders({ s, r, k, conn, squads, deployerKey: keyBytes(cluster, 'deployer'),
+      step: (name, check, run) => step(r, name, check, run) }, cluster, slug, role);
+  }
   if (command === 'services') {
     const slug = positionals[1];
     if (!slug) throw new Error('services <slug>');

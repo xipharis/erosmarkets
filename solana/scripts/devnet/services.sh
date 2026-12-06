@@ -4,8 +4,9 @@
 # Needs `deploy.ts services <slug> --cluster devnet --send` first (funded roles and private configs next to the keys).
 # Runs, each restarted if it exits (logs in tmp/devnet/devnet/services/<slug>/):
 #   spot     maker-sell re-quotes both outcome books every 5 minutes (after one complete-set split);
-#   publish  the index publisher signs the finalized YES book every 15 s (keeper pays fees; the public RPC rate-limits);
-#   keeper   crank, roll, activate, liquidate, breaker, perp quotes (maker-buy) and sampling.
+#   publish  the index publisher signs the finalized YES book every 5 s (keeper pays fees; makers need INDEX ≤ 18 s old);
+#   market-ops  keeper, perp makers (maker-buy, maker-sell) and sampler, every 2 s;
+#   spot also cranks both OpenBook books every minute.
 set -euo pipefail
 slug="${1:?usage: services.sh <slug>}"
 root="$(cd "$(dirname "$0")/../../.." && pwd)"
@@ -40,14 +41,18 @@ supervise() {  # name, then the command; restarts after 15 s, every exit logged
 spot_loop() {
   while true; do
     SOLANA_KEYPAIR="$(get spotMaker)" "$ops" spot-quotes "$engine" "$(get spot.fairTick)" "$(get spot.halfTicks)" "$(get spot.lots)"
-    sleep 300
+    for _ in 1 2 3 4 5; do SOLANA_KEYPAIR="$(get keeper)" "$ops" crank "$engine" || true; sleep 60; done   # consume OpenBook fills
   done
 }
 supervise spot spot_loop &
 supervise publish env SOLANA_KEYPAIR="$(get keeper)" SOLANA_PUBLISHER_KEYPAIR="$(get publisher)" \
   SOLANA_PUBLISHER_STATE_DIRECTORY="$(get stateDir)/publisher" SOLANA_PUBLISHER_FEE_BUDGET="$(node -p "JSON.stringify(require('$cfg').budget)")" \
-  "$ops" publish "$engine" 0 15000 &
-supervise keeper "$ops" cp10-keeper "$dir/native-keeper.json" &
+  "$ops" publish "$engine" 0 5000 &
+# Perp side: market-ops (keeper, makers, sampler every 2 s; the CP13 service). The CP10 native keeper sampled about once
+# every 70 s, while a book sample is valid for 30 s, so the mark never had full coverage.
+node24="$root/packages/pricefeed/node_modules/node/bin/node"; tsx="$root/oracle/node_modules/tsx/dist/loader.mjs"
+supervise market-ops env EROS_MAKER_MAX_ACTIONS_PER_EPOCH=40 bash -c 'cd "$1/oracle/services/market-ops" && exec "$2" --import "$3" src/solana-main.ts run "$4"' \
+  _ "$root" "$node24" "$tsx" "$dir/market-ops.json" &
 trap 'kill 0' EXIT INT TERM
 echo "services for $slug running; logs in $logs"
 wait
