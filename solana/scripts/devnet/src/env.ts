@@ -67,6 +67,8 @@ export const ROLES = [
   'monitor', 'index-publisher',
   // Service roles (CP14 services against devnet): market-ops keeper, the two makers and the sampler; the panel relayer.
   'keeper', 'maker-buy', 'maker-sell', 'sampler', 'panel-relayer',
+  // The devnet app's test-USDC faucet fee payer (frontend /api/solana-faucet; owner, 2026-12-06).
+  'faucet-payer',
 ] as const;
 export type Role = typeof ROLES[number];
 

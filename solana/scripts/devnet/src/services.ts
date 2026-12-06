@@ -21,7 +21,9 @@ import { marketIdOf, type MarketCtx } from './market.ts';
 
 /** Devnet SOL each service role is topped up to, and test USDC (whole units) the makers receive once. */
 const SOL_TARGET: Partial<Record<Role, bigint>> = { keeper: 3_000_000_000n, 'maker-buy': 2_000_000_000n, 'maker-sell': 2_000_000_000n,
-  monitor: 500_000_000n, sampler: 500_000_000n };
+  monitor: 500_000_000n, sampler: 500_000_000n,
+  // About 0.0021 SOL per faucet call (token account rent + fee): 2 SOL covers ~900 first-time users.
+  'faucet-payer': 2_000_000_000n };
 const USDC_UNITS: Partial<Record<Role, bigint>> = { 'maker-buy': 50_000n, 'maker-sell': 20_000n };
 const USDC_DECIMALS = 6n;
 /** The perp maker's engine margin for this market (of its 50,000 test USDC). */

@@ -97,7 +97,7 @@ test('the oracle snapshot: question, rules, bond, liveness and the exact claim, 
   assert.equal(s.liveness, 7_200n);
   assert.equal(s.core.engine, market.engine);
   assert.equal(s.resolution.assertionVenue, venueProgram);
-  assert.equal(text(s.claim), `Q Will it? R YES if so. T 1970-01-01T00:00:00Z X YES E Layer 1 CRE report, value ${hex(0x22)}, source https://feed.example/v1?id=42 M ${hex(0x13)} C 16015286601757825753 O ${program} H ${hex(0x33)}`);
+  assert.equal(text(s.claim), `Q Will it? R YES if so. T 1970-01-01T00:00:00Z X YES E Layer 1 CRE report, value ${hex(0x22)}, source https://feed.example/v1?id=42 M ${id} C 16015286601757825753 O ${program} H ${hex(0x33)}`);
 });
 
 test('a stale watchdog falls back to the reviewed liveness; with no proposal there is no claim', async () => {

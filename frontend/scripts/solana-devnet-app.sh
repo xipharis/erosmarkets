@@ -36,8 +36,11 @@ setsid bash -c 'cd "$1/solana/indexer"; while true; do
     echo "indexer exited with $? at $(date +%T); restarting"; sleep 5; done' _ "$root" "$node24" "$rpc" "$dev" "$label" "$port_indexer" > "$dev/indexer.log" 2>&1 &
 indexer=$!
 trap 'kill -- -$indexer 2>/dev/null' EXIT   # the supervisor's process group
+# Test USDC for app users (CP14): the devnet faucet fee payer, if its key exists (outside the repository).
+faucet_key="${EROS_DEVNET_KEYS:-$HOME/keys/eros-devnet}/faucet-payer.json"
+faucet_env=(); [ -f "$faucet_key" ] && faucet_env=(SOLANA_DEVNET_FAUCET_KEYPAIR="$faucet_key")
 cd "$root/frontend"
-env NEXT_PUBLIC_CHAIN=solana SOLANA_RPC_URL="$rpc" NEXT_PUBLIC_SOLANA_EXPLORER_RPC_URL="$rpc" \
+env ${faucet_env[@]+"${faucet_env[@]}"} NEXT_PUBLIC_CHAIN=solana SOLANA_RPC_URL="$rpc" NEXT_PUBLIC_SOLANA_EXPLORER_RPC_URL="$rpc" \
   NEXT_PUBLIC_SOLANA_CHAIN_ID="$label" NEXT_PUBLIC_INDEXER_URL=/api/solana-indexer NEXT_PUBLIC_INDEXER_DEPLOYMENT="$label:$registry" \
   SOLANA_INDEXER_URL="$indexer_url" SOLANA_NATIVE_MANIFEST="$dev/native-dex.json" SOLANA_NATIVE_RPC="$rpc" \
   npx next dev -p "${PORT:-3000}"

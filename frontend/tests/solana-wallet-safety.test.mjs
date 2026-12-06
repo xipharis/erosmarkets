@@ -9,7 +9,8 @@ import {
   signTransaction, partiallySignTransaction, blockhash,
 } from '@solana/kit';
 import { COMPUTE_BUDGET_PROGRAM_ADDRESS as COMPUTE_BUDGET } from '@solana-program/compute-budget';
-import manifest from '../src/config/public-manifest.solana.json' with { type: 'json' };
+// The CP09 localnet fixture manifest (the app's committed manifest is now devnet, CP14).
+import manifest from './fixtures/public-manifest.solana.localnet.json' with { type: 'json' };
 import {
   allowedSolanaPrograms, assertSafeSolanaTransaction, assertSolanaCluster, assertWalletKeptMessage,
   createSolanaWalletGuard,
