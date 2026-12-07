@@ -13,7 +13,7 @@ You are the coding agent porting Eros Markets (EventPerp) from Monad to Solana. 
 - These do **not** authorize: mainnet deployment, retiring the Monad deployment, deleting EVM code, or cutover. Each of those needs separate explicit approval (CP15).
 
 ## Turn protocol
-1. Start of turn: `git fetch`; the tree is clean; you are on `port/solana` and fast-forwarded. Read `docs_port/STATUS.md`.
+1. Start of turn: `git fetch`; the tree is clean; you are on `dev` and fast-forwarded. Read `docs_port/STATUS.md`.
 2. Work one checkpoint at a time, and only once its dependencies are `done`.
 3. Write the checkpoint's workflow tests first, then implement.
 4. Run the checkpoint's exit criteria and the standing suite in `docs_port/TESTING.md`. Run the `browser-skill` click-through (R12) only when the change can affect what the browser shows; otherwise record the skip and why.

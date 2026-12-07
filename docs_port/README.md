@@ -57,7 +57,7 @@ Two more files, `MAPPING.md` and `SPEC_DELTAS.md`, are created in CP01. Every la
 - Never invent addresses, keys, calibration inputs, command output or test results. If a tool or command doesn't exist yet, the item is `unverified`. Say so.
 
 **Git**
-- All work happens on branch `port/solana`. Commit once per task with the checkpoint ID in the message (for example `CP03: bitmap best-price lookup`). Never force-push. `main` changes only by a merge a human asks for.
+- All work happens on branch `dev` (renamed from `port/solana` on 2026-12-08). Commit once per task with the checkpoint ID in the message (for example `CP03: bitmap best-price lookup`). Never force-push. `main` changes only by a merge a human asks for.
 
 ## Dependency graph
 
@@ -71,7 +71,7 @@ CP09 → CP10, CP11, CP12 → CP13 → CP14 → CP15
 
 ## How an agent runs a checkpoint
 
-1. `git fetch`. Check that the tree is clean, then fast-forward `port/solana`. Read `STATUS.md`, especially the last turn-log entry.
+1. `git fetch`. Check that the tree is clean, then fast-forward `dev`. Read `STATUS.md`, especially the last turn-log entry.
 2. Read the checkpoint file, then the spec sections and repo paths it lists under **Inputs**.
 3. Write the checkpoint's workflow tests first. Make them fail for the right reason, then implement.
 4. Run that checkpoint's **Exit criteria**, then the standing suite from `TESTING.md`. Run the browser check only when the change can affect what the browser shows (R12); any "R12 Journey A" in a checkpoint's exit criteria applies only then.

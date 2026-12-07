@@ -5,9 +5,9 @@ name: solana-port
 
 on:
   push:
-    branches: [port/solana, port/solana-cp05-cp07]
+    branches: [dev]
   pull_request:
-    branches: [port/solana, port/solana-cp05-cp07]
+    branches: [dev]
 
 permissions:
   contents: read

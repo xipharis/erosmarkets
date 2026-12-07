@@ -117,7 +117,7 @@ These run on test USDC with made-up risk calibration, and resolution goes throug
 
 ## Solana port
 
-The protocol is being ported from Monad to Solana (`port/solana` branch, plan and status in [`docs_port/`](docs_port/README.md)). The economics are unchanged: every expected value comes from the same Python reference in `reference/`, and every chain-forced difference is a numbered delta in [`docs_port/SPEC_DELTAS.md`](docs_port/SPEC_DELTAS.md), each approved by the owner except SD-04 (the production upgrade policy, open until mainnet). The Monad deployment above stays live until a separate, approved cutover.
+The protocol is being ported from Monad to Solana (`dev` branch, plan and status in [`docs_port/`](docs_port/README.md)). The economics are unchanged: every expected value comes from the same Python reference in `reference/`, and every chain-forced difference is a numbered delta in [`docs_port/SPEC_DELTAS.md`](docs_port/SPEC_DELTAS.md), each approved by the owner except SD-04 (the production upgrade policy, open until mainnet). The Monad deployment above stays live until a separate, approved cutover.
 
 | Monad | Solana | Notes |
 | --- | --- | --- |

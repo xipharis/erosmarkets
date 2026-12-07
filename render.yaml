@@ -37,7 +37,7 @@ services:
     runtime: docker
     dockerfilePath: ./solana/Dockerfile.devnet
     dockerContext: .
-    branch: port/solana
+    branch: dev
     # Free plan (owner, 2026-12-07): router + indexer only (EROS_SERVICES=0). No disk: the indexer rebuilds from devnet
     # history after each restart or wake-up. The writers (makers, publisher, spot maker) need a persistent disk and run
     # elsewhere; to run them here, use a paid plan, add a disk at /app/tmp and set EROS_SERVICES=1.
