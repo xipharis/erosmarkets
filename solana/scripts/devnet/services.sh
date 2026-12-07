@@ -53,7 +53,8 @@ spot_loop() {
   done
 }
 supervise spot spot_loop &
-supervise publish env SOLANA_KEYPAIR="$(get keeper)" SOLANA_PUBLISHER_KEYPAIR="$(get publisher)" \
+# Option A (owner, 2026-12-07): keep 2 h of settled publisher evidence (about 2.4 MB a round, ~10 GB a day otherwise).
+supervise publish env SOLANA_PUBLISHER_KEEP_HOURS=2 SOLANA_KEYPAIR="$(get keeper)" SOLANA_PUBLISHER_KEYPAIR="$(get publisher)" \
   SOLANA_PUBLISHER_STATE_DIRECTORY="$(get stateDir)/publisher" SOLANA_PUBLISHER_FEE_BUDGET="$(node -p "JSON.stringify(require('$cfg').budget)")" \
   "$ops" publish "$engine" 0 500 &
 # Perp side: market-ops (keeper, makers, sampler every 2 s; the CP13 service). The CP10 native keeper sampled about once

@@ -35,6 +35,12 @@ export async function openSolanaPublisher(options: { rpcUrl: string; stateDirect
   const transactionsPath = join(options.stateDirectory, 'transactions.sqlite');
   if (existsSync(observationsPath) !== existsSync(transactionsPath)) throw new Error('SOLANA_PUBLISHER_JOURNAL_SET_INCOMPLETE');
   const journal = new SolanaPublisherJournal(observationsPath, options.binding);
+  // SOLANA_PUBLISHER_KEEP_HOURS: delete settled evidence older than this (unset: keep everything).
+  const keepHours = process.env.SOLANA_PUBLISHER_KEEP_HOURS;
+  if (keepHours) {
+    if (!/^[1-9]\d*$/.test(keepHours)) { journal.close(); throw new Error('SOLANA_PUBLISHER_KEEP_HOURS must be a positive integer'); }
+    journal.pruneSettled(BigInt(keepHours) * 3_600_000n, BigInt(Date.now()));
+  }
   let transactions: SolanaTxJournal | undefined;
   try {
     transactions = new SolanaTxJournal({ path: transactionsPath, budget: options.budget,

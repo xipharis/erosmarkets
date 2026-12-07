@@ -1724,6 +1724,12 @@ Add newest entries at the bottom. Copy this template:
 - Seen once: the first Close click left the button idle with no wallet request and no console error; the second raised "Confirm order in your wallet", whose Solflare popup did not come to the front (owner opened it from the toolbar). Cause not established.
 - Note: the spot maker started with 100 YES + 100 NO from its split; sustained one-way demo buying drains one side (top up with `solana-ops split`).
 
+### 2026-12-07 agent — CP14 (option A: bounded publisher evidence)
+Owner chose option A. `SolanaPublisherJournal.pruneSettled` deletes settled packets (finalized, expired, failed) older than `SOLANA_PUBLISHER_KEEP_HOURS`. It examines only the oldest 200 rows per publisher open and never deletes the active packet, the latest packet or the latest finalized packet, which are what a restart reads. With the variable unset, nothing is deleted. `services.sh` sets it to 2.
+- Measured on the real devnet journal (read-only): 1,374 packets over 7.3 h with about 2.4 MB of evidence each, about 10 GB a day. The earlier "2.5 GB a day" estimate was wrong. Keeping 2 h holds about 0.8 GB. The bounded selection took 0.28 s; the first full-scan version took 6.5 s cold.
+- Tests: new `test/publisher-prune.test.ts` (real SQLite journal). Pricefeed `npm test`: exit 0, 473/473.
+- Free Render has no persistent disk: journals are lost on every restart. Running the writers there needs a paid plan with a disk.
+
 ### <YYYY-MM-DD> <who> — <checkpoint(s)>
 - Did: <what changed>
 - Commits: <sha …>
