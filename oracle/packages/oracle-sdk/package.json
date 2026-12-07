@@ -8,13 +8,20 @@
   "types": "src/index.ts",
   "exports": {
     ".": "./src/index.ts",
-    "./browser": "./src/browser.ts"
+    "./browser": "./src/browser.ts",
+    "./solana": "./src/solana/index.ts",
+    "./solana/signing": "./src/solana/signing.ts"
   },
   "scripts": {
     "test": "bun test",
+    "typecheck": "tsc --noEmit -p tsconfig.json",
     "sync-abis": "bun scripts/sync-abis.ts"
   },
   "dependencies": {
+    "@eros/chain": "file:../../../packages/chain",
+    "@eros/solana-clients": "file:../../../solana/clients",
+    "@eros-oracle/feedspec": "file:../feedspec",
+    "@solana/kit": "8.6.0",
     "viem": "2.57.2",
     "zod": "4.6.5"
   }

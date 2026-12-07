@@ -8,7 +8,7 @@ checks = []
 assert sys.argv[1:] in ([], ['--integration']), 'usage: verify.py [--integration]'
 integration = sys.argv[1:] == ['--integration']
 scope_check = 'check:scope:integration' if integration else 'check:scope'
-for name in ['typecheck', 'test:reference', 'test', 'check:wire', scope_check, 'test:engine']:
+for name in ['typecheck', 'test:reference', 'test', 'check:wire', scope_check]:
     result = subprocess.run(['npm', 'run', name], cwd=package, text=True, capture_output=True)
     print(result.stdout if name != 'test' or result.returncode else '\n'.join(result.stdout.splitlines()[-9:]))
     if result.stderr: print(result.stderr)

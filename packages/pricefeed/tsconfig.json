@@ -18,6 +18,10 @@
     "scripts/**/*.ts"
   ],
   "exclude": [
-    "scripts/native-spot/**"
+    "scripts/native-spot/chain.ts",
+    "scripts/native-spot/daily-trader.ts",
+    "scripts/native-spot/lifecycle.ts",
+    "scripts/native-spot/maker.ts",
+    "scripts/native-spot/retire.ts"
   ]
 }

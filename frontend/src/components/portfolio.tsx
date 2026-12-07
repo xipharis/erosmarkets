@@ -13,7 +13,7 @@ import { positionLabel } from "@/lib/position-label";
 import { HEALTH } from "@/lib/enums";
 import { LoadingPanel } from "./feedback";
 import { chipFor } from "./market-parts";
-import { useLoginAction, useOwner } from "./wallet";
+import { useLoginAction, useOwner } from "@/components/wallet";
 import { Button, Chip, Num, SectionRule, cx } from "./ui";
 
 const two = (s: string) => s.replace(/(\.\d{2})\d+$/, "$1");

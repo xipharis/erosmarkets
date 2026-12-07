@@ -1,0 +1,29 @@
+{
+  "name": "@eros/solana-indexer",
+  "version": "0.1.0",
+  "private": true,
+  "description": "CP11: indexes Eros Solana program events into oracle/indexer/schema.graphql's entities and serves the same Hasura-shaped GraphQL API. SQLite locally, Postgres hosted.",
+  "type": "module",
+  "engines": {
+    "node": "24.21.0"
+  },
+  "scripts": {
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "node --import tsx --test test/*.test.ts",
+    "start": "node --import tsx src/main.ts"
+  },
+  "dependencies": {
+    "@eros/chain": "file:../../packages/chain",
+    "@eros/solana-clients": "file:../clients",
+    "@eros/solana-tx": "file:../../packages/solana-tx",
+    "@solana/kit": "8.6.0",
+    "graphql": "16.11.0",
+    "pg": "8.23.1"
+  },
+  "devDependencies": {
+    "@types/node": "24.19.1",
+    "@types/pg": "8.23.1",
+    "tsx": "4.23.15",
+    "typescript": "5.9.3"
+  }
+}

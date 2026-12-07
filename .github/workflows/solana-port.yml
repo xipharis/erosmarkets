@@ -1,0 +1,526 @@
+# Standing regression and real local-validator workflows for the Solana port (docs_port/TESTING.md).
+# The critical path is the SBF build, then its parallel test and service-validator jobs; per-job
+# wall times are recorded in docs_port/STATUS.md. Deep EVM fuzzing (10k runs) lives in evm-deep.yml.
+name: solana-port
+
+on:
+  push:
+    branches: [port/solana, port/solana-cp05-cp07]
+  pull_request:
+    branches: [port/solana, port/solana-cp05-cp07]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: solana-port-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  # Do not restore/store the many-gigabyte host target tree on hosted runners.
+  CARGO_INCREMENTAL: '0'
+  CARGO_PROFILE_DEV_DEBUG: '0'
+
+jobs:
+  evm:
+    name: R1-R2 EVM engine and oracle (fast fuzz) + R14 guards
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    env:
+      # Same tests as the repo's CI profile (it lifts the harness code-size limit), with CI-sized
+      # fuzzing: 256 fuzz runs, 16 invariant runs at depth 32. Locally ~15 s for 930 tests.
+      FOUNDRY_FUZZ_RUNS: "256"
+      FOUNDRY_INVARIANT_RUNS: "16"
+      FOUNDRY_INVARIANT_DEPTH: "32"
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: true
+      # Every job runs the repository Python (.python-version: the latest release); the runner image ships an older one.
+      - uses: actions/setup-python@v5
+        with:
+          python-version-file: .python-version
+      - uses: foundry-rs/foundry-toolchain@v1
+        with:
+          version: v1.8.3
+      - name: Cache forge build outputs
+        uses: actions/cache@v4
+        with:
+          path: |
+            contracts/out
+            contracts/cache
+            oracle/out
+            oracle/cache
+          key: forge-${{ hashFiles('contracts/src/**', 'contracts/test/**', 'contracts/foundry.toml', 'oracle/src/**', 'oracle/test/**', 'oracle/foundry.toml') }}
+          restore-keys: forge-
+      - name: R1 engine (size check + tests)
+        working-directory: contracts
+        run: forge build --sizes && FOUNDRY_PROFILE=ci forge test
+      - name: R2 oracle
+        working-directory: oracle
+        run: forge build && forge test
+      - name: R14 mapping and spec-delta guards (CP01)
+        run: |
+          python3 solana/scripts/check_mapping.py
+          python3 -m unittest solana/scripts/test_check_mapping.py
+          python3 solana/scripts/check_deltas.py
+          python3 -m unittest solana/scripts/test_check_deltas.py
+      - name: R6b Solidity samples still match the committed comparison data (kernel CP02, book CP03, engine CP04)
+        run: |
+          python3 solana/scripts/sample_solidity_kernel.py --check
+          python3 solana/scripts/sample_solidity_book.py --check
+          python3 solana/scripts/sample_solidity_engine.py --check
+
+  reference:
+    name: R3 Python reference (math suites)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      # Every job runs the repository Python (.python-version: the latest release); the runner image ships an older one.
+      - uses: actions/setup-python@v5
+        with:
+          python-version-file: .python-version
+      - name: numpy for verify_spec_vectors.py
+        run: python -m pip install "numpy==2.5.2"
+      - name: R3
+        env:
+          PYTHONHASHSEED: "0"
+          PYTHONDONTWRITEBYTECODE: "1"
+        run: |
+          python -m unittest discover -s reference/tests/a -p 'test_a00[!2].py'
+          for d in b audit integration; do
+            python -m unittest discover -s "reference/tests/$d" -p 'test_*.py' || exit 1
+          done
+
+  frontend:
+    name: R4 + R10 frontend, service policies and Linux pricefeed
+    needs: solana-host
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: true
+      # Every job runs the repository Python (.python-version: the latest release); the runner image ships an older one.
+      - uses: actions/setup-python@v5
+        with:
+          python-version-file: .python-version
+      - uses: foundry-rs/foundry-toolchain@v1
+        with:
+          version: v1.8.3
+      - uses: actions/download-artifact@v4
+        with:
+          name: solana-preview-math
+          path: solana/clients/preview-math/pkg
+      - uses: ./.github/actions/prepare-solana-services
+        with:
+          workflow: frontend
+      # The seven validator files run in service-validators (cp09), next to the fixture they share.
+      - run: npm run test:unit --prefix frontend
+      - run: npm run typecheck --prefix frontend
+      - name: Complete Linux pricefeed suite, including native and Solana publisher policies (its build supplies the decoder the client tests compare against)
+        run: npm test --prefix packages/pricefeed
+      - name: CP09 generated clients and schema (modified, missing and unexpected drift), client tests
+        run: |
+          npm run check:generated --prefix solana/clients
+          npm run check:manifest-schema --prefix solana/clients
+          npm test --prefix solana/clients
+      - name: CP11 indexer types, handlers, projector, API and replay (validator journeys run in service-validators)
+        run: |
+          npm run typecheck --prefix solana/indexer
+          npm test --prefix solana/indexer
+      - name: Generated Privy policy artifacts (live enforcement remains unverified)
+        working-directory: frontend
+        run: |
+          npm run privy:policies -- --solana src/config/public-manifest.solana.json ../services/automation/solana.example.json
+          git diff --exit-code -- privy-policies
+      - name: Existing operational policy tests
+        run: |
+          node --import ./frontend/node_modules/tsx/dist/loader.mjs --test scripts/e2e/*.test.mjs scripts/e2e/manifest-selection.test.ts scripts/ops/*.test.mjs
+          bun test scripts/e2e/keeper-gas-policy.test.ts
+      - name: SDK types and regressions
+        run: |
+          for package in oracle-sdk feedspec oracle-cli; do
+            (cd "oracle/packages/$package" && bun run typecheck && bun test)
+          done
+          npm test --prefix packages/risk-sdk
+          npm run typecheck --prefix solana/tests/cp09
+      - name: Service regressions and types
+        run: |
+          for service in keeper panel-runner watchdog snapshotter committee-console local-integration; do
+            (cd "oracle/services/$service" && bun run test && bunx tsc --noEmit)
+          done
+          (cd oracle/services/market-ops && bun run typecheck)
+          (cd oracle/services/panel-runner && npm run test:solana)
+          (cd oracle/workflows/listen && bun run test && npm run test:solana && bunx tsc --noEmit)
+          (cd oracle/workflows/resolution && bun run test && bun run typecheck)
+          (cd oracle/workflows/dryrun && bun run typecheck)
+
+  solana-host:
+    name: R5-R6 Solana workspace (fmt, clippy, tests, vectors)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: solana
+    steps:
+      - uses: actions/checkout@v4
+      # Every job runs the repository Python (.python-version: the latest release); the runner image ships an older one.
+      - uses: actions/setup-python@v5
+        with:
+          python-version-file: .python-version
+      - name: Install pinned host toolchain (rust-toolchain.toml)
+        run: rustup show active-toolchain || rustup toolchain install
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: solana
+          cache-targets: 'false'
+          prefix-key: cp10-registry-only
+      - run: cargo fmt --all --check
+      - run: cargo clippy --workspace --all-targets -- -D warnings
+      # The CU benchmark needs the SBF build of the bench program; it runs in solana-sbf.
+      - run: cargo test --workspace --exclude eros-math-bench --exclude eros-engine-tests --exclude eros-oracle-tests --exclude eros-native-tests
+      - name: Engine program bindings are what the generator produces (CP05)
+        run: python3 scripts/gen_engine_bindings.py --check && python3 -m unittest scripts/test_gen_engine_bindings.py
+      - name: R6 vectors are what the Python reference exports
+        working-directory: .
+        run: python3 solana/scripts/export_math_vectors.py --check
+      - name: CP04 leveraged lifecycle trace replays exactly on the Python reference
+        working-directory: .
+        run: python3 solana/scripts/check_lifecycle_reference.py
+      - name: CP08 settlement payouts match the Python reference
+        run: python3 scripts/native_vectors.py --check
+      - name: Tools for the preview package (wasm32 target, prebuilt wasm-bindgen 0.2.130)
+        run: rustup target add wasm32-unknown-unknown
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: wasm-bindgen@0.2.130
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24.21.0"
+      - name: R6c preview package (WASM build of eros-math) on the same vectors
+        run: sh clients/preview-math/build.sh && npm test --prefix clients/preview-math
+      - uses: actions/upload-artifact@v4
+        with:
+          name: solana-preview-math
+          path: solana/clients/preview-math/pkg/
+          if-no-files-found: error
+          retention-days: 1
+      - name: CP07 independent TypeScript signature vectors
+        run: node scripts/oracle_sig_vectors.ts --check
+
+  idl-diff:
+    name: R7/R9/R9b committed IDLs are what Anchor 1.2.2 generates (only when programs or IDLs change)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: solana
+    steps:
+      - uses: actions/checkout@v4
+      # Every job runs the repository Python (.python-version: the latest release); the runner image ships an older one.
+      - uses: actions/setup-python@v5
+        with:
+          python-version-file: .python-version
+      # Owner decision: run only when solana/programs/** or solana/idl/** changed in the push or PR.
+      # A new branch (all-zero `before`) or an unreachable base runs the check.
+      - name: Did the programs or committed IDLs change?
+        id: paths
+        env:
+          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: |
+          if [ -z "${BASE//0/}" ] || ! git fetch -q --depth=1 origin "$BASE"; then
+            changed=true
+          elif git diff --quiet "$BASE" HEAD -- programs idl; then
+            changed=false
+          else
+            changed=true
+          fi
+          echo "changed=$changed" >> "$GITHUB_OUTPUT"
+      - uses: Swatinem/rust-cache@v2
+        if: steps.paths.outputs.changed == 'true'
+        with:
+          workspaces: solana
+          cache-targets: 'false'
+          prefix-key: cp10-registry-only
+      # Anchor reads Anchor.toml's toolchain pins and refuses to run without `solana` 4.1.2 on PATH.
+      - name: Cache validator CLI
+        if: steps.paths.outputs.changed == 'true'
+        id: agave
+        uses: actions/cache@v4
+        with:
+          path: ~/.local/share/solana
+          key: agave-validator-4.1.2-linux-x64
+      - name: Install Agave 4.1.2
+        if: steps.paths.outputs.changed == 'true' && steps.agave.outputs.cache-hit != 'true'
+        run: sh -c "$(curl -sSfL https://release.anza.xyz/v4.1.2/install)" -- --no-modify-path v4.1.2
+      - name: Pinned Anchor 1.2.2 release binary (the one avm installs locally) and the five normalized IDL diffs
+        if: steps.paths.outputs.changed == 'true'
+        run: |
+          rustup show active-toolchain || rustup toolchain install
+          mkdir -p "$RUNNER_TEMP/anchor" target/idl
+          curl -fsSL https://github.com/otter-sec/anchor/releases/download/v1.2.2/anchor-1.2.2-x86_64-unknown-linux-gnu -o "$RUNNER_TEMP/anchor/anchor"
+          echo "e2c35a973bcfe476f3a89b120e99820f917229faf33d3e71f6625bd94199e741  $RUNNER_TEMP/anchor/anchor" | sha256sum --check
+          chmod +x "$RUNNER_TEMP/anchor/anchor"
+          export PATH="$RUNNER_TEMP/anchor:$HOME/.local/share/solana/install/active_release/bin:$PATH"
+          for p in eros_engine eros_oracle eros_venue eros_native; do
+            anchor idl build -p "$p" -o "target/idl/$p.json"
+          done
+          anchor idl build -p eros_oracle -o target/idl/eros_oracle_testnet.json -- --features testnet
+          for n in eros_engine eros_oracle eros_oracle_testnet eros_venue eros_native; do
+            diff <(python3 -m json.tool "target/idl/$n.json") <(python3 -m json.tool "idl/$n.json")
+          done
+
+  solana-sbf:
+    name: Solana on-chain build (Agave 4.1.2, platform-tools v1.57) and pinned OpenBook fixture
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: solana
+    steps:
+      - uses: actions/checkout@v4
+      # Every job runs the repository Python (.python-version: the latest release); the runner image ships an older one.
+      - uses: actions/setup-python@v5
+        with:
+          python-version-file: .python-version
+      - run: df -h
+      # Restore and save separately, so a later failure in this job still keeps the toolchain.
+      - name: Restore Agave CLI and platform-tools
+        id: agave-cache
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            ~/.local/share/solana
+            ~/.cache/solana
+          key: agave-4.1.2-platform-tools-v1.57
+      - name: Install Agave 4.1.2
+        if: steps.agave-cache.outputs.cache-hit != 'true'
+        run: sh -c "$(curl -sSfL https://release.anza.xyz/v4.1.2/install)" -- --no-modify-path v4.1.2
+      - run: echo "$HOME/.local/share/solana/install/active_release/bin" >> "$GITHUB_PATH"
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: solana
+          cache-targets: 'false'
+          prefix-key: cp10-registry-only
+      - name: Build every program for SBF (fail on stack-frame overflow, which cargo-build-sbf only prints)
+        # `shell: bash` runs `bash -eo pipefail`, so a failed cargo-build-sbf fails the step even
+        # though its output is piped through tee (the default shell has no pipefail).
+        shell: bash
+        run: |
+          : > sbf-build.log
+          for p in programs/*/ tests/math-bench/; do
+            cargo-build-sbf --tools-version v1.57 --arch v3 --manifest-path "$p/Cargo.toml" --sbf-out-dir target/deploy 2>&1 | tee -a sbf-build.log
+          done
+          for c in eros-math eros-book eros-risk; do
+            cargo-build-sbf --tools-version v1.57 --arch v3 --manifest-path "crates/$c/Cargo.toml" 2>&1 | tee -a sbf-build.log
+          done
+          if grep -E "overflows the maximum allowed frame space|overwrites values in the frame" sbf-build.log; then
+            echo "SBF stack frame overflow"; exit 1
+          fi
+          sha256sum target/deploy/*.so
+      - name: Save Agave CLI and platform-tools
+        if: steps.agave-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: |
+            ~/.local/share/solana
+            ~/.cache/solana
+          key: agave-4.1.2-platform-tools-v1.57
+      - name: CP07 testnet faucet and official CRE simulation forwarder
+        shell: bash
+        run: |
+          cargo-build-sbf --tools-version v1.57 --arch v3 --manifest-path programs/eros-oracle/Cargo.toml --sbf-out-dir target/deploy-testnet --features testnet 2>&1 | tee cp07-testnet-build.log
+          bash scripts/cre/build-forwarder.sh 2>&1 | tee cp07-forwarder-build.log
+          if grep -E "overflows the maximum allowed frame space|overwrites values in the frame" cp07-testnet-build.log cp07-forwarder-build.log; then
+            echo "SBF stack frame overflow"; exit 1
+          fi
+      # fetch_dex.sh rebuilds only when the cached file fails the pinned size and SHA-256.
+      - uses: actions/cache@v4
+        with:
+          path: solana/tests/fixtures/openbook_v2.so
+          key: openbook-${{ hashFiles('solana/tests/fixtures/openbook-pin.json') }}
+      - name: CP08 pinned official OpenBook source build (FillOrKill)
+        run: bash scripts/fetch_dex.sh
+      - name: Package only public programs for test and service jobs on fresh runners
+        working-directory: .
+        run: |
+          artifact_dir="$RUNNER_TEMP/solana-service-programs"
+          mkdir -p "$artifact_dir/solana/target/deploy" "$artifact_dir/solana/target/deploy-testnet" "$artifact_dir/solana/tests/fixtures"
+          cp solana/target/deploy/*.so solana/target/deploy/mock_forwarder.pubkey "$artifact_dir/solana/target/deploy/"
+          cp solana/target/deploy-testnet/eros_oracle.so "$artifact_dir/solana/target/deploy-testnet/"
+          cp solana/tests/fixtures/openbook_v2.so "$artifact_dir/solana/tests/fixtures/"
+          git rev-parse HEAD > "$artifact_dir/SOURCE_COMMIT"
+          cd "$artifact_dir"
+          sha256sum SOURCE_COMMIT solana/target/deploy/*.so solana/target/deploy/mock_forwarder.pubkey solana/target/deploy-testnet/eros_oracle.so solana/tests/fixtures/openbook_v2.so > SHA256SUMS
+      - uses: actions/upload-artifact@v4
+        with:
+          name: solana-service-programs
+          path: ${{ runner.temp }}/solana-service-programs/
+          if-no-files-found: error
+          retention-days: 1
+      - name: Runner disk usage
+        if: always()
+        run: df -h
+
+  solana-sbf-workflows:
+    name: CU benchmark + R7/R9/R9b workflows and CU regression + R8 parity
+    needs: solana-sbf
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    defaults:
+      run:
+        working-directory: solana
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          # R8 runs the unchanged Solidity engine (forge-std, solady).
+          submodules: true
+      # Every job runs the repository Python (.python-version: the latest release); the runner image ships an older one.
+      - uses: actions/setup-python@v5
+        with:
+          python-version-file: .python-version
+      - run: df -h
+      - uses: foundry-rs/foundry-toolchain@v1
+        with:
+          version: v1.8.3
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: solana
+          cache-targets: 'false'
+          prefix-key: cp10-registry-only
+      - uses: actions/download-artifact@v4
+        with:
+          name: solana-service-programs
+      - name: CU benchmark (pinned Agave 4.1.2 runtime via LiteSVM 0.15.2)
+        run: cargo test -p eros-math-bench --test cu -- --nocapture
+      - name: R7 engine program workflows (CU snapshot runs once in the next step)
+        run: cargo test -p eros-engine-tests -- --skip every_instruction_fits_and_matches_the_snapshot
+      - name: R7 + R9 + R9b workflows and CU regression (snapshot + 5%, at least 10% headroom)
+        run: bash scripts/cu-check.sh
+      - name: R8 EVM <-> Solana parity (CP06; every scenario identical on the unchanged BookRiskEngine and the program)
+        run: bash scripts/parity.sh
+      - name: Runner disk usage
+        if: always()
+        run: df -h
+
+  solana-sbf-memo:
+    name: R7 pricing memo assertions in the SBF program
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: solana
+    steps:
+      - uses: actions/checkout@v4
+      # Every job runs the repository Python (.python-version: the latest release); the runner image ships an older one.
+      - uses: actions/setup-python@v5
+        with:
+          python-version-file: .python-version
+      - uses: actions/cache/restore@v4
+        id: agave-cache
+        with:
+          path: |
+            ~/.local/share/solana
+            ~/.cache/solana
+          key: agave-4.1.2-platform-tools-v1.57
+      - name: Install Agave 4.1.2
+        if: steps.agave-cache.outputs.cache-hit != 'true'
+        run: sh -c "$(curl -sSfL https://release.anza.xyz/v4.1.2/install)" -- --no-modify-path v4.1.2
+      - run: echo "$HOME/.local/share/solana/install/active_release/bin" >> "$GITHUB_PATH"
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: solana
+          cache-targets: 'false'
+          prefix-key: cp10-registry-only
+      # Builds its own engine artifact, so it runs in parallel with the main SBF build.
+      - name: Memo-assertion engine build
+        shell: bash
+        run: |
+          cargo-build-sbf --tools-version v1.57 --arch v3 --manifest-path programs/eros-engine/Cargo.toml --sbf-out-dir target/deploy-memo -- --config 'profile.release.package.eros-risk.debug-assertions=true' 2>&1 | tee memo-assertions-build.log
+          if grep -E "overflows the maximum allowed frame space|overwrites values in the frame" memo-assertions-build.log; then
+            echo "SBF stack frame overflow"; exit 1
+          fi
+      - name: Save Agave CLI and platform-tools before running workflows
+        if: steps.agave-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: |
+            ~/.local/share/solana
+            ~/.cache/solana
+          key: agave-4.1.2-platform-tools-v1.57
+      - name: Every engine workflow on the memo-assertion program
+        run: EROS_MEMO_SBF="$PWD/target/deploy-memo/eros_engine.so" cargo test -p eros-engine-tests
+
+  service-validators:
+    name: Real validator - ${{ matrix.workflow }}
+    needs: [solana-sbf, solana-host]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        workflow: [cp09, transport-publisher, market-ops, native, indexer]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: true
+      # Every job runs the repository Python (.python-version: the latest release); the runner image ships an older one.
+      - uses: actions/setup-python@v5
+        with:
+          python-version-file: .python-version
+      - uses: actions/download-artifact@v4
+        if: matrix.workflow == 'cp09'
+        with:
+          name: solana-preview-math
+          path: solana/clients/preview-math/pkg
+      - uses: ./.github/actions/prepare-solana-services
+        with:
+          workflow: ${{ matrix.workflow }}
+          validator: 'true'
+      - uses: foundry-rs/foundry-toolchain@v1
+        if: matrix.workflow == 'cp09'
+        with:
+          version: v1.8.3
+      - name: CP09 both adapter journeys, manifests and SDK signatures
+        if: matrix.workflow == 'cp09'
+        run: |
+          forge build --root contracts
+          npm test --prefix packages/chain
+      - name: CP12 frontend validator workflows (transport, ticket preview, UI calls, spot)
+        if: matrix.workflow == 'cp09'
+        shell: bash
+        run: |
+          npm run test:validator --prefix frontend -- --test-reporter=tap 2>&1 | tee "$RUNNER_TEMP/cp12.tap"
+          # Two groups (transport, programs): each must report no failure and no skip (a skip is unverified).
+          for line in '# fail 0' '# skipped 0' '# todo 0' '# cancelled 0'; do test "$(grep -cx "$line" "$RUNNER_TEMP/cp12.tap")" = 2; done
+      - name: CP10 transport, scanner and publisher recovery
+        if: matrix.workflow == 'transport-publisher'
+        run: npm test --prefix packages/solana-tx
+      - name: CP10 keeper convergence, maker stress and market-operator regressions
+        if: matrix.workflow == 'market-ops'
+        working-directory: oracle/services/market-ops
+        run: |
+          sudo prlimit --pid $$ --nofile=1000000:1000000   # agave-ledger-tool (clock warp) needs 1,000,000 open files; runners allow 65,536
+          bun run test
+      - name: CP08/CP10 native services on Agave and OpenBook
+        if: matrix.workflow == 'native'
+        run: |
+          sudo prlimit --pid $$ --nofile=1000000:1000000   # agave-ledger-tool (clock warp) needs 1,000,000 open files; runners allow 65,536
+          bash solana/scripts/native-validator.sh
+      - name: CP11 lifecycle projection (CP06 + CP07), restart/replay and query compatibility on Agave
+        if: matrix.workflow == 'indexer'
+        working-directory: solana/indexer
+        shell: bash
+        env:
+          EROS_CP11_VALIDATOR: '1'
+        run: |
+          # Fresh validator runs only: saved journey logs would re-check an earlier run.
+          unset EROS_CP11_TRADING_LOG EROS_CP11_DISPUTE_LOG
+          sudo prlimit --pid $$ --nofile=1000000:1000000   # agave-ledger-tool (clock warp) needs 1,000,000 open files; runners allow 65,536
+          # TAP explicitly: piped, Node 24's default reporter prints `ℹ pass N`, which the checks below never matched.
+          NODE_OPTIONS=--test-reporter=tap npm test 2>&1 | tee "$RUNNER_TEMP/cp11.tap"
+          # A skipped, todo or cancelled journey is not a pass; the pass count catches a suite that silently shrank.
+          for line in '# fail 0' '# skipped 0' '# todo 0' '# cancelled 0'; do grep -qx "$line" "$RUNNER_TEMP/cp11.tap"; done
+          test "$(sed -n 's/^# pass //p' "$RUNNER_TEMP/cp11.tap")" -ge 50

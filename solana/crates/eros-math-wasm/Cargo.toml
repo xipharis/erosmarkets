@@ -1,0 +1,19 @@
+[package]
+name = "eros-math-wasm"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+rust-version.workspace = true
+description = "WebAssembly build of eros-math for frontend/SDK previews (CP02). Same code as on-chain."
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+eros-math = { path = "../eros-math" }
+wasm-bindgen.workspace = true
+serde_json.workspace = true
+
+[lints]
+workspace = true

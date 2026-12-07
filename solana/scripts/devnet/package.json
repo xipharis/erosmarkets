@@ -1,0 +1,28 @@
+{
+  "name": "@eros/devnet-deploy",
+  "private": true,
+  "type": "module",
+  "description": "CP14: deploy and initialise the Solana programs on devnet (or a local validator for rehearsal).",
+  "scripts": {
+    "deploy": "node --import tsx deploy.ts",
+    "typecheck": "tsc --noEmit",
+    "test": "node --import tsx --test test/*.test.ts"
+  },
+  "dependencies": {
+    "@eros/chain": "file:../../../packages/chain",
+    "@eros/solana-clients": "file:../../clients",
+    "@noble/hashes": "1.8.0",
+    "@solana-program/address-lookup-table": "0.16.0",
+    "@solana-program/loader-v3": "0.8.0",
+    "@solana-program/system": "0.16.0",
+    "@solana-program/token": "0.18.0",
+    "@solana/kit": "8.6.0",
+    "@solana/web3.js": "1.99.0",
+    "@sqds/multisig": "2.1.4"
+  },
+  "devDependencies": {
+    "@types/node": "24.19.1",
+    "tsx": "4.23.15",
+    "typescript": "5.9.3"
+  }
+}

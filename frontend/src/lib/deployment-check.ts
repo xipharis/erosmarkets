@@ -3,7 +3,7 @@ import { keccak256, parseAbi, toBytes, type Abi, type Address, type Hash } from 
 import { publicManifest as currentManifest, deploymentManifests } from "@/config/deployment";
 import { engineAbi } from "@/abi/engine";
 import { isSpotOnly, SPOT_MARKET_FACTORY } from "@/config/native";
-import { client } from "./public-client";
+import { client } from "@/lib/public-client";
 
 const bindings = parseAbi([
   "function registry() view returns(address)", "function factory() view returns(address)",

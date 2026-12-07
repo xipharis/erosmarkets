@@ -10,7 +10,7 @@ import { atomsToUsdc, fmtUtc, parseUsdcToAtoms, qToMoney } from "@/lib/units";
 import { reserveAbi, reserveOptions } from "@/lib/collateral-queries";
 import { pinnedReadCurrent } from "@/lib/pinned-read";
 import { useTx } from "@/lib/tx";
-import { useOwner } from "./wallet";
+import { useOwner } from "@/components/wallet";
 import { Button, Row } from "./ui";
 import { FieldError, useFieldErrors, LoadingPanel } from "./feedback";
 import { TxFeedback } from "./tx-feedback";

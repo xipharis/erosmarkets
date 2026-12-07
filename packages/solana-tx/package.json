@@ -1,0 +1,19 @@
+{
+  "name": "@eros/solana-tx",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "files": ["dist"],
+  "exports": {".": {"types": "./dist/index.d.ts", "default": "./dist/index.js"}},
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "node --import tsx --test test/*.test.ts"
+  },
+  "dependencies": {
+    "@eros/chain": "file:../chain",
+    "@eros/solana-clients": "file:../../solana/clients",
+    "@solana/kit": "8.6.0"
+  },
+  "devDependencies": {"@types/node": "24.19.1", "typescript": "5.9.3", "tsx": "4.23.15"}
+}

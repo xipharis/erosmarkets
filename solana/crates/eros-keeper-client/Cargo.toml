@@ -1,0 +1,15 @@
+[package]
+name = "eros-keeper-client"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+anchor-lang.workspace = true
+eros-oracle = { path = "../../programs/eros-oracle", features = ["no-entrypoint"] }
+solana-instruction = "~3.4.0"
+
+[lints]
+workspace = true

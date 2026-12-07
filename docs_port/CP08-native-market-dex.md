@@ -52,7 +52,7 @@ CP05 and CP07 done.
 
 ## Exit criteria
 - `cargo test -p eros-native-tests` → 0 (against the real DEX program loaded into LiteSVM or a local validator; a mock DEX doesn't count)
-- The native lifecycle workflow passes on a local validator with the real DEX program `.so` cloned from devnet
+- The native lifecycle workflow passes on a local validator with the real DEX program. Owner-approved SD-12 audit correction: use the pinned official-source build because the old devnet executable lacks FillOrKill.
 - Standing suite R1–R9 and R12 Journey A pass
 
 ## Don't-break rules
@@ -62,4 +62,4 @@ The Monad native market (Kuru) keeps running until CP15. The Kuru code paths sta
 Confirm the chosen DEX. Any DEX listing fees or market-creation costs on devnet.
 
 ## Risks / notes
-DEX programs and IDLs change. Pin the program id and the crate version, and test against a cloned `.so` of the exact deployed version.
+DEX programs and IDLs change. Pin the program id, source, SDK, dependencies and executable. CP08 local integration uses the approved official-source build (SD-12); CP14 must verify the deployed executable supports that interface before public use.

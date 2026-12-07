@@ -1,0 +1,57 @@
+# CP15 coverage-guided fuzzing (cargo-fuzz 0.13.1, libFuzzer). Its own workspace: libFuzzer needs a
+# nightly toolchain and sanitizer flags the main workspace never uses. Cargo.lock starts as a copy
+# of ../Cargo.lock, so every shared dependency is the version the programs are tested with.
+# Run: see docs_port/TESTING.md (CP15 fuzzing).
+[package]
+name = "eros-fuzz"
+version = "0.0.0"
+edition = "2021"
+publish = false
+
+[package.metadata]
+cargo-fuzz = true
+
+[workspace]
+members = ["."]
+
+[dependencies]
+libfuzzer-sys = "=0.4.13"
+eros-book = { path = "../crates/eros-book" }
+eros-math = { path = "../crates/eros-math" }
+eros-risk = { path = "../crates/eros-risk" }
+eros-oracle-core = { path = "../crates/eros-oracle-core" }
+eros-engine = { path = "../programs/eros-engine", features = ["no-entrypoint"] }
+eros-oracle = { path = "../programs/eros-oracle", features = ["no-entrypoint"] }
+anchor-lang = "=1.2.2"
+solana-instructions-sysvar = "=3.0.1"
+solana-sdk-ids = "=3.1.0"
+solana-instruction = "=3.4.1"
+sha2 = "=0.10.9"
+
+[[bin]]
+name = "book_ops"
+path = "fuzz_targets/book_ops.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "risk_engine"
+path = "fuzz_targets/risk_engine.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "oracle_host"
+path = "fuzz_targets/oracle_host.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "sig_parsers"
+path = "fuzz_targets/sig_parsers.rs"
+test = false
+doc = false
+bench = false

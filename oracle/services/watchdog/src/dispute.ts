@@ -9,15 +9,15 @@ import { assertLiveness, DISPUTE_MARGIN_SECS } from './timing'
 export { DISPUTE_MARGIN_SECS } from './timing'
 export const GAS_DISPUTE = 'disputeViaVenue'
 
-export type DisputeResult =
-  | { action: 'DISPUTED'; hash: Hex }
+export type DisputeResult<TxId extends string = Hex> =
+  | { action: 'DISPUTED'; hash: TxId }
   | { action: 'WAIT'; reason: string }
   | { action: 'PAGED'; reason: string }
 
-export async function actOnContradiction(p: Proposal, v: Verdict, chain: WatchdogChain, gas: GasTable, page: Page, margin = DISPUTE_MARGIN_SECS): Promise<DisputeResult> {
+export async function actOnContradiction<TxId extends string>(p: Proposal, v: Verdict, chain: WatchdogChain<TxId>, gas: GasTable, page: Page, margin = DISPUTE_MARGIN_SECS): Promise<DisputeResult<TxId>> {
   const id = p.marketId
   const what = `${PATH_NAME[p.path]} proposal ${OUTCOME_NAME[p.outcome]} on ${id}`
-  const pageOnly = async (reason: string): Promise<DisputeResult> => {
+  const pageOnly = async (reason: string): Promise<DisputeResult<TxId>> => {
     await page({ kind: 'CONTRADICTION', marketId: id, detail: `${what} contradicted (${v.reason}); not disputed: ${reason}`, data: { signals: v.signals } })
     return { action: 'PAGED', reason }
   }
@@ -52,6 +52,7 @@ export async function actOnContradiction(p: Proposal, v: Verdict, chain: Watchdo
   // RPC/simulation latency must not consume the remaining safety margin unnoticed.
   if (await chain.now() >= st.expiresAt - margin) return pageOnly(`too late: within ${margin} s after simulation`)
   const hash = await chain.dispute(id, limit)
+  if (hash === null) return pageOnly('dispute transaction finalized with execution error; recorded for operator review')
   await page({ kind: 'DISPUTED', marketId: id, detail: `${what} disputed with the float (${v.reason}); tx ${hash}`, data: { signals: v.signals, bond: String(st.bond) } })
   return { action: 'DISPUTED', hash }
 }

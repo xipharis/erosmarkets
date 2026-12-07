@@ -1,5 +1,5 @@
-import { canonicalRead } from "./deployment-check";
-import { client } from "./public-client";
+import { canonicalRead } from "@/lib/deployment-check";
+import { client } from "@/lib/public-client";
 import { PublicError } from "./public-error";
 
 export interface PinnedRead<T> { value: T; block: bigint; timestamp: bigint }

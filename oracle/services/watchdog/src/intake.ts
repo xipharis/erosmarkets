@@ -8,7 +8,7 @@ export class Intake {
   /** marketId → latest assertionId. */
   readonly asserted = new Map<Hex, Hex>()
 
-  constructor(private readonly chain: WatchdogChain) {}
+  constructor(private readonly chain: WatchdogChain<string>) {}
 
   async next(): Promise<Proposal[]> {
     const { proposals, asserted } = await this.chain.events()

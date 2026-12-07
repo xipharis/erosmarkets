@@ -22,22 +22,24 @@ export class ProposalError extends Error {}
 
 const hex32 = z.string().regex(/^0x[0-9a-fA-F]{64}$/).transform((s) => s.toLowerCase() as Hex)
 const address = z.string().regex(/^0x[0-9a-fA-F]{40}$/).transform((s) => getAddress(s))
+export const reviewedProposalSchema = z.object({
+  marketId: hex32,
+  outcome: z.number().int().min(1).max(3),
+  evidenceHash: hex32,
+  evidenceURIHash: hex32,
+  noteHash: hex32,
+  attempt: z.number().int().min(0).max(255),
+  rejectedMask: z.number().int().min(0).max(255),
+  early: z.boolean(),
+  trustSetId: z.number().int().min(0).max(2 ** 32 - 1),
+  deadline: z.string().regex(/^\d+$/).transform(BigInt),
+}).strict()
+
 const bundleSchema = z.object({
   version: z.literal(1),
   chainId: z.number().int().positive(),
   oracle: address,
-  proposal: z.object({
-    marketId: hex32,
-    outcome: z.number().int().min(1).max(3),
-    evidenceHash: hex32,
-    evidenceURIHash: hex32,
-    noteHash: hex32,
-    attempt: z.number().int().min(0).max(255),
-    rejectedMask: z.number().int().min(0).max(255),
-    early: z.boolean(),
-    trustSetId: z.number().int().min(0).max(2 ** 32 - 1),
-    deadline: z.string().regex(/^\d+$/).transform(BigInt),
-  }).strict(),
+  proposal: reviewedProposalSchema,
   evidenceURI: z.string(),
   signatures: z.array(z.object({ signer: address, signature: z.string().regex(/^0x([0-9a-fA-F]{2})*$/).transform((s) => s.toLowerCase() as Hex) }).strict()),
 }).strict()
@@ -73,6 +75,12 @@ export function typedData(b: Bundle) {
 
 /** Refuses a case the committee cannot act on now, a rejected outcome, or an evidence URI the contract would refuse. */
 export function newBundle(c: Case, a: { chainId: number; oracle: Address; outcome: Choice; evidenceHash: Hex; evidenceURI: string; noteHash: Hex; now: bigint; ttlSecs?: bigint }): Bundle {
+  const proposal = proposalFromCase(c, a)
+  return { version: 1, chainId: a.chainId, oracle: getAddress(a.oracle), proposal, evidenceURI: a.evidenceURI, signatures: [] }
+}
+
+/** Common resolution policy, independent of the signature scheme. */
+export function proposalFromCase(c: Case<string>, a: { outcome: Choice; evidenceHash: Hex; evidenceURI: string; noteHash: Hex; now: bigint; ttlSecs?: bigint }): ReviewedProposal {
   if (!c.reviewable) throw new ProposalError(`market ${c.marketId} is ${c.state}: the committee cannot propose now`)
   if (!c.allowed.includes(a.outcome)) throw new ProposalError(`${a.outcome} is not allowed: the venue already rejected it`)
   const uriBytes = stringToBytes(a.evidenceURI).length
@@ -84,22 +92,15 @@ export function newBundle(c: Case, a: { chainId: number; oracle: Address; outcom
     if (end < deadline) deadline = end
   }
   return {
-    version: 1,
-    chainId: a.chainId,
-    oracle: getAddress(a.oracle),
-    proposal: {
-      marketId: c.marketId.toLowerCase() as Hex,
-      outcome: OUTCOME_CODE[a.outcome],
-      evidenceHash: a.evidenceHash.toLowerCase() as Hex,
-      evidenceURIHash: keccak256(stringToBytes(a.evidenceURI)),
-      noteHash: a.noteHash.toLowerCase() as Hex,
-      attempt: c.attempt,
-      rejectedMask: c.rejectedMask,
-      early: c.early,
-      trustSetId: c.trustSetId,
-      deadline,
-    },
-    evidenceURI: a.evidenceURI,
-    signatures: [],
+    marketId: c.marketId.toLowerCase() as Hex,
+    outcome: OUTCOME_CODE[a.outcome],
+    evidenceHash: a.evidenceHash.toLowerCase() as Hex,
+    evidenceURIHash: keccak256(stringToBytes(a.evidenceURI)),
+    noteHash: a.noteHash.toLowerCase() as Hex,
+    attempt: c.attempt,
+    rejectedMask: c.rejectedMask,
+    early: c.early,
+    trustSetId: c.trustSetId,
+    deadline,
   }
 }

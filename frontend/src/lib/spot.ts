@@ -4,7 +4,7 @@ import { BaseError, ContractFunctionRevertedError, erc20Abi, type Address } from
 import { KURU_MARGIN, kuruBookAbi, kuruMarginAbi } from "@/abi/kuru";
 import { nativeVaultAbi } from "@/abi/nativeVault";
 import { nativeBinding } from "@/config/native";
-import { client } from "./public-client";
+import { client } from "@/lib/public-client";
 import { ensureNativeTarget } from "./native";
 import { decodeL2, type L2 } from "./spot-math";
 

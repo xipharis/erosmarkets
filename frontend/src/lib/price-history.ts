@@ -4,7 +4,7 @@ import { useQuery } from "@tanstack/react-query";
 import type { Address } from "viem";
 import { useHistory } from "./history-reads";
 import { INDEXER_URL, validatedEvents, type HistoryEvent } from "./history";
-import { useLiveSeries, type Point, type Trade } from "./reads";
+import { useLiveSeries, type Point, type Trade } from "@/lib/reads";
 
 export function usePriceSeries(engine: Address, head?: bigint) {
   const live = useLiveSeries(engine, head);

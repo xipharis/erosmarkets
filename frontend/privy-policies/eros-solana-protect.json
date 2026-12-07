@@ -1,0 +1,1284 @@
+{
+  "version": "1.0",
+  "name": "eros-solana-protect",
+  "chain_type": "solana",
+  "rules": [
+    {
+      "name": "protect: place_order",
+      "method": "signTransaction",
+      "action": "ALLOW",
+      "conditions": [
+        {
+          "field_source": "solana_program_instruction",
+          "field": "programId",
+          "operator": "eq",
+          "value": "H2GrtAMYgZvZGFdK6N5j12f4eAGGegmzb6Z3cxF5fofZ"
+        },
+        {
+          "field_source": "solana_instruction_data",
+          "field": "instruction_name",
+          "value": "place_order",
+          "operator": "eq",
+          "idl": {
+            "instructions": [
+              {
+                "name": "place_order",
+                "docs": [
+                  "`placeOrder(Place)`; returns the resting order id."
+                ],
+                "discriminator": [
+                  51,
+                  194,
+                  155,
+                  175,
+                  109,
+                  130,
+                  96,
+                  106
+                ],
+                "accounts": [
+                  {
+                    "name": "owner",
+                    "signer": true
+                  },
+                  {
+                    "name": "core",
+                    "accounts": [
+                      {
+                        "name": "market",
+                        "writable": true,
+                        "pda": {
+                          "seeds": [
+                            {
+                              "kind": "const",
+                              "value": [
+                                109,
+                                97,
+                                114,
+                                107,
+                                101,
+                                116
+                              ]
+                            },
+                            {
+                              "kind": "account",
+                              "path": "market"
+                            }
+                          ]
+                        }
+                      },
+                      {
+                        "name": "traders",
+                        "writable": true
+                      },
+                      {
+                        "name": "observations",
+                        "writable": true
+                      },
+                      {
+                        "name": "reserve",
+                        "writable": true
+                      }
+                    ]
+                  },
+                  {
+                    "name": "book",
+                    "writable": true
+                  },
+                  {
+                    "name": "trader_index",
+                    "pda": {
+                      "seeds": [
+                        {
+                          "kind": "const",
+                          "value": [
+                            116,
+                            114,
+                            97,
+                            100,
+                            101,
+                            114
+                          ]
+                        },
+                        {
+                          "kind": "account",
+                          "path": "core.market",
+                          "account": "MarketCore"
+                        },
+                        {
+                          "kind": "account",
+                          "path": "owner"
+                        }
+                      ]
+                    }
+                  },
+                  {
+                    "name": "event_authority"
+                  },
+                  {
+                    "name": "program"
+                  }
+                ],
+                "args": [
+                  {
+                    "name": "args",
+                    "type": {
+                      "defined": {
+                        "name": "PlaceArgs"
+                      }
+                    }
+                  }
+                ]
+              }
+            ],
+            "types": [
+              {
+                "name": "PlaceArgs",
+                "docs": [
+                  "`Book.Place`."
+                ],
+                "type": {
+                  "kind": "struct",
+                  "fields": [
+                    {
+                      "name": "kind",
+                      "docs": [
+                        "0 = Limit, 1 = Ioc, 2 = PostOnly."
+                      ],
+                      "type": "u8"
+                    },
+                    {
+                      "name": "is_buy",
+                      "type": "bool"
+                    },
+                    {
+                      "name": "reduce_only",
+                      "type": "bool"
+                    },
+                    {
+                      "name": "tick",
+                      "type": "u16"
+                    },
+                    {
+                      "name": "size",
+                      "type": "u64"
+                    },
+                    {
+                      "name": "max_fills",
+                      "type": "u8"
+                    },
+                    {
+                      "name": "expiry_slot",
+                      "docs": [
+                        "0 = no expiry (SD-01: slots)."
+                      ],
+                      "type": "u64"
+                    }
+                  ]
+                }
+              }
+            ]
+          }
+        },
+        {
+          "field_source": "solana_instruction_data",
+          "field": "place_order.accounts.core.market",
+          "value": [
+            "JAeZuxwxVLxYogYtEyMZ6CXaftrmmzxMRJ7GTWHGB7VH"
+          ],
+          "operator": "in",
+          "idl": {
+            "instructions": [
+              {
+                "name": "place_order",
+                "docs": [
+                  "`placeOrder(Place)`; returns the resting order id."
+                ],
+                "discriminator": [
+                  51,
+                  194,
+                  155,
+                  175,
+                  109,
+                  130,
+                  96,
+                  106
+                ],
+                "accounts": [
+                  {
+                    "name": "owner",
+                    "signer": true
+                  },
+                  {
+                    "name": "core",
+                    "accounts": [
+                      {
+                        "name": "market",
+                        "writable": true,
+                        "pda": {
+                          "seeds": [
+                            {
+                              "kind": "const",
+                              "value": [
+                                109,
+                                97,
+                                114,
+                                107,
+                                101,
+                                116
+                              ]
+                            },
+                            {
+                              "kind": "account",
+                              "path": "market"
+                            }
+                          ]
+                        }
+                      },
+                      {
+                        "name": "traders",
+                        "writable": true
+                      },
+                      {
+                        "name": "observations",
+                        "writable": true
+                      },
+                      {
+                        "name": "reserve",
+                        "writable": true
+                      }
+                    ]
+                  },
+                  {
+                    "name": "book",
+                    "writable": true
+                  },
+                  {
+                    "name": "trader_index",
+                    "pda": {
+                      "seeds": [
+                        {
+                          "kind": "const",
+                          "value": [
+                            116,
+                            114,
+                            97,
+                            100,
+                            101,
+                            114
+                          ]
+                        },
+                        {
+                          "kind": "account",
+                          "path": "core.market",
+                          "account": "MarketCore"
+                        },
+                        {
+                          "kind": "account",
+                          "path": "owner"
+                        }
+                      ]
+                    }
+                  },
+                  {
+                    "name": "event_authority"
+                  },
+                  {
+                    "name": "program"
+                  }
+                ],
+                "args": [
+                  {
+                    "name": "args",
+                    "type": {
+                      "defined": {
+                        "name": "PlaceArgs"
+                      }
+                    }
+                  }
+                ]
+              }
+            ],
+            "types": [
+              {
+                "name": "PlaceArgs",
+                "docs": [
+                  "`Book.Place`."
+                ],
+                "type": {
+                  "kind": "struct",
+                  "fields": [
+                    {
+                      "name": "kind",
+                      "docs": [
+                        "0 = Limit, 1 = Ioc, 2 = PostOnly."
+                      ],
+                      "type": "u8"
+                    },
+                    {
+                      "name": "is_buy",
+                      "type": "bool"
+                    },
+                    {
+                      "name": "reduce_only",
+                      "type": "bool"
+                    },
+                    {
+                      "name": "tick",
+                      "type": "u16"
+                    },
+                    {
+                      "name": "size",
+                      "type": "u64"
+                    },
+                    {
+                      "name": "max_fills",
+                      "type": "u8"
+                    },
+                    {
+                      "name": "expiry_slot",
+                      "docs": [
+                        "0 = no expiry (SD-01: slots)."
+                      ],
+                      "type": "u64"
+                    }
+                  ]
+                }
+              }
+            ]
+          }
+        },
+        {
+          "field_source": "solana_instruction_data",
+          "field": "place_order.args.args.reduce_only",
+          "value": "true",
+          "operator": "eq",
+          "idl": {
+            "instructions": [
+              {
+                "name": "place_order",
+                "docs": [
+                  "`placeOrder(Place)`; returns the resting order id."
+                ],
+                "discriminator": [
+                  51,
+                  194,
+                  155,
+                  175,
+                  109,
+                  130,
+                  96,
+                  106
+                ],
+                "accounts": [
+                  {
+                    "name": "owner",
+                    "signer": true
+                  },
+                  {
+                    "name": "core",
+                    "accounts": [
+                      {
+                        "name": "market",
+                        "writable": true,
+                        "pda": {
+                          "seeds": [
+                            {
+                              "kind": "const",
+                              "value": [
+                                109,
+                                97,
+                                114,
+                                107,
+                                101,
+                                116
+                              ]
+                            },
+                            {
+                              "kind": "account",
+                              "path": "market"
+                            }
+                          ]
+                        }
+                      },
+                      {
+                        "name": "traders",
+                        "writable": true
+                      },
+                      {
+                        "name": "observations",
+                        "writable": true
+                      },
+                      {
+                        "name": "reserve",
+                        "writable": true
+                      }
+                    ]
+                  },
+                  {
+                    "name": "book",
+                    "writable": true
+                  },
+                  {
+                    "name": "trader_index",
+                    "pda": {
+                      "seeds": [
+                        {
+                          "kind": "const",
+                          "value": [
+                            116,
+                            114,
+                            97,
+                            100,
+                            101,
+                            114
+                          ]
+                        },
+                        {
+                          "kind": "account",
+                          "path": "core.market",
+                          "account": "MarketCore"
+                        },
+                        {
+                          "kind": "account",
+                          "path": "owner"
+                        }
+                      ]
+                    }
+                  },
+                  {
+                    "name": "event_authority"
+                  },
+                  {
+                    "name": "program"
+                  }
+                ],
+                "args": [
+                  {
+                    "name": "args",
+                    "type": {
+                      "defined": {
+                        "name": "PlaceArgs"
+                      }
+                    }
+                  }
+                ]
+              }
+            ],
+            "types": [
+              {
+                "name": "PlaceArgs",
+                "docs": [
+                  "`Book.Place`."
+                ],
+                "type": {
+                  "kind": "struct",
+                  "fields": [
+                    {
+                      "name": "kind",
+                      "docs": [
+                        "0 = Limit, 1 = Ioc, 2 = PostOnly."
+                      ],
+                      "type": "u8"
+                    },
+                    {
+                      "name": "is_buy",
+                      "type": "bool"
+                    },
+                    {
+                      "name": "reduce_only",
+                      "type": "bool"
+                    },
+                    {
+                      "name": "tick",
+                      "type": "u16"
+                    },
+                    {
+                      "name": "size",
+                      "type": "u64"
+                    },
+                    {
+                      "name": "max_fills",
+                      "type": "u8"
+                    },
+                    {
+                      "name": "expiry_slot",
+                      "docs": [
+                        "0 = no expiry (SD-01: slots)."
+                      ],
+                      "type": "u64"
+                    }
+                  ]
+                }
+              }
+            ]
+          }
+        },
+        {
+          "field_source": "solana_instruction_data",
+          "field": "place_order.args.args.kind",
+          "value": "1",
+          "operator": "eq",
+          "idl": {
+            "instructions": [
+              {
+                "name": "place_order",
+                "docs": [
+                  "`placeOrder(Place)`; returns the resting order id."
+                ],
+                "discriminator": [
+                  51,
+                  194,
+                  155,
+                  175,
+                  109,
+                  130,
+                  96,
+                  106
+                ],
+                "accounts": [
+                  {
+                    "name": "owner",
+                    "signer": true
+                  },
+                  {
+                    "name": "core",
+                    "accounts": [
+                      {
+                        "name": "market",
+                        "writable": true,
+                        "pda": {
+                          "seeds": [
+                            {
+                              "kind": "const",
+                              "value": [
+                                109,
+                                97,
+                                114,
+                                107,
+                                101,
+                                116
+                              ]
+                            },
+                            {
+                              "kind": "account",
+                              "path": "market"
+                            }
+                          ]
+                        }
+                      },
+                      {
+                        "name": "traders",
+                        "writable": true
+                      },
+                      {
+                        "name": "observations",
+                        "writable": true
+                      },
+                      {
+                        "name": "reserve",
+                        "writable": true
+                      }
+                    ]
+                  },
+                  {
+                    "name": "book",
+                    "writable": true
+                  },
+                  {
+                    "name": "trader_index",
+                    "pda": {
+                      "seeds": [
+                        {
+                          "kind": "const",
+                          "value": [
+                            116,
+                            114,
+                            97,
+                            100,
+                            101,
+                            114
+                          ]
+                        },
+                        {
+                          "kind": "account",
+                          "path": "core.market",
+                          "account": "MarketCore"
+                        },
+                        {
+                          "kind": "account",
+                          "path": "owner"
+                        }
+                      ]
+                    }
+                  },
+                  {
+                    "name": "event_authority"
+                  },
+                  {
+                    "name": "program"
+                  }
+                ],
+                "args": [
+                  {
+                    "name": "args",
+                    "type": {
+                      "defined": {
+                        "name": "PlaceArgs"
+                      }
+                    }
+                  }
+                ]
+              }
+            ],
+            "types": [
+              {
+                "name": "PlaceArgs",
+                "docs": [
+                  "`Book.Place`."
+                ],
+                "type": {
+                  "kind": "struct",
+                  "fields": [
+                    {
+                      "name": "kind",
+                      "docs": [
+                        "0 = Limit, 1 = Ioc, 2 = PostOnly."
+                      ],
+                      "type": "u8"
+                    },
+                    {
+                      "name": "is_buy",
+                      "type": "bool"
+                    },
+                    {
+                      "name": "reduce_only",
+                      "type": "bool"
+                    },
+                    {
+                      "name": "tick",
+                      "type": "u16"
+                    },
+                    {
+                      "name": "size",
+                      "type": "u64"
+                    },
+                    {
+                      "name": "max_fills",
+                      "type": "u8"
+                    },
+                    {
+                      "name": "expiry_slot",
+                      "docs": [
+                        "0 = no expiry (SD-01: slots)."
+                      ],
+                      "type": "u64"
+                    }
+                  ]
+                }
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "protect: cancel",
+      "method": "signTransaction",
+      "action": "ALLOW",
+      "conditions": [
+        {
+          "field_source": "solana_program_instruction",
+          "field": "programId",
+          "operator": "eq",
+          "value": "H2GrtAMYgZvZGFdK6N5j12f4eAGGegmzb6Z3cxF5fofZ"
+        },
+        {
+          "field_source": "solana_instruction_data",
+          "field": "instruction_name",
+          "value": "cancel",
+          "operator": "eq",
+          "idl": {
+            "instructions": [
+              {
+                "name": "cancel",
+                "docs": [
+                  "`cancel(orderId)`."
+                ],
+                "discriminator": [
+                  232,
+                  219,
+                  223,
+                  41,
+                  219,
+                  236,
+                  220,
+                  190
+                ],
+                "accounts": [
+                  {
+                    "name": "owner",
+                    "signer": true
+                  },
+                  {
+                    "name": "core",
+                    "accounts": [
+                      {
+                        "name": "market",
+                        "writable": true,
+                        "pda": {
+                          "seeds": [
+                            {
+                              "kind": "const",
+                              "value": [
+                                109,
+                                97,
+                                114,
+                                107,
+                                101,
+                                116
+                              ]
+                            },
+                            {
+                              "kind": "account",
+                              "path": "market"
+                            }
+                          ]
+                        }
+                      },
+                      {
+                        "name": "traders",
+                        "writable": true
+                      },
+                      {
+                        "name": "observations",
+                        "writable": true
+                      },
+                      {
+                        "name": "reserve",
+                        "writable": true
+                      }
+                    ]
+                  },
+                  {
+                    "name": "book",
+                    "writable": true
+                  },
+                  {
+                    "name": "trader_index",
+                    "pda": {
+                      "seeds": [
+                        {
+                          "kind": "const",
+                          "value": [
+                            116,
+                            114,
+                            97,
+                            100,
+                            101,
+                            114
+                          ]
+                        },
+                        {
+                          "kind": "account",
+                          "path": "core.market",
+                          "account": "MarketCore"
+                        },
+                        {
+                          "kind": "account",
+                          "path": "owner"
+                        }
+                      ]
+                    }
+                  },
+                  {
+                    "name": "event_authority"
+                  },
+                  {
+                    "name": "program"
+                  }
+                ],
+                "args": [
+                  {
+                    "name": "order_id",
+                    "type": "u32"
+                  }
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "field_source": "solana_instruction_data",
+          "field": "cancel.accounts.core.market",
+          "value": [
+            "JAeZuxwxVLxYogYtEyMZ6CXaftrmmzxMRJ7GTWHGB7VH"
+          ],
+          "operator": "in",
+          "idl": {
+            "instructions": [
+              {
+                "name": "cancel",
+                "docs": [
+                  "`cancel(orderId)`."
+                ],
+                "discriminator": [
+                  232,
+                  219,
+                  223,
+                  41,
+                  219,
+                  236,
+                  220,
+                  190
+                ],
+                "accounts": [
+                  {
+                    "name": "owner",
+                    "signer": true
+                  },
+                  {
+                    "name": "core",
+                    "accounts": [
+                      {
+                        "name": "market",
+                        "writable": true,
+                        "pda": {
+                          "seeds": [
+                            {
+                              "kind": "const",
+                              "value": [
+                                109,
+                                97,
+                                114,
+                                107,
+                                101,
+                                116
+                              ]
+                            },
+                            {
+                              "kind": "account",
+                              "path": "market"
+                            }
+                          ]
+                        }
+                      },
+                      {
+                        "name": "traders",
+                        "writable": true
+                      },
+                      {
+                        "name": "observations",
+                        "writable": true
+                      },
+                      {
+                        "name": "reserve",
+                        "writable": true
+                      }
+                    ]
+                  },
+                  {
+                    "name": "book",
+                    "writable": true
+                  },
+                  {
+                    "name": "trader_index",
+                    "pda": {
+                      "seeds": [
+                        {
+                          "kind": "const",
+                          "value": [
+                            116,
+                            114,
+                            97,
+                            100,
+                            101,
+                            114
+                          ]
+                        },
+                        {
+                          "kind": "account",
+                          "path": "core.market",
+                          "account": "MarketCore"
+                        },
+                        {
+                          "kind": "account",
+                          "path": "owner"
+                        }
+                      ]
+                    }
+                  },
+                  {
+                    "name": "event_authority"
+                  },
+                  {
+                    "name": "program"
+                  }
+                ],
+                "args": [
+                  {
+                    "name": "order_id",
+                    "type": "u32"
+                  }
+                ]
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "protect: cancel_all",
+      "method": "signTransaction",
+      "action": "ALLOW",
+      "conditions": [
+        {
+          "field_source": "solana_program_instruction",
+          "field": "programId",
+          "operator": "eq",
+          "value": "H2GrtAMYgZvZGFdK6N5j12f4eAGGegmzb6Z3cxF5fofZ"
+        },
+        {
+          "field_source": "solana_instruction_data",
+          "field": "instruction_name",
+          "value": "cancel_all",
+          "operator": "eq",
+          "idl": {
+            "instructions": [
+              {
+                "name": "cancel_all",
+                "docs": [
+                  "`cancelAll()`."
+                ],
+                "discriminator": [
+                  98,
+                  191,
+                  75,
+                  220,
+                  115,
+                  40,
+                  71,
+                  237
+                ],
+                "accounts": [
+                  {
+                    "name": "owner",
+                    "signer": true
+                  },
+                  {
+                    "name": "core",
+                    "accounts": [
+                      {
+                        "name": "market",
+                        "writable": true,
+                        "pda": {
+                          "seeds": [
+                            {
+                              "kind": "const",
+                              "value": [
+                                109,
+                                97,
+                                114,
+                                107,
+                                101,
+                                116
+                              ]
+                            },
+                            {
+                              "kind": "account",
+                              "path": "market"
+                            }
+                          ]
+                        }
+                      },
+                      {
+                        "name": "traders",
+                        "writable": true
+                      },
+                      {
+                        "name": "observations",
+                        "writable": true
+                      },
+                      {
+                        "name": "reserve",
+                        "writable": true
+                      }
+                    ]
+                  },
+                  {
+                    "name": "book",
+                    "writable": true
+                  },
+                  {
+                    "name": "trader_index",
+                    "pda": {
+                      "seeds": [
+                        {
+                          "kind": "const",
+                          "value": [
+                            116,
+                            114,
+                            97,
+                            100,
+                            101,
+                            114
+                          ]
+                        },
+                        {
+                          "kind": "account",
+                          "path": "core.market",
+                          "account": "MarketCore"
+                        },
+                        {
+                          "kind": "account",
+                          "path": "owner"
+                        }
+                      ]
+                    }
+                  },
+                  {
+                    "name": "event_authority"
+                  },
+                  {
+                    "name": "program"
+                  }
+                ],
+                "args": []
+              }
+            ]
+          }
+        },
+        {
+          "field_source": "solana_instruction_data",
+          "field": "cancel_all.accounts.core.market",
+          "value": [
+            "JAeZuxwxVLxYogYtEyMZ6CXaftrmmzxMRJ7GTWHGB7VH"
+          ],
+          "operator": "in",
+          "idl": {
+            "instructions": [
+              {
+                "name": "cancel_all",
+                "docs": [
+                  "`cancelAll()`."
+                ],
+                "discriminator": [
+                  98,
+                  191,
+                  75,
+                  220,
+                  115,
+                  40,
+                  71,
+                  237
+                ],
+                "accounts": [
+                  {
+                    "name": "owner",
+                    "signer": true
+                  },
+                  {
+                    "name": "core",
+                    "accounts": [
+                      {
+                        "name": "market",
+                        "writable": true,
+                        "pda": {
+                          "seeds": [
+                            {
+                              "kind": "const",
+                              "value": [
+                                109,
+                                97,
+                                114,
+                                107,
+                                101,
+                                116
+                              ]
+                            },
+                            {
+                              "kind": "account",
+                              "path": "market"
+                            }
+                          ]
+                        }
+                      },
+                      {
+                        "name": "traders",
+                        "writable": true
+                      },
+                      {
+                        "name": "observations",
+                        "writable": true
+                      },
+                      {
+                        "name": "reserve",
+                        "writable": true
+                      }
+                    ]
+                  },
+                  {
+                    "name": "book",
+                    "writable": true
+                  },
+                  {
+                    "name": "trader_index",
+                    "pda": {
+                      "seeds": [
+                        {
+                          "kind": "const",
+                          "value": [
+                            116,
+                            114,
+                            97,
+                            100,
+                            101,
+                            114
+                          ]
+                        },
+                        {
+                          "kind": "account",
+                          "path": "core.market",
+                          "account": "MarketCore"
+                        },
+                        {
+                          "kind": "account",
+                          "path": "owner"
+                        }
+                      ]
+                    }
+                  },
+                  {
+                    "name": "event_authority"
+                  },
+                  {
+                    "name": "program"
+                  }
+                ],
+                "args": []
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "protect: set_compute_unit_limit",
+      "method": "signTransaction",
+      "action": "ALLOW",
+      "conditions": [
+        {
+          "field_source": "solana_program_instruction",
+          "field": "programId",
+          "operator": "eq",
+          "value": "ComputeBudget111111111111111111111111111111"
+        },
+        {
+          "field_source": "solana_instruction_data",
+          "field": "instruction_name",
+          "operator": "eq",
+          "value": "set_compute_unit_limit",
+          "idl": {
+            "instructions": [
+              {
+                "name": "set_compute_unit_limit",
+                "discriminator": [
+                  2
+                ],
+                "accounts": [],
+                "args": [
+                  {
+                    "name": "units",
+                    "type": "u32"
+                  }
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "field_source": "solana_instruction_data",
+          "field": "set_compute_unit_limit.args.units",
+          "operator": "lte",
+          "value": "1400000",
+          "idl": {
+            "instructions": [
+              {
+                "name": "set_compute_unit_limit",
+                "discriminator": [
+                  2
+                ],
+                "accounts": [],
+                "args": [
+                  {
+                    "name": "units",
+                    "type": "u32"
+                  }
+                ]
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "protect: set_compute_unit_price",
+      "method": "signTransaction",
+      "action": "ALLOW",
+      "conditions": [
+        {
+          "field_source": "solana_program_instruction",
+          "field": "programId",
+          "operator": "eq",
+          "value": "ComputeBudget111111111111111111111111111111"
+        },
+        {
+          "field_source": "solana_instruction_data",
+          "field": "instruction_name",
+          "operator": "eq",
+          "value": "set_compute_unit_price",
+          "idl": {
+            "instructions": [
+              {
+                "name": "set_compute_unit_price",
+                "discriminator": [
+                  3
+                ],
+                "accounts": [],
+                "args": [
+                  {
+                    "name": "micro_lamports",
+                    "type": "u64"
+                  }
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "field_source": "solana_instruction_data",
+          "field": "set_compute_unit_price.args.micro_lamports",
+          "operator": "lte",
+          "value": "0",
+          "idl": {
+            "instructions": [
+              {
+                "name": "set_compute_unit_price",
+                "discriminator": [
+                  3
+                ],
+                "accounts": [],
+                "args": [
+                  {
+                    "name": "micro_lamports",
+                    "type": "u64"
+                  }
+                ]
+              }
+            ]
+          }
+        }
+      ]
+    }
+  ]
+}

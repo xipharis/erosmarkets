@@ -1,7 +1,8 @@
 // test/unit/FeedSpecLib.t.sol reads the same vectors, so both sides must agree on BadFeed codes and specHash.
 import { describe, expect, test } from 'bun:test'
-import { encodeAbiParameters, keccak256, type Hex } from 'viem'
+import { type Hex } from 'viem'
 import { type FeedSpec, type TimingBounds, validateSpec } from '../src/index'
+import { specHash } from '../src/hash'
 
 type Case = { name: string; expectCode: number; l1Host: string; authRefKnown: boolean; spec: FeedSpec }
 type HashVector = { name: string; spec: FeedSpec; specHash: Hex }
@@ -12,31 +13,6 @@ const feedVectors = (await Bun.file(new URL('../../../vectors/feedspec.json', im
 }
 const hashVectors = (await Bun.file(new URL('../../../vectors/spechash.json', import.meta.url)).json()) as {
   vectors: HashVector[]
-}
-
-/** The FeedSpec tuple in `abi.encode(FeedSpec)` field order. */
-const FEED_SPEC_TUPLE = [
-  {
-    type: 'tuple',
-    components: [
-      { name: 'urlTemplate', type: 'string' },
-      { name: 'urlParam', type: 'string' },
-      { name: 'authRef', type: 'bytes32' },
-      { name: 'finalPath', type: 'string' },
-      { name: 'finalValue', type: 'string' },
-      { name: 'valuePath', type: 'string' },
-      { name: 'valueType', type: 'uint8' },
-      { name: 'decimals', type: 'uint8' },
-      { name: 'op', type: 'uint8' },
-      { name: 'target', type: 'string' },
-      { name: 'bufferSecs', type: 'uint32' },
-      { name: 'l1TimeoutSecs', type: 'uint32' },
-    ],
-  },
-] as const
-
-function specHash(s: FeedSpec): Hex {
-  return keccak256(encodeAbiParameters(FEED_SPEC_TUPLE, [{ ...s, authRef: s.authRef as Hex }]))
 }
 
 describe('vectors/feedspec.json: listing validation parity', () => {

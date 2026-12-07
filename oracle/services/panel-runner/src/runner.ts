@@ -125,7 +125,7 @@ export function pinnedModels(ai: AIConfig, models: readonly string[]): string[] 
 
 const unanimousKnown = (labels: number[]) => labels[0] === labels[1] && labels[1] === labels[2] && [LABEL.YES, LABEL.NO, LABEL.INVALID].includes(labels[0] as 1 | 2 | 3)
 const unanimousBinary = (labels: number[]) => labels[0] === labels[1] && labels[1] === labels[2] && (labels[0] === LABEL.YES || labels[0] === LABEL.NO)
-const watchKey = (m: MarketView) => m.state === RState.EarlyCheck ? `early:${m.earlyStartedAt}` : `l2:${m.l2StartedAt}:${m.attempts}`
+export const watchKey = (m: MarketView) => m.state === RState.EarlyCheck ? `early:${m.earlyStartedAt}` : `l2:${m.l2StartedAt}:${m.attempts}`
 
 /** The contract's expected route, used only to save gas. */
 export function preRoute(phase: number, labels: number[], bps: number[], flags: number, ai: AIConfig, categoryValidated: boolean): Route {
@@ -135,24 +135,13 @@ export function preRoute(phase: number, labels: number[], bps: number[], flags: 
   return couldAuto ? 'AutoPropose' : 'Review'
 }
 
-export async function runOnce(id: Hex, d: RunnerDeps): Promise<RunResult | null> {
-  const log = d.log ?? quiet
+/** Chain-neutral snapshot/model policy; transports own signing, journaling and polling. */
+export type PanelPolicyDeps = Omit<RunnerDeps, 'chain' | 'signer' | 'gas'> & {
+  chain: Omit<PanelChain, 'chainId' | 'oracle' | 'simulate' | 'send' | 'submissionStatus'>
+}
+
+export async function evaluatePanel(id: Hex, d: PanelPolicyDeps, m: MarketView, phase: number): Promise<RunResult> {
   const c = d.chain
-  const store = new SubmissionStore(d.snapshotDir, c.chainId, c.oracle)
-  const previous = store.read(id)
-  if (previous?.status === 'broadcasting') throw new Error('Panel broadcast outcome unknown; reconcile the submission journal before retrying')
-  if (previous?.status === 'pending') {
-    const status = await c.submissionStatus(previous.result.sent!, id, previous.result.phase, previous.result.evidenceHash)
-    if (status === 'pending') return previous.result
-    store.write(id, { ...previous, status, result: { ...previous.result, confirmed: status === 'confirmed' } })
-    if (status === 'reverted') throw new FinalizedSubmissionReverted()
-    return { ...previous.result, confirmed: true }
-  }
-  const m = await c.market(id)
-  const phase = m.state === RState.EarlyCheck ? Phase.EARLY : m.state === RState.L2Pending ? Phase.POST_T : 0
-  if (phase === 0) return null
-  const keyForEntry = watchKey(m)
-  if (previous?.status === 'confirmed' && previous.key === keyForEntry) return previous.result
   const ai = await c.aiConfig(id)
   const models = pinnedModels(ai, d.models)
   const prompt = promptFor(d.prompts, ai.categoryId, ai.promptHash)
@@ -189,6 +178,46 @@ export async function runOnce(id: Hex, d: RunnerDeps): Promise<RunResult | null>
   const validated = phase === Phase.POST_T && (await c.categoryValidated(ai.categoryId, m.gateHash))
   const route = preRoute(phase, labels, bps, scan.flags, ai, validated)
   const base: RunResult = { id, phase, route, evidenceHash: evHash, evidenceURI: uri, outcomes, calibratedBps: bps, scan }
+  return base
+}
+
+export async function panelPayload(d: PanelPolicyDeps, m: MarketView, base: RunResult): Promise<PanelResult> {
+  return {
+    marketId: base.id,
+    phase: base.phase,
+    attempt: m.attempts,
+    labels: base.outcomes.map(o => o.labelCode) as [number, number, number],
+    calibratedBps: base.calibratedBps as [number, number, number],
+    evidenceHash: base.evidenceHash,
+    evidenceURIHash: keccak256(stringToBytes(base.evidenceURI)),
+    gateHash: m.gateHash,
+    flags: base.scan.flags,
+    trustSetId: base.phase === Phase.EARLY ? await d.chain.activeTrustSetId() : m.trustSetId,
+    deadline: (await d.chain.now()) + SIGNATURE_TTL_SECS,
+  }
+}
+
+export async function runOnce(id: Hex, d: RunnerDeps): Promise<RunResult | null> {
+  const log = d.log ?? quiet
+  const c = d.chain
+  const store = new SubmissionStore(d.snapshotDir, c.chainId, c.oracle)
+  const previous = store.read(id)
+  if (previous?.status === 'broadcasting') throw new Error('Panel broadcast outcome unknown; reconcile the submission journal before retrying')
+  if (previous?.status === 'pending') {
+    const status = await c.submissionStatus(previous.result.sent!, id, previous.result.phase, previous.result.evidenceHash)
+    if (status === 'pending') return previous.result
+    store.write(id, { ...previous, status, result: { ...previous.result, confirmed: status === 'confirmed' } })
+    if (status === 'reverted') throw new FinalizedSubmissionReverted()
+    return { ...previous.result, confirmed: true }
+  }
+  const m = await c.market(id)
+  const phase = m.state === RState.EarlyCheck ? Phase.EARLY : m.state === RState.L2Pending ? Phase.POST_T : 0
+  if (phase === 0) return null
+  const keyForEntry = watchKey(m)
+  if (previous?.status === 'confirmed' && previous.key === keyForEntry) return previous.result
+  const base = await evaluatePanel(id, d, m, phase)
+  const { route, evidenceHash: evHash, evidenceURI: uri, scan } = base
+  const labels = base.outcomes.map(o => o.labelCode)
   if (route === 'NotYet') return { ...base, skipped: 'NOT_YET majority: the market stays in L2Pending' }
   const key = route === 'AutoPropose' ? GAS_KEY_AUTO : GAS_KEY
   let gas: bigint
@@ -199,19 +228,7 @@ export async function runOnce(id: Hex, d: RunnerDeps): Promise<RunResult | null>
     return { ...base, skipped: `no gas.json limit for ${key}` }
   }
 
-  const result: PanelResult = {
-    marketId: id,
-    phase,
-    attempt: m.attempts,
-    labels: labels as [number, number, number],
-    calibratedBps: bps as [number, number, number],
-    evidenceHash: evHash,
-    evidenceURIHash: keccak256(stringToBytes(uri)),
-    gateHash: m.gateHash,
-    flags: scan.flags,
-    trustSetId: phase === Phase.EARLY ? await c.activeTrustSetId() : m.trustSetId,
-    deadline: (await c.now()) + SIGNATURE_TTL_SECS,
-  }
+  const result = await panelPayload(d, m, base)
   const { signature } = await signPanelResult(d.signer, c.chainId, c.oracle, result)
   await c.simulate(id, result, uri, signature)
   store.write(id, { key: keyForEntry, status: 'broadcasting', result: base })

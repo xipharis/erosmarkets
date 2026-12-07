@@ -5,7 +5,9 @@ import ts from "typescript";
 import { allocationBlocker, validateAllocation } from "../src/lib/allocation-guard.ts";
 import { amountWithinBalance, atomsToInput, canClaim, fundingPlan } from "../src/lib/funds.ts";
 import { atomsToUsdc, parseUsdcToAtoms } from "../src/lib/units.ts";
-import { client } from "../src/lib/public-client.ts";
+import { createRequire } from "node:module";
+// The code under test imports `@/lib/public-client`; load that same module instance so the test's stubs apply to it.
+const { client } = createRequire(import.meta.url)("@/lib/public-client");
 import { releaseRejection } from "../src/lib/enums.ts";
 
 const engine = `0x${"1".repeat(40)}`, owner = `0x${"2".repeat(40)}`;
@@ -47,10 +49,11 @@ test("latest allocation validation pins every read to the requested simulation b
   await assert.rejects(validateAllocation(engine, 103n, async () => { throw new Error("Read failed"); }), /Read failed/);
 });
 
+// Cache only compiled text; each invocation below evaluates a fresh module.
+const source = readFileSync(new URL("../src/components/account-actions.tsx", import.meta.url), "utf8");
+const code = ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, jsx: ts.JsxEmit.ReactJSX } }).outputText;
 // Invoke the production component with providers replaced, preserving its guard and call construction.
 function actions({ mode = "Fund", market = ready, read = async () => ready, free = 0n, wallet = 2_000_000n, allowance = 0n, releasePreview, withoutMarket = false, readUnavailable = false } = {}) {
-  const source = readFileSync(new URL("../src/components/account-actions.tsx", import.meta.url), "utf8");
-  const code = ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, jsx: ts.JsxEmit.ReactJSX } }).outputText;
   const state = [mode, "1", true], calls = [];
   let stateIndex = 0;
   const jsx = (type, props) => ({ type, props });
@@ -67,7 +70,7 @@ function actions({ mode = "Fund", market = ready, read = async () => ready, free
     "@/lib/collateral-queries": { releasePreviewOptions: () => ({}) },
     "@/lib/pinned-read": { pinnedReadCurrent: () => !!releasePreview },
     "@/lib/tx": { useTx: () => ({ state: { status: "idle" }, run: async (_owner, value) => { calls.push(...value); } }) },
-    "./wallet": { useOwner: () => ({ address: owner, wrongChain: false }) },
+    "./wallet": { useOwner: () => ({ address: owner, wrongChain: false }) }, "@/components/wallet": { useOwner: () => ({ address: owner, wrongChain: false }) },
     "./ui": { Button: "button", cx: (...values) => values.filter(Boolean).join(" ") },
     "./feedback": { useFieldErrors: () => ({ props: () => ({}), errorId: () => "amount-error", message: () => "" }) },
   };

@@ -6,12 +6,18 @@
   "scripts": {
     "test": "bun test",
     "start": "bun src/main.ts",
+    "build:solana": "bun build src/solana-main.ts --target=node --outfile=out/solana-main.js",
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
     "@eros-oracle/oracle-sdk": "workspace:*",
     "viem": "2.57.2",
-    "zod": "4.6.5"
+    "zod": "4.6.5",
+    "@eros/chain": "file:../../../packages/chain",
+    "@eros/solana-tx": "file:../../../packages/solana-tx",
+    "@eros/solana-clients": "file:../../../solana/clients",
+    "@solana/kit": "8.6.0",
+    "@solana-program/token": "0.18.0"
   },
   "devDependencies": {
     "@types/bun": "1.3.13",

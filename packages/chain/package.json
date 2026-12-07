@@ -1,0 +1,42 @@
+{
+  "name": "@eros/chain",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "files": [
+    "dist"
+  ],
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    },
+    "./evm": {
+      "types": "./dist/evm.d.ts",
+      "default": "./dist/evm.js"
+    },
+    "./solana": {
+      "types": "./dist/solana.d.ts",
+      "default": "./dist/solana.js"
+    },
+    "./solana-state": {
+      "types": "./dist/solana-state.d.ts",
+      "default": "./dist/solana-state.js"
+    }
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "node --test test/*.test.ts && npm --prefix ../../solana/tests/cp09 test"
+  },
+  "dependencies": {
+    "@eros/solana-clients": "file:../../solana/clients",
+    "@solana/kit": "8.6.0",
+    "@solana-program/compute-budget": "0.20.0",
+    "viem": "2.57.2"
+  },
+  "devDependencies": {
+    "typescript": "5.9.3",
+    "@types/node": "24.19.1"
+  }
+}

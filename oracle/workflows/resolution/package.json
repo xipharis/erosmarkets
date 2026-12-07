@@ -9,10 +9,12 @@
   "dependencies": {
     "@chainlink/cre-sdk": "1.23.0",
     "viem": "2.57.2",
-    "zod": "4.6.5"
+    "zod": "4.6.5",
+    "@eros/solana-clients": "file:../../../solana/clients",
+    "@solana/kit": "8.6.0"
   },
   "devDependencies": {
     "@bufbuild/protobuf": "2.6.3",
-    "typescript": "5.4.5"
+    "typescript": "5.9.3"
   }
 }

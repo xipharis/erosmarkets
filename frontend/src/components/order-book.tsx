@@ -43,7 +43,9 @@ export function OrderBook({ levels, bestBid, bestAsk, last, emptyReason, warming
   const both = bidTotal + askTotal;
   const bidShare = both ? Number((bidTotal * 10_000n) / both) / 100 : 0;
 
-  const rows = (items: typeof bids, buy: boolean) => <div className={cx("flex min-h-0 flex-1 flex-col overflow-hidden", buy ? "justify-start" : "justify-end")}>{(buy ? items : [...items].reverse()).map(row => <button key={row.tick} onClick={() => onPrice(row.tick)} aria-label={`Use ${buy ? "bid" : "ask"} price ${tickToPrice(row.tick)}`} className="relative grid min-h-6 shrink-0 grid-cols-[1fr_1fr_1.2fr] items-center gap-1 rounded-none px-3 text-right text-xs hover:bg-fg/5 focus-visible:z-10 focus-visible:outline-2 focus-visible:outline-signal">
+  // Best price first, nearest the spread (asks grow upward). Rows that do not fit wrap into a clipped second column,
+  // so the book never shows a row cut in half.
+  const rows = (items: typeof bids, buy: boolean) => <div className={cx("flex min-h-0 flex-1 flex-wrap content-start overflow-hidden", buy ? "flex-col" : "flex-col-reverse")}>{items.map(row => <button key={row.tick} onClick={() => onPrice(row.tick)} aria-label={`Use ${buy ? "bid" : "ask"} price ${tickToPrice(row.tick)}`} className="relative grid min-h-6 w-full shrink-0 grid-cols-[1fr_1fr_1.2fr] items-center gap-1 rounded-none px-3 text-right text-xs hover:bg-fg/5 focus-visible:z-10 focus-visible:outline-2 focus-visible:outline-signal">
     <span className={cx("pointer-events-none absolute inset-y-px right-0 opacity-[0.12]", buy ? "bg-bid" : "bg-ask")} style={{ width: `${depthBarWidth(row.total, max, 100)}%` }} aria-hidden />
     <span className={cx("relative text-left tnum", buy ? "text-bid" : "text-ask")}>{tickToPrice(row.tick)}</span><span className="relative tnum">{lotsToClaims(row.lots)}</span><span className="relative tnum text-fg-3">{lotsToClaims(row.total)}</span>
   </button>)}</div>;

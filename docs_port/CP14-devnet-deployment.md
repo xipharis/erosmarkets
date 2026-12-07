@@ -15,7 +15,7 @@ CP13 done. The human inputs below have been provided.
 ## Tasks
 1. **Verifiable builds** (`solana-verify` or the Anchor verifiable build) of every program. Record the build hashes.
 2. **Deploy** with the human-provided deployer key. Hand the upgrade authority to the human-provided multisig (or record it explicitly if it stays a single key on devnet). Never put keys in the repo or in logs.
-3. **Initialise.** Create the test USDC mint (6 decimals) with the faucet, `Global`, the registry `Globals` and categories, the oracle trust set (CRE workflow owner and ids, attestors, committee, watchdog), the venue arbiter and the bond treasury funding.
+3. **Initialise.** Create the test USDC mint (6 decimals) with the faucet, `Global`, the registry `Globals` and categories, the oracle trust set (CRE workflow owner and ids, attestors, committee, watchdog), the venue arbiter and the bond treasury funding. Bind `OracleConfig.governance` to a timelock-controlled multisig execution authority (SD-31); verify its controller program, authority derivation, threshold and delay from chain state.
 4. **List markets.** The Polymarket-referenced market(s) that mirror the current listings, with made-up calibration clearly marked synthetic, as today. Then the native market on the chosen DEX. Seed the reserves.
 5. **Services.** Add a devnet supervisor config and a **new** Render worker for the Solana services, with a persistent disk for journals. Start the publisher, keeper, makers, samplers, panel runner, watchdog, snapshotter, CRE listener and indexer.
 6. **Manifest.** Generate `frontend/src/config/public-manifest.solana.json` from chain state, and verify it with the CP09 verifier.
@@ -28,6 +28,7 @@ The devnet deployment, the Solana manifest, the deployment record, the new worke
 ## Workflow tests
 - **Live smoke on devnet** (same scenarios as CP13, against devnet with short-window listings): `perp_yes` and `disputed_resolution` end to end through the real CRE (Solana Write, not simulated) if the CRE account is live, otherwise the sim forwarder clearly labelled.
 - **Manifest verification** of the live manifest → 0.
+- **Treasury governance:** `treasury_governance_is_a_timelocked_multisig` verifies the deployed SD-31 controller, refuses execution before the delay and allows an authorized withdrawal/limit change after the delay.
 - **Service soak.** 24 hours of continuous operation. Check the journals for stuck entries, the SOL runway, the CU and priority-fee spend, and indexer lag. Record the numbers.
 - **Browser check (required), with `browser-skill`, on the hosted preview:**
   - Journeys A and B on devnet with the test wallet.

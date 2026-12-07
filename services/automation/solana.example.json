@@ -1,0 +1,25 @@
+{
+  "chain": "solana",
+  "rpcUrl": "http://127.0.0.1:8899",
+  "manifestFile": "src/config/public-manifest.solana.json",
+  "trustFile": "/etc/secrets/solana-trust.json",
+  "stateDirectory": "/app/tmp/solana/automation",
+  "budgets": {
+    "trade": {
+      "computeUnitMarginBps": "0",
+      "maxPriorityFeeMicroLamports": "0",
+      "maxFeeLamports": "0",
+      "totalFeeLamports": "0",
+      "maxTransactions": "0",
+      "minBalanceLamports": "0"
+    },
+    "protect": {
+      "computeUnitMarginBps": "0",
+      "maxPriorityFeeMicroLamports": "0",
+      "maxFeeLamports": "0",
+      "totalFeeLamports": "0",
+      "maxTransactions": "0",
+      "minBalanceLamports": "0"
+    }
+  }
+}

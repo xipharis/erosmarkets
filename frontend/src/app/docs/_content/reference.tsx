@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { explorerAddress } from "@/config/chain";
+import { chainCopy, EXPLORER_URL, explorerAddress } from "@/config/chain";
 import { markets, publicManifest } from "@/config/deployment";
 import { Note, Table, type DocGroup } from "./kit";
 
@@ -61,14 +61,14 @@ export const reference: DocGroup = {
     {
       slug: "contracts",
       title: "Contracts and addresses",
-      summary: "Deployed contracts on Monad testnet, read from the verified deployment manifest.",
+      summary: `Deployed ${chainCopy.contracts} on ${chainCopy.network}, read from the verified deployment manifest.`,
       sections: [
         { id: "network", title: "Network", body: <Table rows={[
           ["", ""],
-          ["Network", "Monad testnet"],
+          ["Network", chainCopy.network],
           ["Chain ID", String(publicManifest.chainId)],
           ["Verified at block", publicManifest.verifiedAt.blockNumber],
-          ["Explorer", <a key="x" href="https://testnet.monadscan.com" target="_blank" rel="noreferrer">testnet.monadscan.com ↗</a>],
+          ["Explorer", <a key="x" href={EXPLORER_URL} target="_blank" rel="noreferrer">{chainCopy.explorerHost} ↗</a>],
         ]} /> },
         { id: "markets", title: "Market engines", body: <>
           <p>Each market is a single engine contract containing its order book and risk engine.</p>
@@ -134,14 +134,14 @@ export const reference: DocGroup = {
       summary: "Common questions and issues, and how to resolve them.",
       sections: [
         { id: "max-loss", title: "Maximum loss", body: <p>The maximum loss in a market is the collateral allocated to it. Losses beyond that amount are absorbed by the reserve; an account can never owe a debt.</p> },
-        { id: "collateral-value", title: "Collateral value", body: <p>The current deployment runs on Monad testnet. tUSDC is a test token with no monetary value. See <Link href="/terms">Terms of use</Link>.</p> },
+        { id: "collateral-value", title: "Collateral value", body: <p>The current deployment runs on {chainCopy.network}. tUSDC is a test token with no monetary value. See <Link href="/terms">Terms of use</Link>.</p> },
         { id: "no-price", title: "Mark or index unavailable", body: <p>The market is most likely resuming after inactivity. Reference prices typically arrive within one to two minutes, and the mark requires a further minute of book samples. See <Link href="/docs/terminal#waking">Market wake-up</Link>.</p> },
         { id: "leverage-low", title: "Leverage below 5×", body: <p>5× is a ceiling. Available leverage decreases with time to resolution, position size and reserve capacity, and is 1× during bootstrap and from T − 12h 30m. See <Link href="/docs/leverage#caps">Leverage caps</Link>.</p> },
         { id: "rejected", title: "Order rejected", body: <p>The ticket displays the contract&apos;s reason. Common causes are insufficient margin (including open orders), an epoch rollover in progress and reduce-only mode. See <Link href="/docs/orders#rejections">Rejection reasons</Link>.</p> },
         { id: "not-filled", title: "Transaction confirmed without a fill", body: <p>A confirmed transaction indicates submission, not execution. Limit orders may be resting in Open orders; IOC orders may have found no liquidity at the limit price.</p> },
         { id: "release", title: "Collateral release unavailable", body: <p>Release requires a fresh index, including for flat accounts, and is paused during epoch rollover. Leveraged accounts may release only collateral in excess of initial margin. Free vault balance can always be withdrawn.</p> },
         { id: "funding-stuck", title: "Incomplete funding sequence", body: <p>Each funding step is a separate transaction, and confirmed steps are listed with explorer links. Collateral that was deposited but not allocated remains in the free vault and is used first on retry.</p> },
-        { id: "gas", title: "Insufficient gas", body: <p>All transactions, including tUSDC minting, require testnet MON. Request it from the <a href="https://faucet.monad.xyz/" target="_blank" rel="noreferrer">Monad faucet</a> for the address selected in Eros.</p> },
+        { id: "gas", title: "Insufficient gas", body: <p>All transactions, including tUSDC minting, require {chainCopy.testnetGas}. Request it from <>{chainCopy.gasFaucetUrl ? <a href={chainCopy.gasFaucetUrl} target="_blank" rel="noreferrer">{chainCopy.gasFaucetName}</a> : "the wallet menu"}</> for the address selected in Eros.</p> },
         { id: "history", title: "History unavailable", body: <p>History is served by an indexer. When the indexer is unavailable, history and history-based P&L are reported as unavailable; current balances and positions continue to be read from the chain.</p> },
         { id: "wrong-wallet", title: "Balances not shown", body: <p>Confirm the selected wallet in the wallet menu. Balances and positions are scoped per address, and switching wallets does not transfer funds.</p> },
         { id: "claimed-final", title: "Outcome final but claims unavailable", body: <p>Claims open after settlement preparation completes, which follows oracle finality. Preparation can be advanced by any user from the Operations panel.</p> },

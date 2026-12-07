@@ -12,10 +12,11 @@ import { releaseRejection } from "@/lib/enums";
 import { releasePreviewOptions } from "@/lib/collateral-queries";
 import { pinnedReadCurrent } from "@/lib/pinned-read";
 import { useTx } from "@/lib/tx";
-import { useOwner } from "./wallet";
+import { useOwner } from "@/components/wallet";
 import { Button, cx } from "./ui";
 import { FieldError, useFieldErrors, ReadError } from "./feedback";
 import { TxFeedback } from "./tx-feedback";
+import { chainCopy } from "@/config/chain";
 
 const faucetAbi = [{ type: "function", name: "mint", stateMutability: "nonpayable", inputs: [{ name: "to", type: "address" }, { name: "amount", type: "uint256" }], outputs: [] }] as const;
 const MODES = ["Fund", "Release", "Withdraw"] as const;
@@ -46,7 +47,7 @@ export function AccountActions({ engine, m, t, readUnavailable = false }: { engi
   }, [busy, tx.state.status]);
   const fundingBlocked = mode === "Fund" && m ? allocationBlocker(m) : undefined;
   const blocker = mode === "Fund" && fundDisabled ? "Archived market"
-    : owner.wrongChain ? "Switch to Monad testnet" : readUnavailable ? "Live reads unavailable"
+    : owner.wrongChain ? `Switch to ${chainCopy.network}` : readUnavailable ? "Live reads unavailable"
     : mode === "Withdraw" ? (!withdrawReady ? "Reading balances…" : error || (!amount ? "Enter an amount" : ""))
     : !readsReady ? "Reading balances…"
     : fundingBlocked ? fundingBlocked
@@ -87,7 +88,7 @@ export function AccountActions({ engine, m, t, readUnavailable = false }: { engi
     </label>
     <p className="text-xs text-fg-3">Available: {t ? atomsToUsdc(available, 2) : "—"} {t?.assets.symbol ?? deployment.risk.collateralSymbol}</p>
     <Button size="lg" variant="primary" disabled={busy || !!blocker} onClick={submit}>{busy ? "Transaction pending…" : blocker || `${mode} collateral`}</Button>
-    {mode === "Fund" && t && t.wallet + t.free === 0n && <div className="grid gap-2"><Button disabled={busy || owner.wrongChain || !readsReady} onClick={() => owner.address && tx.run(owner.address, [{ address: t.assets.token, abi: faucetAbi, functionName: "mint", args: [owner.address, 1000_000000n], label: "get 1,000 test tokens" }])}>Get 1,000 test tokens</Button><p className="text-xs text-fg-3">Free test collateral with no monetary value. Test MON is needed for gas.</p></div>}
+    {mode === "Fund" && t && t.wallet + t.free === 0n && <div className="grid gap-2"><Button disabled={busy || owner.wrongChain || !readsReady} onClick={() => owner.address && tx.run(owner.address, [{ address: t.assets.token, abi: faucetAbi, functionName: "mint", args: [owner.address, 1000_000000n], label: "get 1,000 test tokens" }])}>Get 1,000 test tokens</Button><p className="text-xs text-fg-3">Free test collateral with no monetary value. {chainCopy.testGas[0].toUpperCase() + chainCopy.testGas.slice(1)} is needed for gas.</p></div>}
     {claimable && <Button size="lg" disabled={busy || owner.wrongChain || !readsReady} onClick={() => owner.address && tx.run(owner.address, [{ ...ownerTrader(engine, owner.address).claim(), label: "claim settlement" }])}>Claim {atomsToUsdc(t!.account!.claimable)} {t?.assets.symbol ?? deployment.risk.collateralSymbol}</Button>}
     {t?.account?.claimed && !t.account.claimable && <p className="text-xs text-fg-3">Settlement claimed.</p>}
     {mode === "Release" && release.isError && <ReadError message="Could not check the available release amount." retry={() => { void release.refetch(); }} />}

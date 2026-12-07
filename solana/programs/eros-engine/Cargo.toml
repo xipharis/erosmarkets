@@ -1,0 +1,36 @@
+[package]
+name = "eros-engine"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+rust-version.workspace = true
+
+[lib]
+crate-type = ["cdylib", "lib"]
+name = "eros_engine"
+
+[features]
+default = []
+cpi = ["no-entrypoint"]
+no-entrypoint = []
+no-idl = []
+no-log-ix-name = []
+idl-build = ["anchor-lang/idl-build", "anchor-spl/idl-build"]
+anchor-debug = []
+custom-heap = []
+custom-panic = []
+
+[dependencies]
+anchor-lang = { workspace = true, features = ["event-cpi", "init-if-needed"] }
+anchor-spl = { workspace = true, features = ["token", "associated_token"] }
+bytemuck.workspace = true
+eros-book = { path = "../../crates/eros-book" }
+eros-math = { path = "../../crates/eros-math" }
+eros-risk = { path = "../../crates/eros-risk" }
+solana-sha256-hasher.workspace = true
+solana-instructions-sysvar = "=3.0.1"
+solana-sdk-ids = "=3.1.0"
+
+[lints]
+workspace = true

@@ -1,6 +1,8 @@
 node_modules/
 .next/
 .next-e2e/
+.next-solana-dev/
+.next-solana/
 playwright-report/
 test-results/
 out/

@@ -8,6 +8,6 @@
     "noEmit": true,
     "types": []
   },
-  "include": ["main.ts", "../../packages/feedspec/src/**/*.ts"],
+  "include": ["main.ts", "solana.ts", "solana/**/*.ts"],
   "exclude": ["**/*.test.ts"]
 }

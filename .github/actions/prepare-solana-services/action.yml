@@ -1,0 +1,104 @@
+name: Prepare Solana services
+description: Build local package dependencies and optionally restore this run's validator programs.
+inputs:
+  workflow:
+    description: 'Dependencies for frontend, cp09, transport-publisher, market-ops, native, indexer, or resolution.'
+    required: true
+  validator:
+    description: Install Agave and restore verified SBF artifacts for real validator workflows.
+    default: 'false'
+runs:
+  using: composite
+  steps:
+    - uses: actions/setup-node@v4
+      with:
+        node-version: '24.21.0'
+        cache: npm
+        cache-dependency-path: '**/package-lock.json'
+    - uses: oven-sh/setup-bun@v2
+      with:
+        bun-version: '1.3.13'
+    - uses: actions/cache@v4
+      with:
+        path: ~/.bun/install/cache
+        key: bun-${{ hashFiles('**/bun.lock') }}
+        restore-keys: bun-
+    - name: Install pinned Rust
+      if: inputs.validator == 'true'
+      shell: bash
+      working-directory: solana
+      run: rustup show active-toolchain
+    - uses: Swatinem/rust-cache@v2
+      if: inputs.validator == 'true'
+      with:
+        workspaces: solana
+        cache-targets: 'false'
+        prefix-key: cp10-registry-only
+    - name: Build local packages before installing consumers
+      shell: bash
+      env:
+        PREPARE_WORKFLOW: ${{ inputs.workflow }}
+      run: |
+        case "$PREPARE_WORKFLOW" in
+          frontend) packages=(packages/risk-sdk packages/pricefeed frontend solana/tests/cp09 solana/indexer) ;;
+          cp09) packages=(packages/risk-sdk packages/pricefeed solana/tests/cp09 frontend) ;;
+          # The shared validator driver uses pricefeed's Node and CP09's tsx loader.
+          transport-publisher|market-ops) packages=(packages/pricefeed solana/tests/cp09) ;;
+          native) packages=(packages/pricefeed frontend) ;;
+          # CP11: the validator driver (pricefeed's Node, CP09's tsx loader) and the indexer's own runner.
+          indexer) packages=(packages/pricefeed solana/tests/cp09 solana/indexer) ;;
+          resolution) packages=() ;;
+          *) echo "Unknown service workflow: $PREPARE_WORKFLOW" >&2; exit 1 ;;
+        esac
+        for package in solana/clients packages/chain packages/solana-tx; do
+          npm ci --prefix "$package" --no-audit --no-fund
+          npm run build --prefix "$package"
+        done
+        (cd oracle && bun install --frozen-lockfile)
+        if [[ "$PREPARE_WORKFLOW" == frontend || "$PREPARE_WORKFLOW" == resolution ]]; then
+          (cd oracle/workflows/resolution && bun install --frozen-lockfile)
+        fi
+        if [[ "$PREPARE_WORKFLOW" == frontend ]]; then
+          (cd oracle/workflows/dryrun && bun install --frozen-lockfile)
+        fi
+        for package in "${packages[@]}"; do
+          npm ci --prefix "$package" --no-audit --no-fund
+        done
+        if [[ "$PREPARE_WORKFLOW" == transport-publisher || "$PREPARE_WORKFLOW" == native ]]; then
+          npm run build --prefix packages/pricefeed
+        fi
+        if [[ "$PREPARE_WORKFLOW" == frontend || "$PREPARE_WORKFLOW" == market-ops ]]; then
+          npm run build:solana --prefix oracle/services/market-ops
+        fi
+    - name: Cache validator CLI
+      if: inputs.validator == 'true'
+      id: agave
+      uses: actions/cache@v4
+      with:
+        path: ~/.local/share/solana
+        key: agave-validator-4.1.2-linux-x64
+    - name: Install Agave 4.1.2
+      if: inputs.validator == 'true' && steps.agave.outputs.cache-hit != 'true'
+      shell: bash
+      run: sh -c "$(curl -sSfL https://release.anza.xyz/v4.1.2/install)" -- --no-modify-path v4.1.2
+    - name: Add validator CLI to PATH
+      if: inputs.validator == 'true'
+      shell: bash
+      run: echo "$HOME/.local/share/solana/install/active_release/bin" >> "$GITHUB_PATH"
+    - name: Download this run's programs
+      if: inputs.validator == 'true'
+      uses: actions/download-artifact@v4
+      with:
+        name: solana-service-programs
+        path: ${{ runner.temp }}/solana-service-programs
+    - name: Verify program provenance before restoring artifacts
+      if: inputs.validator == 'true'
+      shell: bash
+      run: |
+        artifact_dir="$RUNNER_TEMP/solana-service-programs"
+        test "$(cat "$artifact_dir/SOURCE_COMMIT")" = "$(git rev-parse HEAD)"
+        (cd "$artifact_dir" && sha256sum --check SHA256SUMS)
+        cp -R "$artifact_dir/solana/." solana/
+        # Artifact extraction preserves old build times; the check above proves these programs
+        # were built from this exact checkout before refreshing the native harness's mtime gate.
+        touch solana/target/deploy/*.so

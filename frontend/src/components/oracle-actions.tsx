@@ -9,11 +9,12 @@ import { canDispute, ORACLE_ACTIONS, validEvidence } from "@/lib/oracle-actions"
 import { fmtDuration } from "@/lib/units";
 import { readPinned, pinnedReadCurrent } from "@/lib/pinned-read";
 import { useTx } from "@/lib/tx";
-import { useOwner } from "./wallet";
+import { useOwner } from "@/components/wallet";
 import { Button, Row } from "./ui";
 import { FieldError, useFieldErrors, PendingState } from "./feedback";
 import { TxFeedback } from "./tx-feedback";
 import { isContractRevert } from "@/lib/read-errors";
+import { chainCopy } from "@/config/chain";
 
 const tokenMeta = parseAbi(["function decimals() view returns (uint8)", "function symbol() view returns (string)"]);
 const ooAbi = parseAbi(["function disputeAssertion(bytes32 assertionId, address disputer)", "function getAssertion(bytes32) view returns (((bool arbitrateViaEscalationManager,bool discardOracle,bool validateDisputers,address assertingCaller,address escalationManager) escalationManagerSettings,address asserter,uint64 assertionTime,bool settled,address currency,uint64 expirationTime,bool settlementResolution,bytes32 domainId,bytes32 identifier,uint256 bond,address callbackRecipient,address disputer))"]);
@@ -81,7 +82,7 @@ export function OracleActions({ data: d }: { data: Data }) {
         <label className="label">Evidence content hash<input className="mt-1 h-10 w-full border border-line-strong bg-ground px-2 normal-case" placeholder="0x… (32 bytes)" value={hash} {...validation.props("hash")} onChange={(e) => setHash(e.target.value)} /><FieldError id={validation.errorId("hash")}>{validation.message("hash")}</FieldError></label>
       </>}
       <label className="flex items-start gap-2 text-xs text-fg-2"><input type="checkbox" className="mt-0.5" checked={accepted} onChange={(e) => setAccepted(e.target.checked)} />I understand this bond can be lost if the decision goes against me.</label>
-      <Button variant="primary" size="lg" disabled={!ready || !accepted || bond.balance < (propose ? d.bond : bond.amount) || (propose && (!validEvidence(uri, hash) || !!(r.rejectedMask & (1 << outcome))))} onClick={() => bonded(propose ? "propose" : "dispute")}>{!owner.address ? "Log in to continue" : owner.wrongChain ? "Switch to Monad testnet" : bond.balance < (propose ? d.bond : bond.amount) ? "Insufficient bond tokens" : propose ? "Post proposal and bond" : "Dispute and post bond"}</Button>
+      <Button variant="primary" size="lg" disabled={!ready || !accepted || bond.balance < (propose ? d.bond : bond.amount) || (propose && (!validEvidence(uri, hash) || !!(r.rejectedMask & (1 << outcome))))} onClick={() => bonded(propose ? "propose" : "dispute")}>{!owner.address ? "Log in to continue" : owner.wrongChain ? `Switch to ${chainCopy.network}` : bond.balance < (propose ? d.bond : bond.amount) ? "Insufficient bond tokens" : propose ? "Post proposal and bond" : "Dispute and post bond"}</Button>
     </div>}
     <div className="flex flex-wrap gap-2">{ORACLE_ACTIONS.map(([name, label], i) => current?.allowed[i] && <Button key={name} disabled={!ready} onClick={() => owner.address && tx.run(owner.address, [{ address: d.oracle.resolutionOracle, abi: resolutionOracleAbi, functionName: name, args: [d.id], label }])}>{label}</Button>)}</div>
     <TxFeedback state={tx.state} />

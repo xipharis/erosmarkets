@@ -36,7 +36,7 @@ export type PanelEvent = {
   at: bigint
 }
 
-export type Committee = { members: Address[]; threshold: number; revoked: boolean[] }
+export type Committee<Key extends string = Address> = { members: Key[]; threshold: number; revoked: boolean[] }
 
 export type Sig = { signer: Address; signature: Hex }
 
@@ -87,7 +87,7 @@ export type CaseModel = {
   abstainReason?: string
 }
 
-export type Case = {
+export type Case<Key extends string = Address> = {
   marketId: Hex
   state: string
   /** The committee may propose now: Review, Open, or EarlyReview before T and within the early TTL. */
@@ -102,7 +102,7 @@ export type Case = {
   allowed: Choice[]
   /** The active trust set from EarlyReview, else the market's pinned one. */
   trustSetId: number
-  committee: Committee
+  committee: Committee<Key>
   evidence: {
     evidenceHash: Hex
     evidenceURI: string
@@ -135,3 +135,5 @@ export type Case = {
     voidDeadline: bigint | null
   }
 }
+
+export type CaseReads<Key extends string = Address> = Pick<CaseChain, 'now' | 'resolution' | 'core' | 'text' | 'allowList' | 'l1Url' | 'activeTrustSetId' | 'lastPanelResult' | 'enteredAt' | 'markets'> & { committee(setId: number): Promise<Committee<Key>> }

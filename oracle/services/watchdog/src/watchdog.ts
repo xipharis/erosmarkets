@@ -10,8 +10,8 @@ import { type CheckModelDeps, checkWithModel } from './model'
 import { OUTCOME_NAME, type Page, Path, PATH_NAME, type Proposal, type Verdict, type WatchdogChain } from './types'
 import { assertLiveness, DISPUTE_MARGIN_SECS } from './timing'
 
-export type WatchdogDeps = {
-  chain: WatchdogChain
+export type WatchdogDeps<TxId extends string = Hex> = {
+  chain: WatchdogChain<TxId>
   gas: GasTable
   page: Page
   disputeMarginSecs?: bigint
@@ -20,15 +20,15 @@ export type WatchdogDeps = {
   log?: (level: 'info' | 'warn' | 'error', msg: string, data?: Record<string, unknown>) => void
 }
 
-export type Checked = { proposal: Proposal; verdict: Verdict; result?: DisputeResult }
+export type Checked<TxId extends string = Hex> = { proposal: Proposal; verdict: Verdict; result?: DisputeResult<TxId> }
 type Pending = { p: Proposal; verdict?: Verdict }
 
-export class Watchdog {
+export class Watchdog<TxId extends string = Hex> {
   readonly intake: Intake
   private pending: Pending[] = []
   private readonly floatWatch: FloatWatch
 
-  constructor(private readonly d: WatchdogDeps) {
+  constructor(private readonly d: WatchdogDeps<TxId>) {
     this.intake = new Intake(d.chain)
     this.floatWatch = new FloatWatch(d.page)
   }
@@ -37,16 +37,16 @@ export class Watchdog {
     return p.path === Path.L1 ? checkL1(p, this.d.chain, this.d.l1) : checkWithModel(p, this.d.chain, { ...this.d.l1, ...this.d.model })
   }
 
-  async tick(): Promise<{ heartbeat: Hex | null; checked: Checked[] }> {
+  async tick(): Promise<{ heartbeat: TxId | null; checked: Checked<TxId>[] }> {
     const log = this.d.log ?? (() => {})
-    let heartbeat: Hex | null = null
+    let heartbeat: TxId | null = null
     try {
       heartbeat = await beat(this.d.chain, this.d.gas)
     } catch (e) {
       await this.d.page({ kind: 'HEARTBEAT_FAILED', detail: String(e) })
     }
     for (const p of await this.intake.next()) this.pending.push({ p })
-    const checked: Checked[] = []
+    const checked: Checked<TxId>[] = []
     const keep: Pending[] = []
     for (const x of this.pending) {
       try {

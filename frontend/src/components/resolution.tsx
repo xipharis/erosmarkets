@@ -9,7 +9,7 @@ import { explorerAddress } from "@/config/chain";
 import { ORACLE_OUTCOME, ORACLE_PATH, ORACLE_STATE } from "@/lib/enums";
 import { fmtUtc, shortAddr } from "@/lib/units";
 import { LoadingPanel, ReadError } from "./feedback";
-import { OracleActions } from "./oracle-actions";
+import { OracleActions } from "@/components/oracle-actions";
 import { useMarketList } from "@/lib/market-list";
 import Link from "next/link";
 import { Chip, Row, SectionRule } from "./ui";

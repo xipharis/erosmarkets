@@ -2,7 +2,22 @@
   "name": "@eros-oracle/cre-listener",
   "private": true,
   "type": "module",
-  "scripts": { "test": "bun test", "start": "bun main.ts" },
-  "dependencies": { "viem": "2.57.2" },
-  "devDependencies": { "@types/bun": "1.3.13", "typescript": "5.9.3" }
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "test": "bun test",
+    "start": "bun main.ts",
+    "start:solana": "node --import tsx solana-main.ts",
+    "test:solana": "node --import tsx --test solana.workflow.ts"
+  },
+  "dependencies": {
+    "viem": "2.57.2",
+    "@eros/chain": "file:../../../packages/chain",
+    "@eros/solana-tx": "file:../../../packages/solana-tx",
+    "@eros/solana-clients": "file:../../../solana/clients",
+    "@solana/kit": "8.6.0"
+  },
+  "devDependencies": {
+    "@types/bun": "1.3.13",
+    "typescript": "5.9.3"
+  }
 }

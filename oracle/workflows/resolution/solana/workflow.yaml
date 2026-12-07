@@ -1,0 +1,7 @@
+local-sim:
+  user-workflow:
+    workflow-name: eros-solana-resolution
+  workflow-artifacts:
+    workflow-path: ./main.ts
+    config-path: ""
+    secrets-path: ""

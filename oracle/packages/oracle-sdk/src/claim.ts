@@ -121,11 +121,11 @@ export function utc(ts: bigint): string {
   return `${pad(y, 4)}-${pad(mo, 2)}-${pad(d, 2)}T${pad(s / 3600n, 2)}:${pad((s % 3600n) / 60n, 2)}:${pad(s % 60n, 2)}Z`
 }
 
-function value(k: number, f: ClaimFields): string {
+function value(k: number, f: Omit<ClaimFields, 'oracle'>, oracle: () => string): string {
   switch (CLAIM_TOKENS[k]) {
     case 'MARKET_ID': return hex32(f.marketId)
     case 'CHAIN_ID': return f.chainId.toString()
-    case 'ORACLE': return getAddress(f.oracle)
+    case 'ORACLE': return oracle()
     case 'QUESTION': return f.question
     case 'RULES': return f.rules
     case 'TAU_UTC': return utc(f.tau)
@@ -138,6 +138,11 @@ function value(k: number, f: ClaimFields): string {
 
 /** `render`: throws InvalidTemplate for a template that breaks the rules, then NoOutcome. */
 export function renderClaim(template: string, f: ClaimFields): Uint8Array {
+  return renderClaimWithOracle(template, f, () => getAddress(f.oracle))
+}
+
+/** Shared byte renderer; each chain supplies its canonical oracle identifier. */
+export function renderClaimWithOracle(template: string, f: Omit<ClaimFields, 'oracle'>, oracle: () => string): Uint8Array {
   if (f.tau < 0n || f.tau >= 1n << 64n) throw new RangeError('tau is not a uint64')
   if (f.chainId < 0n || f.chainId >= 1n << 256n) throw new RangeError('chainId is not a uint256')
   if (!Number.isInteger(f.outcome) || f.outcome < 0 || f.outcome > 3) throw new RangeError('outcome is not an Outcome')
@@ -148,7 +153,7 @@ export function renderClaim(template: string, f: ClaimFields): Uint8Array {
   const parts: Uint8Array[] = []
   let i = 0
   for (const { at, k } of found) {
-    parts.push(t.subarray(i, at), stringToBytes(value(k, f)))
+    parts.push(t.subarray(i, at), stringToBytes(value(k, f, oracle)))
     i = at + TOKEN_BYTES[k].length
   }
   parts.push(t.subarray(i))

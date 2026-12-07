@@ -1,0 +1,375 @@
+{
+ "name": "known_divergence_taker_bounds",
+ "about": "Audit fix 5, on a fully backed market. (1) A taker sweeps 5 makers: identical since maxFills is 8 on both chains (SD-03b). (2) A taker asks for 896,000,000 lots at 0.500 with cash for 2,000,000: EVM halves nine times to 1,750,000 and fills; Solana's eight halvings (SD-03a) reach 3,500,000, which still fails, and it rejects the order.",
+ "listing": {
+  "scheduled_t_secs": 86400
+ },
+ "steps": [
+  {
+   "op": "deposit",
+   "who": 100,
+   "atoms": 100000000000
+  },
+  {
+   "op": "allocate",
+   "who": 100,
+   "atoms": 100000000000,
+   "reserve": 1
+  },
+  {
+   "op": "activate_market"
+  },
+  {
+   "op": "deposit",
+   "who": 1,
+   "atoms": 1000000000
+  },
+  {
+   "op": "allocate",
+   "who": 1,
+   "atoms": 1000000000,
+   "reserve": 0
+  },
+  {
+   "op": "deposit",
+   "who": 2,
+   "atoms": 1000000000
+  },
+  {
+   "op": "allocate",
+   "who": 2,
+   "atoms": 1000000000,
+   "reserve": 0
+  },
+  {
+   "op": "deposit",
+   "who": 3,
+   "atoms": 1000000000
+  },
+  {
+   "op": "allocate",
+   "who": 3,
+   "atoms": 1000000000,
+   "reserve": 0
+  },
+  {
+   "op": "deposit",
+   "who": 4,
+   "atoms": 1000000000
+  },
+  {
+   "op": "allocate",
+   "who": 4,
+   "atoms": 1000000000,
+   "reserve": 0
+  },
+  {
+   "op": "deposit",
+   "who": 5,
+   "atoms": 1000000000
+  },
+  {
+   "op": "allocate",
+   "who": 5,
+   "atoms": 1000000000,
+   "reserve": 0
+  },
+  {
+   "op": "deposit",
+   "who": 6,
+   "atoms": 1000000000
+  },
+  {
+   "op": "allocate",
+   "who": 6,
+   "atoms": 1000000000,
+   "reserve": 0
+  },
+  {
+   "op": "deposit",
+   "who": 7,
+   "atoms": 1000000000
+  },
+  {
+   "op": "allocate",
+   "who": 7,
+   "atoms": 1000000000,
+   "reserve": 0
+  },
+  {
+   "op": "deposit",
+   "who": 8,
+   "atoms": 2000000000
+  },
+  {
+   "op": "allocate",
+   "who": 8,
+   "atoms": 2000000000,
+   "reserve": 0
+  },
+  {
+   "op": "warp",
+   "t": 0,
+   "slot": 2
+  },
+  {
+   "op": "feed",
+   "price": 500
+  },
+  {
+   "op": "sample"
+  },
+  {
+   "op": "warp",
+   "t": 10,
+   "slot": 3
+  },
+  {
+   "op": "feed",
+   "price": 500
+  },
+  {
+   "op": "sample"
+  },
+  {
+   "op": "warp",
+   "t": 20,
+   "slot": 4
+  },
+  {
+   "op": "feed",
+   "price": 500
+  },
+  {
+   "op": "sample"
+  },
+  {
+   "op": "warp",
+   "t": 30,
+   "slot": 5
+  },
+  {
+   "op": "feed",
+   "price": 500
+  },
+  {
+   "op": "sample"
+  },
+  {
+   "op": "warp",
+   "t": 40,
+   "slot": 6
+  },
+  {
+   "op": "feed",
+   "price": 500
+  },
+  {
+   "op": "sample"
+  },
+  {
+   "op": "warp",
+   "t": 50,
+   "slot": 7
+  },
+  {
+   "op": "feed",
+   "price": 500
+  },
+  {
+   "op": "sample"
+  },
+  {
+   "op": "warp",
+   "t": 60,
+   "slot": 8
+  },
+  {
+   "op": "feed",
+   "price": 500
+  },
+  {
+   "op": "sample"
+  },
+  {
+   "op": "place",
+   "who": 2,
+   "kind": 2,
+   "buy": 0,
+   "reduce": 0,
+   "tick": 510,
+   "size": 100,
+   "max_fills": 4,
+   "expiry": 0
+  },
+  {
+   "op": "place",
+   "who": 3,
+   "kind": 2,
+   "buy": 0,
+   "reduce": 0,
+   "tick": 511,
+   "size": 100,
+   "max_fills": 4,
+   "expiry": 0
+  },
+  {
+   "op": "place",
+   "who": 4,
+   "kind": 2,
+   "buy": 0,
+   "reduce": 0,
+   "tick": 512,
+   "size": 100,
+   "max_fills": 4,
+   "expiry": 0
+  },
+  {
+   "op": "place",
+   "who": 5,
+   "kind": 2,
+   "buy": 0,
+   "reduce": 0,
+   "tick": 513,
+   "size": 100,
+   "max_fills": 4,
+   "expiry": 0
+  },
+  {
+   "op": "place",
+   "who": 6,
+   "kind": 2,
+   "buy": 0,
+   "reduce": 0,
+   "tick": 514,
+   "size": 100,
+   "max_fills": 4,
+   "expiry": 0
+  },
+  {
+   "op": "place",
+   "who": 1,
+   "kind": 1,
+   "buy": 1,
+   "reduce": 0,
+   "tick": 514,
+   "size": 500,
+   "max_fills": 5,
+   "expiry": 0
+  },
+  {
+   "op": "place",
+   "who": 8,
+   "kind": 2,
+   "buy": 0,
+   "reduce": 0,
+   "tick": 500,
+   "size": 2000000,
+   "max_fills": 4,
+   "expiry": 0
+  },
+  {
+   "op": "place",
+   "who": 7,
+   "kind": 1,
+   "buy": 1,
+   "reduce": 0,
+   "tick": 500,
+   "size": 896000000,
+   "max_fills": 4,
+   "expiry": 0
+  }
+ ],
+ "expect": [
+  {
+   "acct": 1,
+   "lots": "500",
+   "cash_q": "999744000000000000000000000"
+  },
+  {
+   "acct": 2,
+   "lots": "-100",
+   "cash_q": "1000051000000000000000000000"
+  },
+  {
+   "acct": 3,
+   "lots": "-100",
+   "cash_q": "1000051100000000000000000000"
+  },
+  {
+   "acct": 4,
+   "lots": "-100",
+   "cash_q": "1000051200000000000000000000"
+  },
+  {
+   "acct": 5,
+   "lots": "-100",
+   "cash_q": "1000051300000000000000000000"
+  },
+  {
+   "acct": 6,
+   "lots": "-100",
+   "cash_q": "1000051400000000000000000000"
+  },
+  {
+   "acct": 7,
+   "lots": "0",
+   "cash_q": "1000000000000000000000000000"
+  },
+  {
+   "acct": 8,
+   "lots": "0",
+   "cash_q": "2000000000000000000000000000"
+  }
+ ],
+ "diverge": [
+  {
+   "step": 47,
+   "evm": "ok|0",
+   "solana": "ok|0",
+   "why": "SD-03a: EVM halves up to 64 times (nine here, to 1,750,000, which passes); Solana stops after eight at 3,500,000, which fails, and the IOC is rejected without a fill"
+  }
+ ],
+ "evm_expect": [
+  {
+   "acct": 1,
+   "lots": "500",
+   "cash_q": "999744000000000000000000000"
+  },
+  {
+   "acct": 2,
+   "lots": "-100",
+   "cash_q": "1000051000000000000000000000"
+  },
+  {
+   "acct": 3,
+   "lots": "-100",
+   "cash_q": "1000051100000000000000000000"
+  },
+  {
+   "acct": 4,
+   "lots": "-100",
+   "cash_q": "1000051200000000000000000000"
+  },
+  {
+   "acct": 5,
+   "lots": "-100",
+   "cash_q": "1000051300000000000000000000"
+  },
+  {
+   "acct": 6,
+   "lots": "-100",
+   "cash_q": "1000051400000000000000000000"
+  },
+  {
+   "acct": 7,
+   "lots": "1750000",
+   "cash_q": "125000000000000000000000000"
+  },
+  {
+   "acct": 8,
+   "lots": "-1750000",
+   "cash_q": "2875000000000000000000000000"
+  }
+ ]
+}

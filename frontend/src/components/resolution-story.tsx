@@ -5,7 +5,7 @@ import { ExternalLink } from "lucide-react";
 import type { Abi, Address } from "viem";
 import { engineAbi } from "@/abi/engine";
 import { nativeVaultAbi } from "@/abi/nativeVault";
-import { explorerTx } from "@/config/chain";
+import { chainCopy, explorerTx } from "@/config/chain";
 import { deployment, type MarketManifest } from "@/config/deployment";
 import { ORACLE_OUTCOME, ORACLE_PATH } from "@/lib/enums";
 import { useNative, useResolutionEvents, type NativeSnapshot } from "@/lib/native";
@@ -15,7 +15,7 @@ import { atomsToUsdc, fmtDuration, fmtUtc } from "@/lib/units";
 import type { ResolutionEvent } from "@/server/resolution-events";
 import { TxFeedback } from "./tx-feedback";
 import { Button, Chip, cx } from "./ui";
-import { useOwner } from "./wallet";
+import { useOwner } from "@/components/wallet";
 
 /** Engine FinalOutcome: UNSET, NO, YES, INVALID (differs from the oracle's NONE, YES, NO, INVALID). */
 const ENGINE_OUTCOME = ["—", "NO", "YES", "INVALID"] as const;
@@ -76,7 +76,7 @@ export function ResolutionStory({ manifest, m }: { manifest: MarketManifest; m?:
 
   steps.push({ key: "trading", title: "Trading", status: m.halted ? "done" : "active", body: <>
     Perp trading runs until the event is decided or the scheduled close at <b className="text-fg">{fmtUtc(T)}</b>, whichever comes first.
-    {n && <> The {n.binding.yesSymbol}/{n.binding.noSymbol} tokens trade on Kuru alongside.</>}
+    {n && <> The {n.binding.yesSymbol}/{n.binding.noSymbol} tokens trade on {chainCopy.venue} alongside.</>}
   </> });
   if (f.requested || f.early) steps.push({ key: "request", title: "Event happened early: resolution requested", status: f.requested ? "done" : "pending",
     at: f.requested?.timestamp, tx: f.requested?.txHash, body: <>
@@ -196,7 +196,7 @@ function NativeRedeem({ n, canSync, redeemedCount }: { n: NativeSnapshot; canSyn
       <span className="text-fg-3">Your {n.binding.noSymbol}</span><span className="text-right text-fg">{atomsToUsdc(w.no)}</span>
       {n.resolved && <><span className="text-fg-3">You receive</span><span className="text-right font-semibold text-fg">{atomsToUsdc(w.redeemable)} {sym}</span></>}
     </span>}
-    {owner.address && w && n.resolved && (w.yes > 0n || w.no > 0n) && <span className="mt-1 block text-fg-3">Tokens still in Kuru orders or Kuru margin are not in your wallet: cancel and withdraw them on Kuru first.</span>}
+    {owner.address && w && n.resolved && (w.yes > 0n || w.no > 0n) && <span className="mt-1 block text-fg-3">Tokens still in {chainCopy.venue} orders or {chainCopy.venue} margin are not in your wallet: cancel and withdraw them on {chainCopy.venue} first.</span>}
     <span className="mt-2 flex flex-col gap-2">
       {!owner.address ? <span className="text-fg-3">Log in to see and redeem your tokens.</span>
         : !n.resolved && canSync ? <Button size="md" disabled={busy || owner.wrongChain} onClick={() => tx.run(owner.address!, [{ address: n.binding.vault, abi: nativeVaultAbi as Abi, functionName: "syncResolution", args: [], label: "sync the final outcome" }])}>Sync outcome to the vault</Button>

@@ -1,11 +1,12 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { LegalPage } from "@/components/legal-page";
+import { chainCopy } from "@/config/chain";
 
-export const metadata: Metadata = { title: "Terms of use", description: "Terms for using the Eros Markets experimental Monad testnet." };
+export const metadata: Metadata = { title: "Terms of use", description: `Terms for using the Eros Markets experimental ${chainCopy.network}.` };
 
 export default function TermsPage() {
-  return <LegalPage eyebrow="Before you trade" title="Terms of use" intro="Eros Markets is an experimental interface for event markets on Monad testnet. These terms describe the current demo and the responsibilities that come with using it." sections={[
+  return <LegalPage eyebrow="Before you trade" title="Terms of use" intro={`Eros Markets is an experimental interface for event markets on ${chainCopy.network}. These terms describe the current demo and the responsibilities that come with using it.`} sections={[
     { id: "scope", title: "The testnet service", body: <><p>This version is provided for evaluation and testing. Its collateral is a test token, not USDC, and Eros makes no promise that test tokens, points, or participation can be redeemed for money, rewards, or future tokens.</p><p>The configured event uses external Polymarket prices. Risk calibration is synthetic, and resolution uses a testnet oracle with an owner-controlled UMA sandbox. This is a demonstration of the integration, not a production settlement guarantee.</p></> },
     { id: "eligibility", title: "Your use of the site", body: <p>Use the service only if you can lawfully do so in your jurisdiction and have authority to use the connected wallet. Do not use the site for unlawful activity, attempt to access another person’s account, interfere with other users, or misrepresent test results. Report defects without exploiting other users or exposing their information.</p> },
     { id: "wallets", title: "Wallets & permissions", body: <><p>You are responsible for the wallet you connect, the account and network you select, and the transactions you approve. Protect your credentials and review contract addresses, amounts, and permissions before signing. Transactions may be irreversible and can incur network fees even when they fail.</p><p>Privy can create an embedded wallet or connect an existing wallet. One-click trading and background protection require separate permissions when available. Review and revoke these permissions through the provided controls. Disconnecting a wallet alone does not revoke every permission or cancel an existing order.</p><p>Privy’s services are also subject to its <a href="https://www.privy.io/user-terms-of-service" target="_blank" rel="noreferrer">user terms</a>.</p></> },

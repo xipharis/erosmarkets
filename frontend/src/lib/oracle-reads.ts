@@ -1,8 +1,8 @@
 import type { Hex } from "viem";
 import { marketRegistryAbi } from "@/abi/marketRegistry";
 import { resolutionOracleAbi } from "@/abi/resolutionOracle";
-import { canonicalRead } from "./deployment-check";
-import { client } from "./public-client";
+import { canonicalRead } from "@/lib/deployment-check";
+import { client } from "@/lib/public-client";
 import { PublicError } from "./public-error";
 import type { OracleBinding } from "./oracle-binding";
 

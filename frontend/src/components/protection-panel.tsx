@@ -9,7 +9,7 @@ import type { MarketSnapshot, TraderSnapshot } from "@/lib/reads";
 import { lotsToClaims, parseClaimsToLots, parsePriceToTick } from "@/lib/units";
 import { explorerTx } from "@/config/chain";
 import { useWalletSession } from "./wallet-session";
-import { useOwner } from "./wallet";
+import { useOwner } from "@/components/wallet";
 import { FieldError, useFieldErrors, LoadingPanel } from "./feedback";
 import { Button } from "./ui";
 import { createWalletGuard } from "@/lib/wallet-safety";

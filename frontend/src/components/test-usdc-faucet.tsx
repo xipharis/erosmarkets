@@ -5,9 +5,10 @@ import { deployment } from "@/config/deployment";
 import { client } from "@/lib/public-client";
 import { useTx } from "@/lib/tx";
 import { atomsToUsdc } from "@/lib/units";
-import { useOwner } from "./wallet";
+import { useOwner } from "@/components/wallet";
 import { TxFeedback } from "./tx-feedback";
 import { Button } from "./ui";
+import { chainCopy } from "@/config/chain";
 
 const faucetAbi = [{ type: "function", name: "mint", stateMutability: "nonpayable", inputs: [{ name: "to", type: "address" }, { name: "amount", type: "uint256" }], outputs: [] }] as const;
 // The token's per-call cap is 100,000; these stay well under it.
@@ -21,8 +22,8 @@ export function TestUsdcFaucet({ address, gasAtoms, close, reopen }: { address: 
     queryFn: () => client.readContract({ address: token as Address, abi: erc20Abi, functionName: "balanceOf", args: [address] }), refetchInterval: 15000 });
   const busy = tx.state.status === "pending" || tx.state.status === "sent";
   const blocker = owner.address?.toLowerCase() !== address.toLowerCase() ? "Connect this wallet to receive test tokens."
-    : owner.wrongChain ? "Switch to Monad testnet to receive test tokens."
-    : gasAtoms === 0n ? "Get test MON first: minting needs gas." : undefined;
+    : owner.wrongChain ? `Switch to ${chainCopy.network} to receive test tokens.`
+    : gasAtoms === 0n ? `Get ${chainCopy.testGas} first: minting needs gas.` : undefined;
   async function mint(whole: bigint) {
     // The wallet's confirmation prompt cannot appear above an open modal dialog.
     close();

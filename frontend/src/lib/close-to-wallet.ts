@@ -1,9 +1,9 @@
 import type { Abi, Address } from "viem";
 import { engineAbi } from "@/abi/engine";
 import { vaultAbi } from "@/abi/vault";
-import { client } from "./public-client";
-import { readAssets } from "./market-discovery";
-import { ownerTrader } from "./trader";
+import { client } from "@/lib/public-client";
+import { readAssets } from "@/lib/market-discovery";
+import { ownerTrader } from "@/lib/trader";
 
 type SweepCall = { address: Address; abi: Abi; functionName: string; args?: readonly unknown[]; label: string; validate?: (block: bigint) => Promise<void> };
 

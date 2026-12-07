@@ -3,7 +3,8 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useHead } from "@/lib/reads";
-import { WalletButton } from "./wallet";
+import { WalletButton } from "@/components/wallet";
+import { chainCopy, networkLabel } from "@/config/chain";
 import { cx } from "./ui";
 import { BrandImage } from "./brand-image";
 
@@ -20,7 +21,7 @@ function HeadIndicator() {
   const stale = head.data ? Date.now() - head.data.at > 10_000 : false;
   const down = head.isError && !head.data;
   return (
-    <div className="label hidden items-center gap-2 text-fg-3 lg:flex" title="Connection to Monad testnet">
+    <div className="label hidden items-center gap-2 text-fg-3 lg:flex" title={`Connection to ${networkLabel}`}>
       <span
         className={cx(
           "relative h-2 w-2",
@@ -29,7 +30,7 @@ function HeadIndicator() {
         )}
         aria-hidden
       />
-      <span>{down ? "RPC unreachable" : stale ? "RPC lagging" : "Monad testnet"}</span>
+      <span>{down ? "RPC unreachable" : stale ? "RPC lagging" : networkLabel}</span>
     </div>
   );
 }
@@ -81,7 +82,7 @@ export function TestnetStrip() {
       <span className="font-semibold text-signal-text">// Testnet</span>
       <span>Collateral is a test token, not USDC</span>
       <span aria-hidden className="text-line max-md:hidden">/</span>
-      <span>Polymarket + Eros native (Kuru) prices · testnet oracle sandbox</span>
+      <span>Polymarket + Eros native ({chainCopy.venue}) prices · testnet oracle sandbox</span>
       <span aria-hidden className="text-line max-md:hidden">/</span>
       <span>Synthetic risk calibration · dynamic leverage up to 5×</span>
     </div>

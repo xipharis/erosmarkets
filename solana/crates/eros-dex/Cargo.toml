@@ -1,0 +1,24 @@
+[package]
+name = "eros-dex"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+anchor-lang.workspace = true
+eros-math = { path = "../eros-math" }
+bytemuck.workspace = true
+
+[target.'cfg(not(target_os = "solana"))'.dependencies]
+# The publisher prepares the engine's existing signed envelope off-chain (SD-32).
+eros-engine = { path = "../../programs/eros-engine", features = ["no-entrypoint"] }
+sha2 = "=0.10.9"
+
+[dev-dependencies]
+base64 = "=0.22.1"
+serde_json.workspace = true
+
+[lints]
+workspace = true

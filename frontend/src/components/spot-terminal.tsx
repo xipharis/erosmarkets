@@ -21,7 +21,7 @@ import type { KuruTrade } from "@/server/kuru-trades";
 import { OutcomeChart } from "./outcome-chart";
 import { TxFeedback } from "./tx-feedback";
 import { Button, Chip, cx, selectionKeys, Stat } from "./ui";
-import { useOwner } from "./wallet";
+import { useOwner } from "@/components/wallet";
 import styles from "./terminal.module.css";
 
 /**

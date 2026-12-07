@@ -17,6 +17,23 @@ test("streamed RPC limits apply without Content-Length and valid bodies still pa
   await assert.rejects(readRpcBody(make("{")), error => error.status === 400);
 });
 
+test("the Solana indexer proxy bounds uploads like the RPC proxies (EVM audit PA-05, DA-05)", { timeout: 10_000 }, async () => {
+  const { createSolanaIndexerProxy } = await import("../src/server/solana-indexer-proxy.ts");
+  let forwarded = 0;
+  const proxy = createSolanaIndexerProxy({ upstreamUrl: "http://127.0.0.1:1/v1/graphql", fetcher: async () => { forwarded++; return new Response("{}"); } });
+  const headers = { "content-type": "application/json", host: "localhost:3000" };
+  let cancelled = false;
+  const stalled = new ReadableStream({ start(c) { c.enqueue(new TextEncoder().encode("{")); }, cancel() { cancelled = true; } });
+  const r1 = await proxy(new Request("http://localhost:3000/api/solana-indexer", { method: "POST", headers, body: stalled, duplex: "half" }));
+  assert.equal(r1.status, 408);
+  assert.equal(cancelled, true);
+  // No Content-Length: the limit is enforced while streaming, one byte over 64 KiB.
+  const big = new ReadableStream({ start(c) { c.enqueue(new Uint8Array(64 * 1024 + 1).fill(32)); c.close(); } });
+  const r2 = await proxy(new Request("http://localhost:3000/api/solana-indexer", { method: "POST", headers, body: big, duplex: "half" }));
+  assert.equal(r2.status, 413);
+  assert.equal(forwarded, 0);
+});
+
 test("RPC origin checks use the browser's host when Next binds all interfaces", () => {
   const request = (origin, extra = {}) => new Request("http://0.0.0.0:3100/api/rpc", { headers: { host: "localhost:3100", origin, ...extra } });
   assert.equal(isSameOriginRpcRequest(request("http://localhost:3100")), true);

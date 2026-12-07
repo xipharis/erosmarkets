@@ -115,6 +115,8 @@ async function readMakerOrders(chainId: number, engine: string, events: HistoryE
   return { makerOrders: validatedEvents(makerOrders, through), directionsComplete: exhausted && events.every(e => e.kind !== "Fill" || resolved.has(e.id)) };
 }
 
+/** A transaction id: an EVM hash, or on the Solana build (CP12) a base58 signature (64 bytes → 64–88 characters). */
+const TX_ID = process.env.NEXT_PUBLIC_CHAIN === "solana" ? /^[1-9A-HJ-NP-Za-km-z]{64,88}$/ : /^0x[\da-fA-F]{64}$/;
 /** Reject malformed indexed payloads before rendering dates, amounts, prices or totals. */
 export function validatedEvents(events: HistoryEvent[], through: number): HistoryEvent[] {
   const unique = new Map<string, HistoryEvent>();
@@ -122,7 +124,7 @@ export function validatedEvents(events: HistoryEvent[], through: number): Histor
     if (!e || typeof e.id !== "string" || typeof e.kind !== "string" || !Number.isSafeInteger(e.block) || e.block < 0 || e.block > through
       || !Number.isSafeInteger(e.logIndex) || e.logIndex < 0 || !/^\d+$/.test(e.timestamp)
       || !Number.isSafeInteger(Number(e.timestamp)) || Number(e.timestamp) > 8640000000000
-      || !/^0x[\da-fA-F]{64}$/.test(e.txHash)) throw new Error("History returned an invalid event.");
+      || !TX_ID.test(e.txHash)) throw new Error("History returned an invalid event.");
     let p: Record<string, unknown>;
     try { p = JSON.parse(e.payload); } catch { throw new Error("History returned an invalid event payload."); }
     if (!p || typeof p !== "object" || Array.isArray(p)) throw new Error("History returned an invalid event payload.");

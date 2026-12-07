@@ -1,0 +1,872 @@
+{
+ "name": "wind_down_schedule",
+ "about": "Hourly rollovers through a one-day market: at T-12.5h a fully backed order is still admitted; at T-12h the floor invalidates old orders (a stale bid cannot fill) and the floor sweep reconciles; at T-1h only reductions trade (a new bid is rejected, both sides close against each other); at T the scheduled halt.",
+ "listing": {
+  "scheduled_t_secs": 86400
+ },
+ "steps": [
+  {
+   "op": "deposit",
+   "who": 100,
+   "atoms": 100000000000
+  },
+  {
+   "op": "allocate",
+   "who": 100,
+   "atoms": 100000000000,
+   "reserve": 1
+  },
+  {
+   "op": "activate_market"
+  },
+  {
+   "op": "deposit",
+   "who": 1,
+   "atoms": 1000000000
+  },
+  {
+   "op": "allocate",
+   "who": 1,
+   "atoms": 1000000000,
+   "reserve": 0
+  },
+  {
+   "op": "deposit",
+   "who": 2,
+   "atoms": 1000000000
+  },
+  {
+   "op": "allocate",
+   "who": 2,
+   "atoms": 1000000000,
+   "reserve": 0
+  },
+  {
+   "op": "deposit",
+   "who": 3,
+   "atoms": 1000000000
+  },
+  {
+   "op": "allocate",
+   "who": 3,
+   "atoms": 1000000000,
+   "reserve": 0
+  },
+  {
+   "op": "warp",
+   "t": 0,
+   "slot": 2
+  },
+  {
+   "op": "feed",
+   "price": 500
+  },
+  {
+   "op": "sample"
+  },
+  {
+   "op": "warp",
+   "t": 10,
+   "slot": 3
+  },
+  {
+   "op": "feed",
+   "price": 500
+  },
+  {
+   "op": "sample"
+  },
+  {
+   "op": "warp",
+   "t": 20,
+   "slot": 4
+  },
+  {
+   "op": "feed",
+   "price": 500
+  },
+  {
+   "op": "sample"
+  },
+  {
+   "op": "warp",
+   "t": 30,
+   "slot": 5
+  },
+  {
+   "op": "feed",
+   "price": 500
+  },
+  {
+   "op": "sample"
+  },
+  {
+   "op": "warp",
+   "t": 40,
+   "slot": 6
+  },
+  {
+   "op": "feed",
+   "price": 500
+  },
+  {
+   "op": "sample"
+  },
+  {
+   "op": "warp",
+   "t": 50,
+   "slot": 7
+  },
+  {
+   "op": "feed",
+   "price": 500
+  },
+  {
+   "op": "sample"
+  },
+  {
+   "op": "warp",
+   "t": 60,
+   "slot": 8
+  },
+  {
+   "op": "feed",
+   "price": 500
+  },
+  {
+   "op": "sample"
+  },
+  {
+   "op": "place",
+   "who": 2,
+   "kind": 2,
+   "buy": 0,
+   "reduce": 0,
+   "tick": 500,
+   "size": 1000,
+   "max_fills": 4,
+   "expiry": 0
+  },
+  {
+   "op": "place",
+   "who": 1,
+   "kind": 1,
+   "buy": 1,
+   "reduce": 0,
+   "tick": 500,
+   "size": 1000,
+   "max_fills": 4,
+   "expiry": 0
+  },
+  {
+   "op": "place",
+   "who": 3,
+   "kind": 2,
+   "buy": 1,
+   "reduce": 0,
+   "tick": 480,
+   "size": 100,
+   "max_fills": 4,
+   "expiry": 0
+  },
+  {
+   "op": "warp",
+   "t": 800,
+   "slot": 9
+  },
+  {
+   "op": "begin_roll"
+  },
+  {
+   "op": "roll_page",
+   "max": 32
+  },
+  {
+   "op": "finish_roll"
+  },
+  {
+   "op": "warp",
+   "t": 4400,
+   "slot": 10
+  },
+  {
+   "op": "begin_roll"
+  },
+  {
+   "op": "roll_page",
+   "max": 32
+  },
+  {
+   "op": "finish_roll"
+  },
+  {
+   "op": "warp",
+   "t": 8000,
+   "slot": 11
+  },
+  {
+   "op": "begin_roll"
+  },
+  {
+   "op": "roll_page",
+   "max": 32
+  },
+  {
+   "op": "finish_roll"
+  },
+  {
+   "op": "warp",
+   "t": 11600,
+   "slot": 12
+  },
+  {
+   "op": "begin_roll"
+  },
+  {
+   "op": "roll_page",
+   "max": 32
+  },
+  {
+   "op": "finish_roll"
+  },
+  {
+   "op": "warp",
+   "t": 15200,
+   "slot": 13
+  },
+  {
+   "op": "begin_roll"
+  },
+  {
+   "op": "roll_page",
+   "max": 32
+  },
+  {
+   "op": "finish_roll"
+  },
+  {
+   "op": "warp",
+   "t": 18800,
+   "slot": 14
+  },
+  {
+   "op": "begin_roll"
+  },
+  {
+   "op": "roll_page",
+   "max": 32
+  },
+  {
+   "op": "finish_roll"
+  },
+  {
+   "op": "warp",
+   "t": 22400,
+   "slot": 15
+  },
+  {
+   "op": "begin_roll"
+  },
+  {
+   "op": "roll_page",
+   "max": 32
+  },
+  {
+   "op": "finish_roll"
+  },
+  {
+   "op": "warp",
+   "t": 26000,
+   "slot": 16
+  },
+  {
+   "op": "begin_roll"
+  },
+  {
+   "op": "roll_page",
+   "max": 32
+  },
+  {
+   "op": "finish_roll"
+  },
+  {
+   "op": "warp",
+   "t": 29600,
+   "slot": 17
+  },
+  {
+   "op": "begin_roll"
+  },
+  {
+   "op": "roll_page",
+   "max": 32
+  },
+  {
+   "op": "finish_roll"
+  },
+  {
+   "op": "warp",
+   "t": 33200,
+   "slot": 18
+  },
+  {
+   "op": "begin_roll"
+  },
+  {
+   "op": "roll_page",
+   "max": 32
+  },
+  {
+   "op": "finish_roll"
+  },
+  {
+   "op": "warp",
+   "t": 36800,
+   "slot": 19
+  },
+  {
+   "op": "begin_roll"
+  },
+  {
+   "op": "roll_page",
+   "max": 32
+  },
+  {
+   "op": "finish_roll"
+  },
+  {
+   "op": "warp",
+   "t": 40400,
+   "slot": 20
+  },
+  {
+   "op": "begin_roll"
+  },
+  {
+   "op": "roll_page",
+   "max": 32
+  },
+  {
+   "op": "finish_roll"
+  },
+  {
+   "op": "warp",
+   "t": 41400,
+   "slot": 21
+  },
+  {
+   "op": "feed",
+   "price": 500
+  },
+  {
+   "op": "sample"
+  },
+  {
+   "op": "warp",
+   "t": 41410,
+   "slot": 22
+  },
+  {
+   "op": "feed",
+   "price": 500
+  },
+  {
+   "op": "sample"
+  },
+  {
+   "op": "warp",
+   "t": 41420,
+   "slot": 23
+  },
+  {
+   "op": "feed",
+   "price": 500
+  },
+  {
+   "op": "sample"
+  },
+  {
+   "op": "warp",
+   "t": 41430,
+   "slot": 24
+  },
+  {
+   "op": "feed",
+   "price": 500
+  },
+  {
+   "op": "sample"
+  },
+  {
+   "op": "warp",
+   "t": 41440,
+   "slot": 25
+  },
+  {
+   "op": "feed",
+   "price": 500
+  },
+  {
+   "op": "sample"
+  },
+  {
+   "op": "warp",
+   "t": 41450,
+   "slot": 26
+  },
+  {
+   "op": "feed",
+   "price": 500
+  },
+  {
+   "op": "sample"
+  },
+  {
+   "op": "warp",
+   "t": 41460,
+   "slot": 27
+  },
+  {
+   "op": "feed",
+   "price": 500
+  },
+  {
+   "op": "sample"
+  },
+  {
+   "op": "place",
+   "who": 3,
+   "kind": 2,
+   "buy": 1,
+   "reduce": 0,
+   "tick": 470,
+   "size": 10,
+   "max_fills": 4,
+   "expiry": 0
+  },
+  {
+   "op": "warp",
+   "t": 43200,
+   "slot": 28
+  },
+  {
+   "op": "feed",
+   "price": 500
+  },
+  {
+   "op": "sample"
+  },
+  {
+   "op": "warp",
+   "t": 43210,
+   "slot": 29
+  },
+  {
+   "op": "feed",
+   "price": 500
+  },
+  {
+   "op": "sample"
+  },
+  {
+   "op": "warp",
+   "t": 43220,
+   "slot": 30
+  },
+  {
+   "op": "feed",
+   "price": 500
+  },
+  {
+   "op": "sample"
+  },
+  {
+   "op": "warp",
+   "t": 43230,
+   "slot": 31
+  },
+  {
+   "op": "feed",
+   "price": 500
+  },
+  {
+   "op": "sample"
+  },
+  {
+   "op": "warp",
+   "t": 43240,
+   "slot": 32
+  },
+  {
+   "op": "feed",
+   "price": 500
+  },
+  {
+   "op": "sample"
+  },
+  {
+   "op": "warp",
+   "t": 43250,
+   "slot": 33
+  },
+  {
+   "op": "feed",
+   "price": 500
+  },
+  {
+   "op": "sample"
+  },
+  {
+   "op": "warp",
+   "t": 43260,
+   "slot": 34
+  },
+  {
+   "op": "feed",
+   "price": 500
+  },
+  {
+   "op": "sample"
+  },
+  {
+   "op": "floor_sweep",
+   "max": 32
+  },
+  {
+   "op": "place",
+   "who": 1,
+   "kind": 1,
+   "buy": 0,
+   "reduce": 1,
+   "tick": 480,
+   "size": 100,
+   "max_fills": 4,
+   "expiry": 0
+  },
+  {
+   "op": "warp",
+   "t": 44000,
+   "slot": 35
+  },
+  {
+   "op": "begin_roll"
+  },
+  {
+   "op": "roll_page",
+   "max": 32
+  },
+  {
+   "op": "finish_roll"
+  },
+  {
+   "op": "warp",
+   "t": 47600,
+   "slot": 36
+  },
+  {
+   "op": "begin_roll"
+  },
+  {
+   "op": "roll_page",
+   "max": 32
+  },
+  {
+   "op": "finish_roll"
+  },
+  {
+   "op": "warp",
+   "t": 51200,
+   "slot": 37
+  },
+  {
+   "op": "begin_roll"
+  },
+  {
+   "op": "roll_page",
+   "max": 32
+  },
+  {
+   "op": "finish_roll"
+  },
+  {
+   "op": "warp",
+   "t": 54800,
+   "slot": 38
+  },
+  {
+   "op": "begin_roll"
+  },
+  {
+   "op": "roll_page",
+   "max": 32
+  },
+  {
+   "op": "finish_roll"
+  },
+  {
+   "op": "warp",
+   "t": 58400,
+   "slot": 39
+  },
+  {
+   "op": "begin_roll"
+  },
+  {
+   "op": "roll_page",
+   "max": 32
+  },
+  {
+   "op": "finish_roll"
+  },
+  {
+   "op": "warp",
+   "t": 62000,
+   "slot": 40
+  },
+  {
+   "op": "begin_roll"
+  },
+  {
+   "op": "roll_page",
+   "max": 32
+  },
+  {
+   "op": "finish_roll"
+  },
+  {
+   "op": "warp",
+   "t": 65600,
+   "slot": 41
+  },
+  {
+   "op": "begin_roll"
+  },
+  {
+   "op": "roll_page",
+   "max": 32
+  },
+  {
+   "op": "finish_roll"
+  },
+  {
+   "op": "warp",
+   "t": 69200,
+   "slot": 42
+  },
+  {
+   "op": "begin_roll"
+  },
+  {
+   "op": "roll_page",
+   "max": 32
+  },
+  {
+   "op": "finish_roll"
+  },
+  {
+   "op": "warp",
+   "t": 72800,
+   "slot": 43
+  },
+  {
+   "op": "begin_roll"
+  },
+  {
+   "op": "roll_page",
+   "max": 32
+  },
+  {
+   "op": "finish_roll"
+  },
+  {
+   "op": "warp",
+   "t": 76400,
+   "slot": 44
+  },
+  {
+   "op": "begin_roll"
+  },
+  {
+   "op": "roll_page",
+   "max": 32
+  },
+  {
+   "op": "finish_roll"
+  },
+  {
+   "op": "warp",
+   "t": 80000,
+   "slot": 45
+  },
+  {
+   "op": "begin_roll"
+  },
+  {
+   "op": "roll_page",
+   "max": 32
+  },
+  {
+   "op": "finish_roll"
+  },
+  {
+   "op": "warp",
+   "t": 82800,
+   "slot": 46
+  },
+  {
+   "op": "feed",
+   "price": 500
+  },
+  {
+   "op": "sample"
+  },
+  {
+   "op": "warp",
+   "t": 82810,
+   "slot": 47
+  },
+  {
+   "op": "feed",
+   "price": 500
+  },
+  {
+   "op": "sample"
+  },
+  {
+   "op": "warp",
+   "t": 82820,
+   "slot": 48
+  },
+  {
+   "op": "feed",
+   "price": 500
+  },
+  {
+   "op": "sample"
+  },
+  {
+   "op": "warp",
+   "t": 82830,
+   "slot": 49
+  },
+  {
+   "op": "feed",
+   "price": 500
+  },
+  {
+   "op": "sample"
+  },
+  {
+   "op": "warp",
+   "t": 82840,
+   "slot": 50
+  },
+  {
+   "op": "feed",
+   "price": 500
+  },
+  {
+   "op": "sample"
+  },
+  {
+   "op": "warp",
+   "t": 82850,
+   "slot": 51
+  },
+  {
+   "op": "feed",
+   "price": 500
+  },
+  {
+   "op": "sample"
+  },
+  {
+   "op": "warp",
+   "t": 82860,
+   "slot": 52
+  },
+  {
+   "op": "feed",
+   "price": 500
+  },
+  {
+   "op": "sample"
+  },
+  {
+   "op": "place",
+   "who": 3,
+   "kind": 2,
+   "buy": 1,
+   "reduce": 0,
+   "tick": 490,
+   "size": 10,
+   "max_fills": 4,
+   "expiry": 0
+  },
+  {
+   "op": "place",
+   "who": 2,
+   "kind": 2,
+   "buy": 1,
+   "reduce": 1,
+   "tick": 490,
+   "size": 1000,
+   "max_fills": 4,
+   "expiry": 0
+  },
+  {
+   "op": "place",
+   "who": 1,
+   "kind": 1,
+   "buy": 0,
+   "reduce": 1,
+   "tick": 490,
+   "size": 1000,
+   "max_fills": 4,
+   "expiry": 0
+  },
+  {
+   "op": "warp",
+   "t": 83600,
+   "slot": 53
+  },
+  {
+   "op": "begin_roll"
+  },
+  {
+   "op": "roll_page",
+   "max": 32
+  },
+  {
+   "op": "finish_roll"
+  },
+  {
+   "op": "warp",
+   "t": 86400,
+   "slot": 54
+  },
+  {
+   "op": "sched_halt"
+  }
+ ],
+ "expect": [
+  {
+   "step": 124,
+   "ret": "2"
+  },
+  {
+   "step": 191,
+   "ret": "0"
+  },
+  {
+   "acct": 1,
+   "lots": "0",
+   "cash_q": "999990000000000000000000000"
+  },
+  {
+   "acct": 2,
+   "lots": "0",
+   "cash_q": "1000010000000000000000000000"
+  }
+ ]
+}

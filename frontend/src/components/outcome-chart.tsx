@@ -7,6 +7,7 @@ import type { Point } from "@/lib/reads";
 import { priceBridges, priceSegments } from "@/lib/price-chart";
 import { INDEX_CARRY_SECS } from "@/lib/index-carry";
 import { cx } from "./ui";
+import { chainCopy } from "@/config/chain";
 
 const RANGES = [{ label: "1H", seconds: 3600 }, { label: "6H", seconds: 21600 }, { label: "1D", seconds: 86400 }, { label: "ALL", seconds: Infinity }] as const;
 const pct = (v: number) => `${Math.round(v * 100)}%`;
@@ -134,7 +135,7 @@ export function OutcomeChart(p: Props) {
           <g clipPath={`url(#${id}-plot)`}>
             {([["no", model.noSegments, model.noBridges], ["yes", model.yesSegments, model.yesBridges]] as const).map(([o, segments, bridges]) => <g key={o}>
               {bridges.length > 0 && <path d={path(bridges)} fill="none" stroke={`var(--color-${o})`} strokeWidth={2} strokeLinejoin="round" strokeLinecap="round">
-                <title>No valid price: the Kuru book was too thin. Not a tradable price.</title></path>}
+                <title>{`No valid price: the ${chainCopy.venue} book was too thin. Not a tradable price.`}</title></path>}
               <path d={path(segments)} fill="none" stroke={`var(--color-${o})`} strokeWidth={2} strokeLinejoin="round" strokeLinecap="round" />
             </g>)}
             {hovered && <line x1={x(hovered.t)} x2={x(hovered.t)} y1={top} y2={bottom} stroke="var(--color-fg-4)" strokeDasharray="3 3" />}

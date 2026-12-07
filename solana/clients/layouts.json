@@ -1,0 +1,329 @@
+{
+  "accounts": {
+    "bookFixedBytes": 48320,
+    "headerBytes": 48,
+    "observationBytes": 344352,
+    "orderBytes": 88,
+    "reserveBytes": 45152,
+    "rowBytes": 928
+  },
+  "bookMaxFillsOffset": 1,
+  "engineBytes": 9248,
+  "eventCpiTag": [
+    228,
+    69,
+    165,
+    46,
+    81,
+    203,
+    154,
+    29
+  ],
+  "fields": [
+    {
+      "kind": "bytes32",
+      "name": "marketId",
+      "offset": 0
+    },
+    {
+      "kind": "address",
+      "name": "token",
+      "offset": 32
+    },
+    {
+      "kind": "address",
+      "name": "registry",
+      "offset": 64
+    },
+    {
+      "kind": "address",
+      "name": "resolutionAuthority",
+      "offset": 96
+    },
+    {
+      "kind": "address",
+      "name": "monitor",
+      "offset": 128
+    },
+    {
+      "kind": "address",
+      "name": "governance",
+      "offset": 160
+    },
+    {
+      "kind": "bytes32",
+      "name": "sourceHash",
+      "offset": 192
+    },
+    {
+      "kind": "bytes32",
+      "name": "rulesHash",
+      "offset": 224
+    },
+    {
+      "kind": "bytes32",
+      "name": "indexSourceId",
+      "offset": 256
+    },
+    {
+      "kind": "address",
+      "name": "indexSigner",
+      "offset": 288
+    },
+    {
+      "kind": "bytes32",
+      "name": "indexRulesHash",
+      "offset": 320
+    },
+    {
+      "kind": "u64",
+      "name": "scheduledT",
+      "offset": 352
+    },
+    {
+      "kind": "u64",
+      "name": "listedAt",
+      "offset": 360
+    },
+    {
+      "kind": "u64",
+      "name": "captureGraceSecs",
+      "offset": 368
+    },
+    {
+      "kind": "u64",
+      "name": "voidSecs",
+      "offset": 376
+    },
+    {
+      "kind": "u64",
+      "name": "minOrderLots",
+      "offset": 384
+    },
+    {
+      "kind": "u64",
+      "name": "maxOrderLots",
+      "offset": 392
+    },
+    {
+      "kind": "u64",
+      "name": "maxLiqLotsPerSlot",
+      "offset": 400
+    },
+    {
+      "kind": "u256",
+      "name": "fallbackPriceWad",
+      "offset": 408
+    },
+    {
+      "kind": "u256",
+      "name": "deploymentCapX",
+      "offset": 440
+    },
+    {
+      "kind": "u256",
+      "name": "depthNLots",
+      "offset": 472
+    },
+    {
+      "kind": "u256",
+      "name": "maxSpreadWad",
+      "offset": 504
+    },
+    {
+      "kind": "u256",
+      "name": "bootstrapBandWad",
+      "offset": 536
+    },
+    {
+      "kind": "u32",
+      "name": "maxTraders",
+      "offset": 568
+    },
+    {
+      "kind": "u8",
+      "name": "fallbackListed",
+      "offset": 572
+    },
+    {
+      "kind": "u8",
+      "name": "template",
+      "offset": 573
+    },
+    {
+      "kind": "u8",
+      "name": "fundingEnabled",
+      "offset": 574
+    }
+  ],
+  "listingBytes": 576,
+  "listingOffset": 1832,
+  "oracleListingText": {
+    "listingArgsLen": 462,
+    "marketTextHeader": 77,
+    "sample": {
+      "allowList": [
+        "a.example",
+        "b.example"
+      ],
+      "claimTemplate": "Claim {{QUESTION}} {{OUTCOME}}",
+      "feedUrlParam": "42",
+      "feedUrlTemplate": "https://feed.example/v1?id={id}",
+      "packPrefixHex": "0000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000002000000057696c6c207468652073616d706c6520636c6f73652061626f766520302e353f3a000000594553206966207468652073616d706c6527732066696e616c2076616c7565206578636565647320302e353b206f7468657277697365204e4f2e1e000000436c61696d207b7b5155455354494f4e7d7d207b7b4f5554434f4d457d7d0200000009000000612e6578616d706c6509000000622e6578616d706c651f00000068747470733a2f2f666565642e6578616d706c652f76313f69643d7b69647d0200000034320000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
+      "question": "Will the sample close above 0.5?",
+      "rules": "YES if the sample's final value exceeds 0.5; otherwise NO."
+    }
+  },
+  "order": {
+    "accountEpoch": 40,
+    "buyFlag": 1,
+    "expirySlot": 48,
+    "flags": 14,
+    "generation": 15,
+    "liveFlag": 4,
+    "marketEpoch": 32,
+    "owner": 0,
+    "reduceOnlyFlag": 2,
+    "reduceVersion": 24,
+    "size": 16,
+    "slotBits": 24,
+    "slotMask": 16777215,
+    "tick": 12
+  },
+  "serviceFields": [
+    {
+      "kind": "u64",
+      "name": "participants",
+      "offset": 8
+    },
+    {
+      "kind": "u64",
+      "name": "marketOrderEpoch",
+      "offset": 24
+    },
+    {
+      "kind": "u64",
+      "name": "cursor",
+      "offset": 32
+    },
+    {
+      "kind": "u64",
+      "name": "sweepCount",
+      "offset": 40
+    },
+    {
+      "kind": "u64",
+      "name": "lastEconomicTime",
+      "offset": 80
+    },
+    {
+      "kind": "u64",
+      "name": "epochId",
+      "offset": 616
+    },
+    {
+      "kind": "u64",
+      "name": "epochEnd",
+      "offset": 632
+    },
+    {
+      "kind": "u8",
+      "name": "work",
+      "offset": 792
+    },
+    {
+      "kind": "u8",
+      "name": "halted",
+      "offset": 794
+    },
+    {
+      "kind": "u64",
+      "name": "sourceLastSequence",
+      "offset": 1560
+    },
+    {
+      "kind": "u64",
+      "name": "sourceLastObservedAt",
+      "offset": 1568
+    },
+    {
+      "kind": "u8",
+      "name": "sourceConfigured",
+      "offset": 1592
+    },
+    {
+      "kind": "u8",
+      "name": "active",
+      "offset": 793
+    },
+    {
+      "kind": "u8",
+      "name": "claimsEnabled",
+      "offset": 796
+    },
+    {
+      "kind": "u8",
+      "name": "fundingFeatureEnabled",
+      "offset": 798
+    },
+    {
+      "kind": "u256",
+      "name": "oiAllLots",
+      "offset": 296
+    },
+    {
+      "kind": "u256",
+      "name": "reserveCapBaseQ",
+      "offset": 264
+    },
+    {
+      "kind": "i128",
+      "name": "reserveLots",
+      "offset": 120
+    },
+    {
+      "kind": "i256",
+      "name": "reserveCashQ",
+      "offset": 136
+    },
+    {
+      "kind": "u64",
+      "name": "epochStart",
+      "offset": 624
+    },
+    {
+      "kind": "i256",
+      "name": "epochRate",
+      "offset": 656
+    },
+    {
+      "kind": "u8",
+      "name": "epochStopped",
+      "offset": 688
+    },
+    {
+      "kind": "u256",
+      "name": "tariffHazard0WadPerDay",
+      "offset": 696
+    },
+    {
+      "kind": "u256",
+      "name": "tariffHazard1WadPerDay",
+      "offset": 728
+    },
+    {
+      "kind": "u256",
+      "name": "tariffLoadWad",
+      "offset": 760
+    }
+  ],
+  "traderAccountEpochOffset": 416,
+  "traderClaimedOffset": 920,
+  "traderPositionVersionOffset": 424,
+  "venueAssertionId": {
+    "idHex": "371e0feb04289466b10f477ebdacbfcab715725f41cf199645c9dfe44c9b844f",
+    "marketIdHex": "1313131313131313131313131313131313131313131313131313131313131313",
+    "nonce": 2,
+    "payer": "US517G5965aydkZ46HS38QLi7UQiSojurfbQfKCELFx"
+  }
+}

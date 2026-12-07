@@ -7,7 +7,7 @@ This folder is the plan for porting the whole Eros Markets (EventPerp) project f
 | File | Purpose |
 |---|---|
 | [`STATUS.md`](STATUS.md) | Checkpoint status table and the turn log. Update it at the end of every turn. |
-| [`TESTING.md`](TESTING.md) | The standing regression suite, run at the end of every checkpoint, and the browser-check protocol. |
+| [`TESTING.md`](TESTING.md) | The standing regression suite, run at the end of every checkpoint, and the browser-check protocol (used only when the frontend's inputs change). |
 | [`CP00-ground-rules-and-toolchain.md`](CP00-ground-rules-and-toolchain.md) | Branch, workspace layout, pinned toolchain, new `CLAUDE.md` |
 | [`CP01-inventory-and-mapping.md`](CP01-inventory-and-mapping.md) | Map every EVM contract and function to its Solana equivalent; spec-delta log |
 | [`CP02-math-kernel.md`](CP02-math-kernel.md) | `eros-math`: the pure math kernel in Rust |
@@ -33,7 +33,7 @@ Two more files, `MAPPING.md` and `SPEC_DELTAS.md`, are created in CP01. Every la
 2. **Clusters.** Tests run on LiteSVM and a local validator; the hosted target is **Solana devnet**. Mainnet is **not** authorized.
 3. **Native market.** It is rebuilt on a Solana order-book DEX in place of Kuru (CP08).
 4. **Resolution.**
-   - **L1 automated resolution stays on Chainlink CRE.** CRE has a Solana Write capability, which delivers reports through the Keystone Forwarder program on devnet and mainnet. CRE can't read Solana or trigger on Solana logs yet, so the existing listener service (`oracle/workflows/listen`) polls program events and passes request data into the workflow. The program re-verifies that data on-chain.
+   - **L1 automated resolution stays on Chainlink CRE.** The listener (`oracle/workflows/listen`) polls finalized program events and passes request data into the HTTP-triggered workflow. CP10 uses the SDK's finalized single-account reads to authenticate the registry data and Solana Write to deliver the report through the forwarder; the program re-verifies it on-chain. The pinned local simulator supports these single-account reads, but not the batch method (SD-41). Local simulation and production DON delivery are separate checks; production credentials remain required.
    - **UMA OOv3 and the DVM are replaced by an Eros-native optimistic assertion venue** (`eros-venue`). It keeps the `IAssertionVenue` surface and the ErosSandboxOracle semantics: bond, liveness window, dispute, then an arbiter decides. The arbiter is the committee/owner multisig.
    - **AI panel and committee results use ed25519 signatures** checked through the Ed25519 precompile, in place of EIP-712/ECDSA.
    - The trust change (from a UMA token-holder vote to an Eros arbiter) is logged in `SPEC_DELTAS.md`.
@@ -74,5 +74,5 @@ CP09 → CP10, CP11, CP12 → CP13 → CP14 → CP15
 1. `git fetch`. Check that the tree is clean, then fast-forward `port/solana`. Read `STATUS.md`, especially the last turn-log entry.
 2. Read the checkpoint file, then the spec sections and repo paths it lists under **Inputs**.
 3. Write the checkpoint's workflow tests first. Make them fail for the right reason, then implement.
-4. Run that checkpoint's **Exit criteria**, then the standing suite from `TESTING.md`, including the browser check.
-5. Update `STATUS.md` (status plus a turn-log entry). Update `MAPPING.md` and `SPEC_DELTAS.md` if anything changed. Commit, push, stop, and report to the human.
+4. Run that checkpoint's **Exit criteria**, then the standing suite from `TESTING.md`. Run the browser check only when the change can affect what the browser shows (R12); any "R12 Journey A" in a checkpoint's exit criteria applies only then.
+5. Update `STATUS.md` (status plus a turn-log entry). Update `MAPPING.md` and `SPEC_DELTAS.md` if anything changed. Stop and report to the human. Commit and push only when the human asks, using the identity and dates they give for that commit.

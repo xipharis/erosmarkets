@@ -20,6 +20,7 @@ import { verifiedProfile } from "@/lib/capabilities";
 import { sideMarginAt } from "@/lib/margin-lens";
 import { requiredCollateralQ, qToAtomsCeil } from "@/lib/required-collateral";
 import { fundingPlan } from "@/lib/funds";
+import { useCollateralTopUp } from "@/lib/collateral-topup";
 import { allocationBlocker, validateAllocation } from "@/lib/allocation-guard";
 import { atomsToUsdc } from "@/lib/units";
 import { qToMoney } from "@/lib/units";
@@ -29,9 +30,9 @@ import { lotsToClaims, parseClaimsToLots, parsePriceToTick } from "@/lib/units";
 import { FieldError, useFieldErrors } from "./feedback";
 import { TxFeedback } from "./tx-feedback";
 import { Check, ChevronDown } from "lucide-react";
-import { useLoginAction, useOwner } from "./wallet";
+import { useLoginAction, useOwner } from "@/components/wallet";
 import { useSwitchChain } from "wagmi";
-import { chain } from "@/config/chain";
+import { chain, chainCopy } from "@/config/chain";
 import { marketByEngine } from "@/config/deployment";
 import { Button, Row, cx, selectionKeys } from "./ui";
 
@@ -156,26 +157,43 @@ export function Ticket({ engine, market, trader, intent, bookPrice, levels, read
   });
   const profile = market ? verifiedProfile(market.profile.profileHash, market.listing.template, market.listing.deploymentCapX) : undefined;
   const markTick = markLive ? Number(market!.risk.markWad / 10n ** 15n) : 0;
+  const marketCashAtoms = cashQ > 0n ? cashQ / 10n ** 18n : 0n;
+  // Solana build: the engine itself says how much collateral the order needs (a simulation of adding it, then the
+  // order preview), for a first leveraged trade and for adding to a position past what its collateral admits. The
+  // EVM build's hook is inert and the MarginLens/rejection path below is unchanged.
+  const shortOfMargin = !fresh && !reducing && !!preview.data && parsed.ok
+    && (preview.data.rejection === 8 || (preview.data.rejection === 0 && preview.data.acceptedCapLots < parsed.lots));
+  const topUp = useCollateralTopUp({
+    enabled: !reduceOnly && !archived && !readUnavailable && !!trader && (fresh ? openLeverage > 1 && markLive : shortOfMargin),
+    engine, owner: owner.address, traderId, participants: market?.participants, block: market?.block,
+    order: parsed.ok ? { lots: parsed.lots, tick: parsed.tick, isBuy: side === "buy" } : undefined,
+    fresh, leverage: openLeverage, markWad: markLive ? market!.risk.markWad : undefined, marketCashAtoms,
+    free: trader?.free, wallet: trader?.wallet,
+  });
+  const topUpAdd = topUp.data?.kind === "add" ? topUp.data : undefined;
+  // The Solana estimate simulates the trader's own accounts, so a logged-out leveraged ticket has nothing to compute.
+  const estimateNeedsLogin = topUp.supported && fresh && openLeverage > 1 && !trader;
   const margin = useQuery({
     queryKey: ["side-margin", engine, side, dParsed.ok ? dParsed.lots.toString() : "", markTick, market?.block.toString()],
-    enabled: fresh && openLeverage > 1 && markTick > 0 && markTick < 1000 && !!profile && dParsed.ok && !readUnavailable,
+    enabled: !topUp.supported && fresh && openLeverage > 1 && markTick > 0 && markTick < 1000 && !!profile && dParsed.ok && !readUnavailable,
     queryFn: () => sideMarginAt(dParsed.ok ? dParsed.lots : 1n, side === "buy", markTick, market!.risk.secsToT, market!.risk.asOfTime, profile!, market!.block),
     staleTime: 3500, retry: false,
   });
   // Collateral this order needs in the market. Leveraged requirements carry a 1% margin for time and rounding.
   let requiredAtoms: bigint | undefined;
-  if (fresh && parsed.ok) try {
+  if (fresh && parsed.ok && topUp.supported && openLeverage > 1) requiredAtoms = topUpAdd?.requiredAtoms;
+  else if (fresh && parsed.ok) try {
     const imQ = openLeverage === 1 ? undefined : margin.data?.imQ;
     if (openLeverage === 1 || imQ !== undefined) {
       const need = qToAtomsCeil(requiredCollateralQ({ lots: parsed.lots, tick: parsed.tick, isBuy: side === "buy", leverage: openLeverage, markWad: markLive ? market!.risk.markWad : undefined, imQ }));
       requiredAtoms = openLeverage === 1 ? need : need + (need + 99n) / 100n;
     }
   } catch { /* Incomplete input. */ }
-  const marketCashAtoms = cashQ > 0n ? cashQ / 10n ** 18n : 0n;
   // Funding short of an existing position's margin is read from the contract preview instead.
   const previewShortfall = !fresh && preview.data?.rejection === 8 && preview.data.requiredImQ > preview.data.eMinQ
     ? qToAtomsCeil(preview.data.requiredImQ - preview.data.eMinQ) * 101n / 100n + 1n : 0n;
-  const shortfall = fresh ? (requiredAtoms !== undefined && requiredAtoms > marketCashAtoms ? requiredAtoms - marketCashAtoms : 0n) : previewShortfall;
+  const shortfall = topUp.supported && (fresh ? openLeverage > 1 : shortOfMargin) ? topUpAdd?.atoms ?? 0n
+    : fresh ? (requiredAtoms !== undefined && requiredAtoms > marketCashAtoms ? requiredAtoms - marketCashAtoms : 0n) : previewShortfall;
   const fundable = !!trader && trader.wallet + trader.free >= shortfall;
   const fundingBlocked = shortfall > 0n && market ? allocationBlocker(market) : undefined;
   const symbol = trader?.assets.symbol ?? "tUSDC";
@@ -187,7 +205,7 @@ export function Ticket({ engine, market, trader, intent, bookPrice, levels, read
   const ackKey = `${engine}:${shortfall}:${sizeLots}:${openLeverage}`;
   const acknowledged = ack === ackKey;
   const maximum = useMaxOrder({ engine, owner: owner.address, market, trader, tick: priceTick,
-    isBuy: side === "buy", reduceOnly, unavailable: readUnavailable, inputRevision });
+    isBuy: side === "buy", reduceOnly, unavailable: readUnavailable, inputRevision, cashDriftsPerRead: topUp.supported });
 
   function chooseIntent(next: TradeIntent) {
     if (next.outcome !== tradeIntent.outcome) {
@@ -215,12 +233,15 @@ export function Ticket({ engine, market, trader, intent, bookPrice, levels, read
               : !parsed.ok
                 ? parsed.error || "Enter price and size"
                 : expiryError ? expiryError
-                : fresh && requiredAtoms === undefined ? (margin.isError ? "Margin estimate unavailable" : "Checking collateral…")
+                : topUp.data?.kind === "wallet" ? `Not enough ${symbol} in your wallet for this size`
+                : topUp.data?.kind === "refused" ? REJECT[topUp.data.rejection] || "Order cannot be admitted"
+                : fresh && requiredAtoms === undefined ? (margin.isError || topUp.isError ? "Collateral estimate unavailable" : "Checking collateral…")
+                : shortOfMargin && topUp.supported && !topUpAdd ? (topUp.isError ? "Collateral estimate unavailable" : "Checking collateral…")
                 : shortfall > 0n && trader && !fundable ? `Needs ${atomsToUsdc(shortfall)} ${symbol} · wallet has ${atomsToUsdc(trader.wallet + trader.free)}`
                 : fundingBlocked ? fundingBlocked
                 : shortfall > 0n && !acknowledged ? "Confirm the collateral above"
                 // An unfunded account has no preview; funding happens first and the order re-checks admission.
-                : shortfall > 0n && (traderId === 0 || preview.data?.rejection === 8) ? null
+                : shortfall > 0n && (traderId === 0 || preview.data?.rejection === 8 || (topUp.supported && shortOfMargin)) ? null
                 : traderId === 0 ? "Enter a size to fund this market"
                 : preview.isError ? "Order preview unavailable"
                 : !preview.data || !dParsed.ok || parsed.tick !== dParsed.tick || parsed.lots !== dParsed.lots ? "Checking order…"
@@ -242,7 +263,9 @@ export function Ticket({ engine, market, trader, intent, bookPrice, levels, read
       if (max >= want) return;
       setSize(lotsToClaims(max));
       setClampNote(`${x}× would be ${lotsToClaims(want)} claims; the engine admits up to ${lotsToClaims(max)} at this price (margin rises with size).`);
-    });
+      // Solana: searched up to the wanted size, so the result is exact (log2(want) previews), never a partial search
+      // that leaves an unadmittable target for the collateral top-up to dilute.
+    }, topUp.supported ? { maxLots: want, maxCalls: 64 } : undefined);
   }, [targetLeverage, inputRevision]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Nothing tradable to show yet: data still loading, reads down, or the market waking up.
@@ -427,7 +450,7 @@ export function Ticket({ engine, market, trader, intent, bookPrice, levels, read
           </div>
           {fresh && <div className="flex items-baseline justify-between gap-3 rounded-md bg-panel px-3 py-2.5" aria-live="polite">
             <span className="label text-fg-3">Collateral needed</span>
-            <span className="text-right text-sm tnum text-fg">{requiredAtoms === undefined ? (parsed.ok ? (margin.isError ? "Unavailable" : "Calculating…") : "Enter a size")
+            <span className="text-right text-sm tnum text-fg">{requiredAtoms === undefined ? (parsed.ok ? (estimateNeedsLogin ? "Log in to see the amount" : margin.isError || topUp.isError ? "Unavailable" : topUp.data?.kind === "wallet" ? "More than your wallet holds" : "Calculating…") : "Enter a size")
               : <>{atomsToUsdc(requiredAtoms)} {symbol}{!owner.connected
                 ? <span className="block text-xs text-fg-3">Comes from your wallet when you trade</span>
                 : shortfall > 0n && <span className="block text-xs text-fg-3">{marketCashAtoms > 0n ? `${atomsToUsdc(marketCashAtoms)} already in this market · ` : ""}{atomsToUsdc(shortfall)} from your wallet</span>}</>}</span>
@@ -489,7 +512,7 @@ export function Ticket({ engine, market, trader, intent, bookPrice, levels, read
           </Button>
         ) : owner.wrongChain ? (
           <Button variant="secondary" size="lg" onClick={() => switchChain({ chainId: chain.id })}>
-            Switch to Monad testnet
+            Switch to {chainCopy.network}
           </Button>
         ) : (
           <Button variant={side === "buy" ? "bid" : "ask"} size="lg" arrow disabled={!!blocker || tx.state.status === "pending" || tx.state.status === "sent"} onClick={submit}>

@@ -3,6 +3,7 @@ import { delegatedEngines } from "@/server/policy";
 import { db } from "@/server/store";
 export const runtime = "nodejs";
 export async function GET(request: Request) {
+  if (process.env.NEXT_PUBLIC_CHAIN === "solana") return (await import("@/server/solana-delegation")).solanaPermissionsGET(request);
   const modes = ["trade", "protect"] as const;
   if (!modes.some(configured)) return Response.json({ configured: false, modes: [] });
   try {

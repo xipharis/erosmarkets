@@ -1,0 +1,40 @@
+# CP14: hosted Solana DEVNET services for one market (Render web service; render.yaml eros-solana-devnet).
+#   docker build -f solana/Dockerfile.devnet .
+# Runs solana/scripts/devnet/render-start.sh: RPC router, indexer (GraphQL on $PORT), spot maker + crank, index publisher,
+# market-ops. Keys and configs come from Render secret files, RPC URLs from environment variables; the disk at /app/tmp
+# holds journals and the index. The Monad worker and its Dockerfile are separate and unchanged.
+FROM --platform=linux/amd64 oven/bun:1.3.13-debian@sha256:550178b0d9fefc73c8758eb1ee9bb7eff90747ba1008d80a5bb76695b3fd9265 AS bun
+
+FROM --platform=linux/amd64 node:24.21.0-bookworm-slim@sha256:51b1100cc2a83d370c6a60952e3f2989c8a43159d0e38586e090f3b3326efefd
+RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates tar && rm -rf /var/lib/apt/lists/*
+COPY --from=bun /usr/local/bin/bun /usr/local/bin/bun
+WORKDIR /app
+
+# Local file dependencies first.
+COPY solana/clients solana/clients
+COPY packages/chain packages/chain
+COPY packages/solana-tx packages/solana-tx
+RUN npm ci --prefix solana/clients --ignore-scripts --no-audit --no-fund && npm run build --prefix solana/clients \
+ && npm ci --prefix packages/chain --ignore-scripts --no-audit --no-fund && npm run build --prefix packages/chain \
+ && npm ci --prefix packages/solana-tx --ignore-scripts --no-audit --no-fund && npm run build --prefix packages/solana-tx
+# market-ops (oracle workspace, run with tsx), pricefeed (spot maker, publisher), devnet router, indexer.
+COPY oracle/package.json oracle/bun.lock oracle/
+COPY oracle/packages oracle/packages
+COPY oracle/services oracle/services
+COPY oracle/e2e/package.json oracle/e2e/
+COPY oracle/workflows/listen/package.json oracle/workflows/listen/
+RUN cd oracle && bun install --frozen-lockfile --ignore-scripts
+COPY packages/pricefeed/package.json packages/pricefeed/package-lock.json packages/pricefeed/
+RUN npm ci --prefix packages/pricefeed --no-audit --no-fund
+COPY solana/scripts/devnet/package.json solana/scripts/devnet/package-lock.json solana/scripts/devnet/
+RUN npm ci --prefix solana/scripts/devnet --ignore-scripts --no-audit --no-fund
+COPY solana/indexer/package.json solana/indexer/package-lock.json solana/indexer/
+RUN npm ci --prefix solana/indexer --ignore-scripts --no-audit --no-fund
+
+COPY . .
+RUN npm run build --prefix packages/pricefeed
+# The disk mounts at /app/tmp: the image holds no private state.
+RUN test ! -e tmp && mkdir -p tmp && grep -qx '/tmp/' .gitignore
+
+ENV EROS_CONTAINER_MODE=1
+CMD ["bash", "solana/scripts/devnet/render-start.sh"]
