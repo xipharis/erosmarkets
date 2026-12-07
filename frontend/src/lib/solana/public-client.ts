@@ -111,6 +111,8 @@ const methods: Record<string, unknown> = {
     return settled.map((r) => (r.status === "fulfilled" ? { status: "success", result: r.value } : { status: "failure", error: r.reason }));
   },
   getBlock,
+  /** The address's SOL balance in lamports (the gas token's smallest unit, as wei is on EVM). */
+  getBalance: async ({ address: owner }: { address: string }) => BigInt((await rpc.getBalance(address(owner), { commitment: "confirmed" }).send()).value),
   getBlockNumber: async () => (await getBlock()).number,
   getChainId: async () => chain.id,
 };

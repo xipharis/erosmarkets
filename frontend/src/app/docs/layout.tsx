@@ -1,5 +1,5 @@
 import "katex/dist/katex.min.css";
-import { DOC_GROUPS, docHref } from "./_content";
+import { DOC_GROUPS, docHref } from "@/app/docs/_content";
 import { DocsNav } from "./docs-nav";
 
 const groups = DOC_GROUPS.map((g) => ({ title: g.title, pages: g.pages.map((p) => ({ href: docHref(p.slug), title: p.title })) }));

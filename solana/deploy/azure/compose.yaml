@@ -1,0 +1,47 @@
+# CP14: the hosted devnet stack on one Azure VM (owner, 2026-12-07). Run from the repository root on the VM:
+#   docker compose --env-file /srv/eros/env/app.build.env -f solana/deploy/azure/compose.yaml up -d --build
+# Host paths (the VM's data disk at /srv/eros, never in the repository):
+#   /srv/eros/data      persistent state: journals, index, logs (the container's /app/tmp)
+#   /srv/eros/secrets   service keys and configs from render-secrets.ts (read-only)
+#   /srv/eros/secrets-app/faucet-payer.json   the devnet faucet fee payer (read-only)
+#   /srv/eros/app-var   the app's own state (price history, resolution events)
+#   /srv/eros/env       services.env (SOLANA_NATIVE_RPC, SOLANA_HISTORY_RPC), app.env (Privy secrets) and app.build.env (public build values)
+# Host networking, as on the owner's Mac: the RPC router (18999) and the indexer (10000) are reached on 127.0.0.1;
+# the VM's network security group admits only 22, 80 and 443, and Caddy serves the app on 443.
+services:
+  services:
+    build: { context: ../../.., dockerfile: solana/Dockerfile.devnet }
+    image: eros-devnet-services
+    network_mode: host
+    restart: unless-stopped
+    env_file: /srv/eros/env/services.env
+    environment: { PORT: "10000" }
+    volumes:
+      - /srv/eros/data:/app/tmp
+      - /srv/eros/secrets:/etc/secrets:ro
+    stop_grace_period: 30s
+  app:
+    build:
+      context: ../../..
+      dockerfile: solana/Dockerfile.devnet-app
+      args:
+        NEXT_PUBLIC_PRIVY_APP_ID: ${NEXT_PUBLIC_PRIVY_APP_ID:?set in /srv/eros/env/app.build.env}
+        NEXT_PUBLIC_INDEXER_DEPLOYMENT: ${NEXT_PUBLIC_INDEXER_DEPLOYMENT:?set in /srv/eros/env/app.build.env}
+    image: eros-devnet-app
+    network_mode: host
+    restart: unless-stopped
+    env_file: /srv/eros/env/app.env
+    environment:
+      SOLANA_RPC_URL: http://127.0.0.1:18999
+      SOLANA_NATIVE_RPC: http://127.0.0.1:18999
+      SOLANA_INDEXER_URL: http://127.0.0.1:10000/v1/graphql
+      SOLANA_NATIVE_MANIFEST: /app/tmp/devnet/devnet/native-dex.json
+      SOLANA_DEVNET_FAUCET_KEYPAIR: /run/eros/faucet-payer.json
+      PRICE_HISTORY_DIR: /app/var/price-history
+      RESOLUTION_EVENTS_DIR: /app/var/resolution-events
+      AUTOMATION_DB: /app/var/automation.sqlite
+    volumes:
+      - /srv/eros/secrets/native-dex.json:/app/tmp/devnet/devnet/native-dex.json:ro
+      - /srv/eros/secrets-app/faucet-payer.json:/run/eros/faucet-payer.json:ro
+      - /srv/eros/app-var:/app/var
+    depends_on: [services]

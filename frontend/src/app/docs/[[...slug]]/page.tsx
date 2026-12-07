@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { DOC_PAGES, docHref } from "../_content";
+import { DOC_PAGES, docHref } from "@/app/docs/_content";
 
 type Params = { params: Promise<{ slug?: string[] }> };
 

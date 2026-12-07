@@ -30,4 +30,7 @@ export const chainCopy = { network: networkLabel, gas: "SOL", testGas: "test SOL
   gasFaucetName: "Solana faucet", builtOn: "Solana",
   contracts: "programs", networkDetail: `${networkLabel} (genesis ${manifest.genesisHash.slice(0, 8)}…)`, explorerHost: "explorer.solana.com",
   // No measured SOL amount for a first trade is recorded, so no figure is shown.
-  firstTradeGas: "", mainnetGasNote: "Mainnet SOL cannot pay devnet or local test fees." };
+  firstTradeGas: "", mainnetGasNote: "Mainnet SOL cannot pay devnet or local test fees.",
+  // A first funded perp trade measured 0.00355 SOL on devnet (2026-12-07: deposit 0.000623 and allocate 0.002922, both
+  // mostly rent for the vault account and market entry, plus a 0.000005 order); 0.01 SOL leaves about 3× room.
+  gasDecimals: 9, gasReady: 10_000_000n };

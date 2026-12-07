@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useQueries, useQuery } from "@tanstack/react-query";
 import { useSwitchChain } from "wagmi";
-import { formatEther, type Address } from "viem";
+import { formatUnits, type Address } from "viem";
 import { ArrowRight, Check } from "lucide-react";
 import { chainCopy, chain } from "@/config/chain";
 import { isSpotOnly } from "@/config/native";
@@ -18,7 +18,6 @@ import { Button, cx } from "./ui";
 import { TxFeedback } from "./tx-feedback";
 
 const faucetAbi = [{ type: "function", name: "mint", stateMutability: "nonpayable", inputs: [{ name: "to", type: "address" }, { name: "amount", type: "uint256" }], outputs: [] }] as const;
-const GAS_READY_WEI = 2n * 10n ** 17n; // 0.2 MON covers a first funded trade with room to spare.
 
 type Step = { title: string; done: boolean; summary?: string; body: React.ReactNode };
 
@@ -50,7 +49,7 @@ export function StartJourney() {
     queryFn: () => client.getBalance({ address: owner.address! }) });
 
   const loggedIn = owner.connected && !owner.wrongChain;
-  const gasReady = loggedIn && gas.data !== undefined && gas.data >= GAS_READY_WEI;
+  const gasReady = loggedIn && gas.data !== undefined && gas.data >= chainCopy.gasReady;
   const usdcReady = gasReady && !!t && t.wallet + t.free + (t.account?.preview.cashQ ?? 0n) / 10n ** 18n >= 1_000000n;
   const funded = usdcReady && !!t?.traderId;
   const trading = funded && !!t?.account && t.account.preview.positionLots !== 0n;
@@ -69,15 +68,15 @@ export function StartJourney() {
     },
     {
       title: `Get ${chainCopy.testGas} for gas`, done: gasReady,
-      summary: gas.data !== undefined ? `${Number(formatEther(gas.data)).toFixed(2)} ${chainCopy.gas} for gas` : undefined,
+      summary: gas.data !== undefined ? `${Number(formatUnits(gas.data, chainCopy.gasDecimals)).toFixed(2)} ${chainCopy.gas} for gas` : undefined,
       body: <>
         <p>Every transaction on {chainCopy.builtOn} needs a little {chainCopy.gas}. {chainCopy.testGas[0].toUpperCase() + chainCopy.testGas.slice(1)} is free: paste your address into the {chainCopy.gasFaucetName}, then come back. This step ticks itself when it arrives.</p>
         {owner.address && <p className="break-all rounded-md bg-panel px-3 py-2 tnum text-fg">{owner.address}</p>}
         <div className="flex flex-wrap items-center gap-3">
-          <ActionLink href="https://faucet.monad.xyz/" external>Open the {chainCopy.gasFaucetName}</ActionLink>
+          {chainCopy.gasFaucetUrl && <ActionLink href={chainCopy.gasFaucetUrl} external>Open the {chainCopy.gasFaucetName}</ActionLink>}
           {owner.address && <Button variant="ghost" onClick={() => { void navigator.clipboard?.writeText(owner.address!); }}>Copy address</Button>}
         </div>
-        <p className="text-fg-3">Balance now: {gas.data !== undefined ? `${Number(formatEther(gas.data)).toFixed(3)} ${chainCopy.gas}` : "reading…"} · needs 0.2</p>
+        <p className="text-fg-3">Balance now: {gas.data !== undefined ? `${Number(formatUnits(gas.data, chainCopy.gasDecimals)).toFixed(3)} ${chainCopy.gas}` : "reading…"} · needs {formatUnits(chainCopy.gasReady, chainCopy.gasDecimals)}</p>
       </>,
     },
     {

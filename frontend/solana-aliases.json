@@ -17,5 +17,6 @@
   "@/lib/native": "src/lib/solana/native.ts",
   "@/lib/spot": "src/lib/solana/spot.ts",
   "@/components/spot-terminal": "src/components/solana/spot-terminal.tsx",
-  "@/lib/collateral-topup": "src/lib/solana/collateral-topup.ts"
+  "@/lib/collateral-topup": "src/lib/solana/collateral-topup.ts",
+  "@/app/docs/_content": "src/app/docs/_content/solana/index.ts"
 }

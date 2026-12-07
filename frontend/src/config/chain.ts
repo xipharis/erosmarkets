@@ -24,7 +24,9 @@ export const networkLabel = "Monad testnet";
 export const chainCopy = { network: "Monad testnet", gas: "MON", testGas: "test MON", testnetGas: "testnet MON", venue: "Kuru",
   gasFaucetUrl: "https://faucet.monad.xyz/" as string | undefined, gasFaucetName: "Monad faucet", builtOn: "Monad",
   contracts: "contracts", networkDetail: "Monad testnet (chain ID 10143)", explorerHost: "testnet.monadscan.com",
-  firstTradeGas: " 0.2 MON covers a first funded trade.", mainnetGasNote: "Mainnet MON cannot pay testnet gas." };
+  firstTradeGas: " 0.2 MON covers a first funded trade.", mainnetGasNote: "Mainnet MON cannot pay testnet gas.",
+  /** The gas token's decimals, and the balance the Start page treats as enough for a first funded trade. */
+  gasDecimals: 18, gasReady: 2n * 10n ** 17n };
 export const LOG_BLOCK_CAP = 100n;
 /** Contract state can be read at a past block (archive `eth_call`). */
 export const readsPastState = true;
