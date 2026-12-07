@@ -80,6 +80,20 @@ export class SolanaPublisherJournal {
   records(): PublicationPacket[] {
     return this.db.prepare('SELECT id,packet,digest,signature,source_ms AS sourceMs,evidence,evidence_hash AS evidenceHash,state FROM packets ORDER BY rowid').all() as PublicationPacket[];
   }
+  /** CP14 (owner, 2026-12-07, option A): bounded disk. Deletes settled packets (finalized, expired, failed) whose source
+   *  time is older than `keepMs`, examining at most the oldest `limit` rows per call. Never the active packet, the latest packet or the latest
+   *  finalized packet, which are all a restart reads (with the publisher row, kept). Freed pages are reused, so the file
+   *  stops growing rather than shrinking. Returns the number deleted. */
+  pruneSettled(keepMs: bigint, nowMs: bigint, limit = 200): number {
+    const cutoff = nowMs - keepMs;
+    if (keepMs <= 0n || cutoff <= 0n) return 0;
+    // Rows are appended in time order, so only the oldest `limit` rows are examined (no full scan of multi-MB rows).
+    return Number(this.db.prepare(`DELETE FROM packets WHERE rowid IN (SELECT rowid FROM
+      (SELECT rowid, state, source_ms FROM packets ORDER BY rowid LIMIT ?)
+      WHERE state IN ('finalized','expired','failed') AND CAST(source_ms AS INTEGER) < ?
+        AND rowid <> (SELECT MAX(rowid) FROM packets)
+        AND rowid <> COALESCE((SELECT MAX(rowid) FROM packets WHERE state='finalized'), -1))`).run(limit, cutoff).changes);
+  }
   active(): PublicationPacket | null {
     return this.db.prepare("SELECT id,packet,digest,signature,source_ms AS sourceMs,evidence,evidence_hash AS evidenceHash,state FROM packets WHERE state IN ('prepared','signed')").get() as PublicationPacket | undefined ?? null;
   }
