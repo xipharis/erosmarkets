@@ -29,9 +29,11 @@ const USDC_DECIMALS = 6n;
 /** The perp makers' engine margin for this market: maker-buy of its 50,000 test USDC; maker-sell of its 20,000 (the
  *  rest backs its OpenBook spot quotes). */
 const MAKER_MARGIN_UNITS: Partial<Record<Role, bigint>> = { 'maker-buy': 40_000n, 'maker-sell': 15_000n };
-/** Spot quotes on both outcome books: CP12's tested demo quotes (bid 480 / ask 520, 5,000 lots), centred at 50%. This is
- *  a neutral demo price, not a forecast; the owner can change it here. */
-const SPOT = { fairTick: '500', halfTicks: '20', lots: '5000' };
+/** Spot quotes on both outcome books, centred at 50% (a neutral demo price, not a forecast; the owner can change it here).
+ *  Thin demo ladder (owner, 2026-12-07): per side 10 levels of 1 claim, 2 ticks apart; the best YES ask is the centre and
+ *  the best NO ask 1 − centre, so Buy YES + Buy NO = $1, and the best bids sit 2 ticks lower. A 5-claim buy walks the
+ *  ladder 1 cent and the centre follows it (2 ticks per claim of net demand). */
+const SPOT = { fairTick: '500', bidTicks: '2', levelLots: '1000', levels: '10', levelTicks: '2' };
 /** The same per-role budget as the CP13 stack. */
 export const BUDGET = { computeUnitMarginBps: '1000', maxPriorityFeeMicroLamports: '0', maxFeeLamports: '100000',
   totalFeeLamports: '1000000000', maxTransactions: '100000', minBalanceLamports: '1' };

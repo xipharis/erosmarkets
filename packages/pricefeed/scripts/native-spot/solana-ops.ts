@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // Invoke through scripts/native-market/solana-ops.sh. Its help lists arguments and signer roles.
-import { loadFollow, nextFair, perpPositionLots, saveFollow } from '../../src/native/spot-follow.js';
+import { followPolicy, loadFollow, nextFair, perpPositionLots, saveFollow } from '../../src/native/spot-follow.js';
 import { isAbsolute, relative, resolve } from 'node:path';
 import { readFileSync, realpathSync } from 'node:fs';
 import { setTimeout as sleep } from 'node:timers/promises';
@@ -16,6 +16,8 @@ import { parseSolanaFeeBudget } from '../../src/solana-service.js';
 import { parseDexManifest } from '../../src/native/dex-history.js';
 import { solanaServiceError } from '@eros/chain/solana';
 
+/** The original quote: one level of `lots` on each side, `half` ticks from the centre. */
+const single = (half: bigint, lots: bigint) => ({ bidTicks: half, askTicks: half, lots, levels: 1n, levelTicks: 1n });
 try {
 const [cmd, engine, ...args] = process.argv.slice(2);
 // Additive service target. The existing explicit commands remain selectable.
@@ -60,7 +62,7 @@ if (cmd === 'cp10-keeper') {
       if (spot && cfg.spotQuotes) {
         const q = cfg.spotQuotes;
         if (![q.fairTick, q.halfTicks, q.lots].every(v => /^(0|[1-9]\d*)$/.test(v))) throw new Error('INVALID_SPOT_QUOTE');
-        await new SpotDesk(chain, maker).quoteSpot(BigInt(q.fairTick), BigInt(q.halfTicks), BigInt(q.lots), false);
+        await new SpotDesk(chain, maker).quoteSpot(BigInt(q.fairTick), single(BigInt(q.halfTicks), BigInt(q.lots)));
       }
       console.log(json(result));
       if (keeper && 'marketClosed' in result && result.marketClosed) break;
@@ -75,7 +77,9 @@ const usage = `solana-ops.sh COMMAND ENGINE [arguments]
   publish [rounds] [interval-ms]            publisher signs the finalized YES book, 0 rounds runs continuously
   arb split-sell|buy-merge CLAIMS           execute an entire profitable complete-set trade atomically
   spot-quotes FAIR_TICK HALF_TICKS LOTS     replace post-only YES and NO quotes on a dedicated maker wallet
-  spot-follow STATE OPEN_TICK HALF_TICKS LOTS  as spot-quotes, centred where net YES demand (spot + perp makers) moved it
+  spot-follow STATE OPEN_TICK BID_TICKS LEVEL_LOTS LEVELS LEVEL_TICKS
+                                           a ladder on both books (best YES ask at the centre, NO ask at 1 − centre, so the two
+                                           buy prices sum to 1), centred where net YES demand (spot + perp makers) moved it
   cancel-spot                              cancel both books and settle free balances
   split|merge ATOMS / redeem YES_ATOMS NO_ATOMS / sync
   crank                                    consume pending fills and out events on both registered books
@@ -92,7 +96,7 @@ Store keypair files outside the repository. All writes require a local-validator
 if (!cmd || cmd === '--help' || cmd === 'help') { console.log(usage); process.exit(0); }
 if (!engine) throw new Error(usage);
 const counts = new Map<string, [number, number]>([
-  ['create-markets',[2,2]], ['rules',[3,3]], ['publish',[0,2]], ['arb',[2,2]], ['spot-quotes',[3,3]], ['spot-follow',[4,4]], ['cancel-spot',[0,0]],
+  ['create-markets',[2,2]], ['rules',[3,3]], ['publish',[0,2]], ['arb',[2,2]], ['spot-quotes',[3,3]], ['spot-follow',[6,6]], ['cancel-spot',[0,0]],
   ['split',[1,1]], ['merge',[1,1]], ['redeem',[2,2]], ['sync',[0,0]], ['crank',[0,0]], ['quotes',[0,0]], ['breaker',[0,0]], ['keeper',[0,2]]
 ]);
 const range = counts.get(cmd);
@@ -116,7 +120,7 @@ if (cmd === 'rules') {
     case 'arb':
       if (args[0] !== 'split-sell' && args[0] !== 'buy-merge') throw new Error(usage);
       output = await desk.arbitrage(args[0], uint(args[1])); break;
-    case 'spot-quotes': output = await desk.quoteSpot(uint(args[0]), uint(args[1]), uint(args[2]), false); break;
+    case 'spot-quotes': output = await desk.quoteSpot(uint(args[0]), single(uint(args[1]), uint(args[2]))); break;
     case 'spot-follow': {
       // Perp makers: SOLANA_PERP_MAKERS is a comma-separated list of their keypair files (only the public keys are used).
       const perpOwners = (process.env.SOLANA_PERP_MAKERS ?? '').split(',').filter(Boolean).map(f => readKeypair(f).publicKey.toBase58());
@@ -124,14 +128,14 @@ if (cmd === 'rules') {
       const perp = await perpPositionLots(c.rpc.rpcEndpoint, { market: k.market.toBase58(), traders: k.traders!.toBase58(),
         observations: k.observations!.toBase58(), reserve: k.reserve!.toBase58() }, perpOwners);
       const held = await desk.heldNetLots() + perp;
-      const next = nextFair(loadFollow(args[0]!), held, { openTick: uint(args[1]), stepTicks: uint(process.env.STEP_TICKS ?? '4'),
-        perLots: uint(process.env.PER_LOTS ?? '100000'), maxMoveTicks: uint(process.env.MAX_MOVE_TICKS ?? '10'), minTick: uint(process.env.MIN_TICK ?? '30') });
-      const txs = await desk.quoteSpot(next.fair, uint(args[2]), uint(args[3]), false);
+      const shape = { bidTicks: uint(args[2]), askTicks: 0n, lots: uint(args[3]), levels: uint(args[4]), levelTicks: uint(args[5]) };
+      const next = nextFair(loadFollow(args[0]!), held, followPolicy(uint(args[1]), shape, uint(process.env.MIN_TICK ?? '30')));
+      const txs = await desk.quoteSpot(next.fair, shape);
       saveFollow(args[0]!, next); // only after the quotes are placed, so a failed round is retried from the same state
       output = { fair: next.fair, move: next.move, demandLots: next.demandLots, heldLots: held, perpLots: perp, txs };
       break;
     }
-    case 'cancel-spot': output = await desk.quoteSpot(0n, 0n, 0n, true); break;
+    case 'cancel-spot': output = await desk.quoteSpot(0n, undefined); break;
     case 'split': case 'merge': case 'redeem': {
       const { collateral } = await c.vaultState();
       await desk.ensureTokenAccounts(collateral);

@@ -93,10 +93,12 @@ export class ProgramEventScanner {
         type Listed = { signature: string; slot: bigint; failed: boolean };
         const listed = rows.prepare('SELECT signature,slot,failed FROM scan ORDER BY rowid DESC').iterate();
         const ahead: { row: Listed; receipt?: Promise<Awaited<ReturnType<typeof chain.receiptAt>>> }[] = [];
+        // Never called again once done: node:sqlite on Node 25 restarts a finished iterator (Node 24 stays done).
+        let exhausted = false;
         const fill = () => {
-          while (ahead.length < this.fetchConcurrency) {
+          while (!exhausted && ahead.length < this.fetchConcurrency) {
             const next = listed.next();
-            if (next.done) return;
+            if (next.done) { exhausted = true; return; }
             const row = { signature: String(next.value.signature), slot: BigInt(String(next.value.slot)), failed: !!next.value.failed };
             const receipt = row.failed ? undefined : chain.receiptAt(row.signature, 'finalized');
             receipt?.catch(() => undefined);

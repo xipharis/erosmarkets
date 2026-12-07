@@ -10,6 +10,22 @@ import { WAD } from '../math.js';
 const bn = (n: bigint) => new anchor.BN(n.toString());
 const maxI64 = (1n << 63n) - 1n;
 
+/** One book's quote shape around its centre: the best bid `bidTicks` below, the best ask `askTicks` above, then `levels`
+ *  orders of `lots` per side, `levelTicks` apart. A seat holds 24 orders, so at most 12 levels per side. */
+export type SpotShape = { bidTicks: bigint; askTicks: bigint; lots: bigint; levels: bigint; levelTicks: bigint };
+/** Both books' ticks, best first: YES around `fair`, NO around 1000 − fair. */
+export function spotLadder(fair: bigint, q: SpotShape) {
+  if (q.bidTicks < 0n || q.askTicks < 0n || q.bidTicks + q.askTicks < 1n || q.lots <= 0n || q.lots * 1000n > maxI64 ||
+    q.levels < 1n || q.levels > 12n || q.levelTicks < 1n) throw new Error('INVALID_SPOT_QUOTE');
+  const span = (q.levels - 1n) * q.levelTicks;
+  const book = (mid: bigint) => {
+    if (mid - q.bidTicks - span < 1n || mid + q.askTicks + span > 999n) throw new Error('INVALID_SPOT_QUOTE');
+    const side = (best: bigint, dir: bigint) => Array.from({ length: Number(q.levels) }, (_, i) => best + dir * BigInt(i) * q.levelTicks);
+    return { bids: side(mid - q.bidTicks, -1n), asks: side(mid + q.askTicks, 1n) };
+  };
+  return { yes: book(fair), no: book(1000n - fair) };
+}
+
 export class SpotDesk {
   readonly sdk: OpenBookV2Client;
   constructor(readonly chain: DexChain, readonly owner: Keypair) {
@@ -96,10 +112,10 @@ export class SpotDesk {
     return { ...plan, tx, collateralBalanceChangeAtoms: before !== undefined && after !== undefined ? BigInt(after) - BigInt(before) : null };
   }
 
-  async quoteSpot(fair: bigint, half: bigint, lots: bigint, cancel: boolean) {
-    const c = this.chain, owner = this.owner.publicKey, vault = await c.vaultState(), registered = await c.registered();
-    if (!cancel && (half <= 0n || fair - half < 1n || fair + half > 999n || lots <= 0n || lots * 1000n > maxI64))
-      throw new Error('INVALID_SPOT_QUOTE');
+  /** Replace both books' quotes with `shape` around `fair`, or cancel them all when `shape` is undefined. */
+  async quoteSpot(fair: bigint, shape: SpotShape | undefined) {
+    const c = this.chain, owner = this.owner.publicKey, cancel = !shape, ladder = shape && spotLadder(fair, shape);
+    const vault = await c.vaultState(), registered = await c.registered();
     if (!cancel && await c.now() >= vault.scheduledT) throw new Error('MARKET_EXPIRED');
     if (!cancel) await this.ensureTokenAccounts(vault.collateral);
     const transactions: string[] = [];
@@ -130,10 +146,10 @@ export class SpotDesk {
         if (cancel || !seat.equals(primary)) {
           [ix] = await this.sdk.cancelAllOrdersIx(seat, orders, m, 255, null);
         } else {
-          const mid = outcome === 'yes' ? fair : 1000n - fair;
-          const order = (tick: bigint) => ({ priceLots: bn(tick), maxQuoteLotsIncludingFees: bn(lots * tick), expiryTimestamp: bn(0n) });
+          const { bids, asks } = ladder![outcome];
+          const order = (tick: bigint) => ({ priceLots: bn(tick), maxQuoteLotsIncludingFees: bn(shape!.lots * tick), expiryTimestamp: bn(0n) });
           [ix] = await this.sdk.cancelAllAndPlaceOrdersIx(seat, key, m, userBase, userQuote, null, { postOnly: {} },
-            [order(mid - half)], [order(mid + half)]);
+            bids.map(order), asks.map(order));
         }
         const [settle] = await this.sdk.settleFundsIx(seat, orders, key, m, userBase, userQuote, null, owner);
         transactions.push(await c.send(this.owner, [ix, settle]));

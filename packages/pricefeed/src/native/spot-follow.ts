@@ -2,8 +2,8 @@
 // did (scripts/native-spot/maker.ts: "no probability model; fair moves only with net demand"). Demand is the change in
 // what our makers hold, in lots (0.001 claim): the spot maker's YES minus NO tokens (spot fills), plus the perp makers'
 // combined position (perp fills, which the Monad maker never saw). When others buy YES our makers hold less YES, so
-// demand = previous holding − current holding. The centre moves STEP ticks per PER_LOTS of demand (half away from zero),
-// at most MAX_MOVE per round, within [MIN_TICK, 1000 − MIN_TICK]. Demand worth less than a tick is not dropped: the
+// demand = previous holding − current holding. The centre moves STEP ticks per PER_LOTS of demand (half away from zero;
+// followPolicy: one quote level per level's lots, owner 2026-12-07), at most MAX_MOVE per round, within [MIN_TICK, 1000 − MIN_TICK]. Demand worth less than a tick is not dropped: the
 // unspent part carries to the next round (kept as lots × STEP, so nothing is rounded twice), bounded by one round's
 // maximum move so a centre held at the range edge cannot store up unlimited pressure. Integer arithmetic only.
 import { existsSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
@@ -14,6 +14,12 @@ import * as engine from '@eros/solana-clients/engine';
 
 export type FollowPolicy = { openTick: bigint; stepTicks: bigint; perLots: bigint; maxMoveTicks: bigint; minTick: bigint };
 export type FollowState = { fair: bigint; heldLots: bigint; carry?: bigint };
+
+/** The follow policy matching a quote ladder: one level's lots of demand moves the centre one level, and a round moves at
+ *  most one side's span, so the re-centred best ask lands where a taker's walk up the ladder left it. */
+export function followPolicy(openTick: bigint, q: { lots: bigint; levels: bigint; levelTicks: bigint }, minTick: bigint): FollowPolicy {
+  return { openTick, stepTicks: q.levelTicks, perLots: q.lots, maxMoveTicks: q.levels * q.levelTicks, minTick };
+}
 
 const divRound = (a: bigint, b: bigint) => { const q = (2n * (a < 0n ? -a : a) + b) / (2n * b); return a < 0n ? -q : q; };
 

@@ -3,10 +3,10 @@
 #   solana/scripts/devnet/services.sh <slug>
 # Needs `deploy.ts services <slug> --cluster devnet --send` first (funded roles and private configs next to the keys).
 # Runs, each restarted if it exits (logs in tmp/devnet/devnet/services/<slug>/):
-#   spot     the spot maker re-quotes both outcome books every minute around a centre that follows demand (after one complete-set split);
+#   spot     the spot maker re-quotes a thin ladder on both outcome books every 15 s around a centre that follows demand (after one complete-set split);
 #   publish  the index publisher signs the finalized YES book back to back (0.5 s pause; each round waits for its finalization, ~13 s on devnet; an INDEX sample stays valid 30 s);
 #   market-ops  keeper, perp makers (maker-buy, maker-sell) and sampler, every 2 s;
-#   spot also cranks both OpenBook books every minute.
+#   spot also cranks both OpenBook books every round.
 set -euo pipefail
 slug="${1:?usage: services.sh <slug>}"
 root="$(cd "$(dirname "$0")/../../.." && pwd)"
@@ -39,15 +39,17 @@ supervise() {  # name, then the command; restarts after 15 s, every exit logged
   done
 }
 # Option A (owner, 2026-12-06): the spot centre starts at spot.fairTick and follows net YES demand on both books
-# (pricefeed src/native/spot-follow.ts; Monad maker parity: 4 ticks per 100 claims, at most 10 a round, every 60 s).
+# (pricefeed src/native/spot-follow.ts). Demo ladder (owner, 2026-12-07): one level per level's lots of demand, at most one
+# side's span a round, every 15 s, so the other outcome's book catches up with a trade quickly.
 mops="$dir/market-ops.json"
 perp_makers="$(node -p "const r=require('$mops').roles; [r.makerBuy.keypairPath, r.makerSell.keypairPath].join(',')")"
 spot_loop() {
   while true; do
     SOLANA_KEYPAIR="$(get keeper)" "$ops" crank "$engine" || true   # consume OpenBook fills first, so they count
     SOLANA_KEYPAIR="$(get spotMaker)" SOLANA_PERP_MAKERS="$perp_makers" "$ops" spot-follow "$engine" \
-      "$(get stateDir)/spot-follow.json" "$(get spot.fairTick)" "$(get spot.halfTicks)" "$(get spot.lots)"
-    sleep 60
+      "$(get stateDir)/spot-follow.json" "$(get spot.fairTick)" "$(get spot.bidTicks)" "$(get spot.levelLots)" \
+      "$(get spot.levels)" "$(get spot.levelTicks)"
+    sleep 15
   done
 }
 supervise spot spot_loop &
