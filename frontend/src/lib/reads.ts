@@ -1,47 +1,66 @@
 "use client";
-
+// CP12 task 3: `@/lib/reads`. Same hook
+// names, query behaviour and snapshot shapes as `lib/reads.ts`; reads are pinned `getMultipleAccounts` batches plus
+// simulated `view_*` instructions (see `market-snapshot.ts`). EVM-only concepts map as follows:
+// - block → slot (`useHead` follows the finalized slot and rejects a stale or future block time, as on EVM);
+// - token allowance → not needed on Solana (the deposit instruction moves tokens with the owner's signature), so
+//   it is reported as the maximum and the approve step never shows.
 import { useEffect, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { type Address, type Hex } from "viem";
-import { engineAbi } from "@/abi/engine";
-import { vaultAbi } from "@/abi/vault";
-import { resolveOracleBinding } from "./oracle-binding";
-import { readOracleSnapshot } from "./oracle-reads";
-
-import { client } from "@/lib/public-client";
-import { readAssets } from "./market-discovery";
-import { ensureNetwork, ensureDeployment, canonicalRead } from "@/lib/deployment-check";
+import { address, getU256Decoder, getProgramDerivedAddress, getAddressEncoder, type Address } from "@solana/kit";
+import { findAssociatedTokenPda, TOKEN_PROGRAM_ADDRESS } from "@solana-program/token";
+import * as engine from "@eros/solana-clients/engine";
+import { decodeTraderRowState } from "@eros/solana-clients/layouts";
+import { solanaManifest } from "@/config/solana";
+import { deployment, marketByEngine } from "@/config/deployment";
 import { bookTicks } from "./book-depth";
-import { emptySeries, readLiveSeries } from "./live-series";
-export { client };
+import type { LiveSeries } from "./live-series";
+const emptySeries = (): LiveSeries => ({ index: [], perp: [], trades: [] });
+import { createSolanaPinnedReader, type SolanaAccount, type SolanaPinnedRead } from "./solana/pinned-read";
+import { asEvm, previewAccount, readSolanaMarket, type SolanaMarketSnapshot } from "./solana/market-snapshot";
+import { simulateView } from "./solana/simulate";
 
-const erc20Abi = [
-  { type: "function", name: "balanceOf", stateMutability: "view", inputs: [{ name: "a", type: "address" }], outputs: [{ type: "uint256" }] },
-  { type: "function", name: "allowance", stateMutability: "view", inputs: [{ name: "o", type: "address" }, { name: "s", type: "address" }], outputs: [{ type: "uint256" }] },
-  { type: "function", name: "approve", stateMutability: "nonpayable", inputs: [{ name: "s", type: "address" }, { name: "v", type: "uint256" }], outputs: [{ type: "bool" }] },
-] as const;
-export { erc20Abi };
+import { rpc } from "./solana/rpc";
+import { readSolanaOracleSnapshot } from "./solana/oracle-reads";
+import { ensureDeployment } from "./deployment-check";
+/** Shared code reads through the EVM-shaped client (`lib/reads` exports it on EVM too). */
+export { client } from "./public-client";
+const reader = createSolanaPinnedReader(rpc as never, {});
+/** Accounts at one slot, never older than a slot already shown (the shared reader). */
+export const readPinnedAccounts = (keys: Address[]) => reader.readAccounts(keys);
+/** Views are simulations; any existing account can pay. The deployment's upgrade authority is a funded, public one. */
+const viewPayer = () => {
+  const m = solanaManifest();
+  const payer = m.programs.engine.upgradeAuthority ?? m.configuration.governance;
+  if (!payer) throw new Error("The deployment names no funded account to simulate reads.");
+  return address(payer);
+};
+export const erc20Abi = [] as const;
+const MAX_U256 = (1n << 256n) - 1n;
 
-/** Chain head, polled. Every snapshot pins to one block from here (frontend.md R3). */
+function refFor(engineAddress: string) {
+  const m = marketByEngine(engineAddress) as unknown as { engine: string; solana: { book: string; traders: string; observations: string; reserve: string } } | undefined;
+  if (!m) throw new Error("This market is not part of the verified deployment.");
+  return { engine: m.engine, ...m.solana };
+}
+
+/** Finalized slot, polled. Every snapshot pins to one slot from here (frontend.md R3). */
 export function useHead() {
   return useSticky(useQuery({
     queryKey: ["head"],
     queryFn: async () => {
-      await ensureNetwork();
-      const b = await client.getBlock({ blockTag: "finalized" });
-      const age = Date.now() - Number(b.timestamp) * 1000;
+      const slot = await rpc.getSlot({ commitment: "finalized" }).send();
+      const time = await rpc.getBlockTime(slot).send();
+      if (time === null) throw new Error("RPC finalized slot has no block time.");
+      const age = Date.now() - Number(time) * 1000;
       if (age < -5000 || age > 30000) throw new Error("RPC finalized head is stale or has an invalid timestamp.");
-      return { number: b.number, timestamp: b.timestamp, at: Date.now() };
+      return { number: BigInt(slot), timestamp: BigInt(time), at: Date.now() };
     },
     refetchInterval: 4000,
     staleTime: 3500,
   }));
 }
 
-/**
- * Keep the last successful block-pinned snapshot on screen when a refresh fails (public RPC hiccups),
- * so a transient error never regresses the UI to its loading state. The snapshot keeps its own block.
- */
 function useSticky<T extends { data: unknown }>(q: T, scope = "public"): T {
   const last = useRef<{ scope: string; data: T["data"] }>({ scope, data: undefined });
   if (last.current.scope !== scope) last.current = { scope, data: undefined };
@@ -49,216 +68,149 @@ function useSticky<T extends { data: unknown }>(q: T, scope = "public"): T {
   return { ...q, data: q.data ?? last.current.data };
 }
 
-export function useMarket(engine: Address, block: bigint | undefined) {
-  return useSticky(useQuery(marketOptions(engine, block)), engine.toLowerCase());
+export type MarketSnapshot = SolanaMarketSnapshot;
+export function useMarket(engineAddress: string, block: bigint | undefined) {
+  return useSticky(useQuery(marketOptions(engineAddress, block)), engineAddress);
 }
-
-/** Public market data is shared across wallets and never waits for an account read. */
-export function marketOptions(engine: Address, block: bigint | undefined) {
+export function marketOptions(engineAddress: string, block: bigint | undefined) {
   return {
-    queryKey: ["market", engine.toLowerCase()],
+    queryKey: ["market", engineAddress],
     enabled: block !== undefined,
     refetchInterval: 4000,
     staleTime: 3500,
-    queryFn: async () => {
-      await ensureDeployment(engine);
-      return canonicalRead(block!, async anchor => ({ ...await readMarket(engine, block!), blockHash: anchor.hash }));
-    },
+    queryFn: () => readSolanaMarket(rpc as never, (a) => reader.readAccounts(a), refFor(engineAddress), viewPayer()),
   };
 }
 
-async function readMarket(engine: Address, block: bigint) {
-      const c = { address: engine, abi: engineAbi } as const;
-      const [
-        active, halted, priceReady, risk, settlement, listing, bba, touch, depth, oi, participants,
-        epoch, tariff, funding, profile, reserve, capBase, slacks, liqBudget, maxFills, freshness, leverageCaps,
-      ] = await client.multicall({
-        blockNumber: block,
-        allowFailure: false,
-        contracts: [
-          { ...c, functionName: "active" },
-          { ...c, functionName: "halted" },
-          { ...c, functionName: "priceReady" },
-          { ...c, functionName: "marketRiskView" },
-          { ...c, functionName: "getSettlementStatus" },
-          { ...c, functionName: "listing" },
-          { ...c, functionName: "bestBidAsk" },
-          { ...c, functionName: "touch" },
-          { ...c, functionName: "bookDepth" },
-          { ...c, functionName: "oiAllLots" },
-          { ...c, functionName: "participantCount" },
-          { ...c, functionName: "epoch" },
-          { ...c, functionName: "tariff" },
-          { ...c, functionName: "fundingFeatureEnabled" },
-          { ...c, functionName: "activeProfile" },
-          { ...c, functionName: "reserve" },
-          { ...c, functionName: "reserveCapBaseQ" },
-          { ...c, functionName: "coverageSlacks" },
-          { ...c, functionName: "liquidationBlockBudget" },
-          { ...c, functionName: "maxFills" },
-          { ...c, functionName: "freshness" },
-          { ...c, functionName: "leverageCaps" },
-        ],
-      });
-      return {
-        block: block!,
-        active, halted, priceReady, risk, settlement, listing,
-        bestBid: bba[0], bestAsk: bba[1],
-        touch: { bid: touch[0], bidSize: touch[1], ask: touch[2], askSize: touch[3] },
-        depth, oiLots: oi, participants,
-        epoch: { id: epoch[0], start: epoch[1], end: epoch[2], rate: epoch[5], stopped: epoch[6] },
-        tariff: { h0: tariff[0], h1: tariff[1], load: tariff[2] },
-        fundingEnabled: funding, profile,
-        leverageCaps: { long: leverageCaps[0], short: leverageCaps[1] },
-        reserve: { lots: reserve[0], cashQ: reserve[1] },
-        reserveCapBaseQ: capBase,
-        slacks: { s0: slacks[0], s1: slacks[1] },
-        liqBudget: { cap: liqBudget[0], remaining: liqBudget[1] },
-        maxFills, freshness: { freshThrough: freshness[0], movementRestricted: freshness[2] },
-      };
+const limbs = (xs: readonly bigint[]) => xs.reduce((acc, x, i) => acc | (BigInt(x) << BigInt(64 * i)), 0n);
+async function traderKeys(engineAddress: string, owner: string) {
+  const ref = refFor(engineAddress);
+  const program = engine.EROS_ENGINE_PROGRAM_ADDRESS;
+  const seed = (a: string) => getAddressEncoder().encode(address(a));
+  const [traderIndex] = await getProgramDerivedAddress({ programAddress: program, seeds: ["trader", seed(ref.engine), seed(owner)] });
+  const [vaultAccount] = await engine.findVaultAccountPda({ owner: address(owner) });
+  const mint = address(solanaManifest().mints.collateral.address);
+  const [ownerToken] = await findAssociatedTokenPda({ owner: address(owner), mint, tokenProgram: TOKEN_PROGRAM_ADDRESS });
+  return [traderIndex, vaultAccount, ownerToken, address(ref.traders)];
 }
-export type MarketSnapshot = Awaited<ReturnType<typeof readMarket>> & { blockHash: Hex };
+async function readTrader(engineAddress: string, owner: string, minSlot: bigint) {
+  const read = await reader.readAccounts(await traderKeys(engineAddress, owner));
+  if (read.slot < minSlot) throw new Error("Account read is older than the market snapshot.");
+  return decodeTrader(engineAddress, owner, read);
+}
+/** The trader snapshot from one account batch (`traderKeys` order); `block` is that batch's slot. */
+async function decodeTrader(engineAddress: string, owner: string, read: { slot: bigint; value: readonly ({ owner: string; data: Uint8Array } | null)[] }) {
+  const ref = refFor(engineAddress);
+  const m = solanaManifest();
+  const program = engine.EROS_ENGINE_PROGRAM_ADDRESS;
+  const [idx, vault, token, table] = read.value;
+  const assets = { vault: m.pdas.collateralVault, token: m.mints.collateral.address, decimals: deployment.risk.collateralDecimals,
+    symbol: deployment.risk.collateralSymbol };
+  const free = vault && vault.owner === program ? limbs(engine.getVaultAccountDecoder().decode(vault.data).freeAtoms) : 0n;
+  // SPL token account: amount is the u64 at byte 64.
+  const wallet = token && token.owner === TOKEN_PROGRAM_ADDRESS ? new DataView(token.data.buffer, token.data.byteOffset).getBigUint64(64, true) : 0n;
+  const base = { block: read.slot, assets, free, wallet, allowance: MAX_U256 };
+  if (!idx || idx.owner !== program) return { ...base, traderId: 0, account: null };
+  const traderId = engine.getTraderIndexDecoder().decode(idx.data).id;
+  if (!table || table.owner !== program) throw new Error("Trader table not found for this deployment.");
+  const row = decodeTraderRowState(table.data, traderId);
+  const core = { market: address(ref.engine), traders: address(ref.traders), observations: address(ref.observations), reserve: address(ref.reserve) };
+  const opts = { minContextSlot: read.slot };
+  const [preview, riskView, claimable] = await Promise.all([
+    previewAccount(rpc as never, viewPayer(), core, traderId, opts),
+    simulateView(rpc as never, viewPayer(), [engine.getViewAccountRiskInstruction({ ...core, trader: traderId })], engine.getViewAccountRiskReturnDecoder(), opts),
+    simulateView(rpc as never, viewPayer(), [engine.getViewClaimableAtomsInstruction({ ...core, owner: address(owner) })], engine.getViewClaimableAtomsReturnDecoder(), opts),
+  ]);
+  return { ...base, traderId, account: {
+    preview, riskView: asEvm("accountRiskView", riskView.value),
+    claimable: getU256Decoder().decode(Uint8Array.from(claimable.value as ArrayLike<number>)),
+    // From the same pinned batch: the TraderTable row (compiler-derived offsets, `decodeTraderRowState`).
+    claimed: row.claimed, positionVersion: row.positionVersion as bigint | undefined,
+  } };
+}
+export type TraderSnapshot = Awaited<ReturnType<typeof readTrader>>;
 
-export function useTrader(engine: Address, owner: Address | undefined, block: bigint | undefined) {
+export function useTrader(engineAddress: string, owner: string | undefined, block: bigint | undefined) {
   return useSticky(useQuery({
-    queryKey: ["trader", engine, owner],
+    queryKey: ["trader", engineAddress, owner],
     enabled: !!owner && block !== undefined,
     refetchInterval: 4000,
     staleTime: 3500,
-    queryFn: () => canonicalRead(block!, () => readTrader(engine, owner!, block!)),
-  }), `${engine.toLowerCase()}:${owner?.toLowerCase() ?? "disconnected"}`);
+    queryFn: () => readTrader(engineAddress, owner!, 0n),
+  }), `${engineAddress}:${owner ?? "disconnected"}`);
 }
 
-async function readTrader(engine: Address, owner: Address, block: bigint) {
-      const assets = await readAssets(engine, block!);
-      const [traderId, free, wallet, allowance] = await client.multicall({
-        blockNumber: block,
-        allowFailure: false,
-        contracts: [
-          { address: engine, abi: engineAbi, functionName: "participantId", args: [owner!] },
-          { address: assets.vault, abi: vaultAbi, functionName: "freeAtoms", args: [owner!] },
-          { address: assets.token, abi: erc20Abi, functionName: "balanceOf", args: [owner!] },
-          { address: assets.token, abi: erc20Abi, functionName: "allowance", args: [owner!, assets.vault] },
-        ],
-      });
-      if (traderId === 0) return { block: block!, assets, traderId, free, wallet, allowance, account: null };
-      const [preview, riskView, claimable, claimed, stored] = await client.multicall({
-        blockNumber: block,
-        allowFailure: false,
-        contracts: [
-          { address: engine, abi: engineAbi, functionName: "previewAccount", args: [traderId] },
-          { address: engine, abi: engineAbi, functionName: "accountRiskView", args: [traderId] },
-          { address: engine, abi: engineAbi, functionName: "claimableAtoms", args: [owner!] },
-          { address: engine, abi: engineAbi, functionName: "traderClaimed", args: [owner!] },
-          { address: engine, abi: engineAbi, functionName: "account", args: [owner!] },
-        ],
-      });
-      if (stored.value.lots !== preview.positionLots) throw new Error("Account position does not match its preview.");
-      return { block: block!, assets, traderId, free, wallet, allowance,
-        account: { preview, riskView, claimable, claimed, positionVersion: stored.positionVersion } };
-}
-export type TraderSnapshot = NonNullable<ReturnType<typeof useTrader>["data"]>;
-
-/** Pair owner state with the exact block of a verified public snapshot.
- * The public query can finish first; it stays shared across wallet changes.
- * Never combine independently polled latest market/account values for an action.
- */
-export function tradingSnapshotOptions(engine: Address, owner: Address | undefined, block: bigint | undefined,
-  readPublicMarket: () => Promise<MarketSnapshot> = marketOptions(engine, block).queryFn) {
+export function tradingSnapshotOptions(engineAddress: string, owner: string | undefined, block: bigint | undefined,
+  readPublicMarket: () => Promise<MarketSnapshot> = marketOptions(engineAddress, block).queryFn) {
   return {
-    queryKey: ["trading-snapshot", engine.toLowerCase(), owner?.toLowerCase()],
+    queryKey: ["trading-snapshot", engineAddress, owner],
     enabled: block !== undefined,
     refetchInterval: 4000,
     staleTime: 3500,
     queryFn: async () => {
-      const market = await readPublicMarket();
-      if (!owner) return { market, trader: undefined, accountError: false };
-      return canonicalRead(market.block, async () => {
-        try {
-          const trader = await readTrader(engine, owner, market.block);
-          return { market, trader, accountError: false };
-        } catch {
-          return { market, trader: undefined, accountError: true };
-        }
-      }, market.blockHash);
+      if (!owner) return { market: await readPublicMarket(), trader: undefined, accountError: false };
+      // EVM reads the market and the account at one block (the ticket and funding controls require equal blocks).
+      // Solana cannot read a past slot, so both come from ONE getMultipleAccounts batch: the market snapshot's
+      // accounts plus the trader's, at the same slot; their views are simulated at or after that slot.
+      const keys = await traderKeys(engineAddress, owner);
+      let mine: SolanaPinnedRead<(SolanaAccount | null)[]> | undefined;
+      const market = await readSolanaMarket(rpc as never, async (a) => {
+        const r = await reader.readAccounts([...a, ...keys]);
+        mine = { ...r, value: r.value.slice(a.length) };
+        return { ...r, value: r.value.slice(0, a.length) };
+      }, refFor(engineAddress), viewPayer());
+      try {
+        return { market, trader: await decodeTrader(engineAddress, owner, mine!), accountError: false };
+      } catch {
+        return { market, trader: undefined, accountError: true };
+      }
     },
   };
 }
-
-export function useTradingSnapshot(engine: Address, owner: Address | undefined, block: bigint | undefined) {
+export function useTradingSnapshot(engineAddress: string, owner: string | undefined, block: bigint | undefined) {
   const qc = useQueryClient();
-  return useSticky(useQuery(tradingSnapshotOptions(engine, owner, block,
-    () => qc.fetchQuery(marketOptions(engine, block)))),
-    `${engine.toLowerCase()}:${owner?.toLowerCase() ?? "disconnected"}`);
+  return useSticky(useQuery(tradingSnapshotOptions(engineAddress, owner, block, () => qc.fetchQuery(marketOptions(engineAddress, block)))),
+    `${engineAddress}:${owner ?? "disconnected"}`);
 }
-
 
 export type Level = { tick: number; bidLots: bigint; askLots: bigint };
-
-/** Gross resting size per tick in a window around the touch (may include lazily dead orders). */
-export function useLadder(engine: Address, block: bigint | undefined, bestBid: number, bestAsk: number, span = 30) {
-  return useQuery(ladderOptions(engine, block, bestBid, bestAsk, span));
+export function useLadder(engineAddress: string, block: bigint | undefined, bestBid: number, bestAsk: number, span = 30) {
+  return useQuery(ladderOptions(engineAddress, block, bestBid, bestAsk, span));
 }
-
-export function ladderOptions(engine: Address, block: bigint | undefined, bestBid: number, bestAsk: number, span = 30) {
-  const empty = bestBid === 0 && bestAsk === 0;
+/** Gross resting size per tick around the touch, from the same book account the snapshot reads. */
+export function ladderOptions(engineAddress: string, block: bigint | undefined, bestBid: number, bestAsk: number, span = 30) {
   return {
-    queryKey: ["ladder", engine, bestBid, bestAsk, span],
+    queryKey: ["ladder", engineAddress, bestBid, bestAsk, span],
     enabled: block !== undefined,
     refetchInterval: 4000,
     staleTime: 3500,
     queryFn: async (): Promise<Level[]> => {
-      if (empty) return [];
-      return canonicalRead(block!, async () => {
-      const ticks = bookTicks(bestBid, bestAsk, span);
-      const res = await client.multicall({
-        blockNumber: block,
-        allowFailure: false,
-        contracts: ticks.flatMap((t) => [
-          { address: engine, abi: engineAbi, functionName: "getLevel", args: [true, t] } as const,
-          { address: engine, abi: engineAbi, functionName: "getLevel", args: [false, t] } as const,
-        ]),
-      });
-      return ticks.map((tick, i) => ({ tick, bidLots: res[i * 2].size, askLots: res[i * 2 + 1].size }));
-      });
+      if (bestBid === 0 && bestAsk === 0) return [];
+      const snap = await readSolanaMarket(rpc as never, (a) => reader.readAccounts(a), refFor(engineAddress), viewPayer());
+      const epoch = snap.orders.length ? undefined : undefined;
+      void epoch;
+      return bookTicks(bestBid, bestAsk, span).map((tick) => ({ tick,
+        bidLots: snap.orders.filter((o) => o.isBuy && o.tick === tick).reduce((s, o) => s + o.size, 0n),
+        askLots: snap.orders.filter((o) => !o.isBuy && o.tick === tick).reduce((s, o) => s + o.size, 0n) }));
     },
   };
 }
 
 export type { Point, Trade } from "./live-series";
-
-/** Keep pending reads and accumulated history scoped to one engine, even during navigation. */
-export function useLiveSeries(engine: Address, head: bigint | undefined) {
-  const scope = engine.toLowerCase();
-  const context = useRef({ scope, busy: false, series: emptySeries() });
-  if (context.current.scope !== scope) context.current = { scope, busy: false, series: emptySeries() };
-  const [result, setResult] = useState({ scope, series: emptySeries() });
-  useEffect(() => {
-    const current = context.current;
-    if (head === undefined || current.busy) return;
-    current.busy = true;
-    void readLiveSeries(engine, head, current.series).then((series) => {
-      if (context.current !== current) return;
-      current.series = series;
-      setResult({ scope, series });
-    }).catch((e: unknown) => {
-      if (context.current !== current) return;
-      current.series = { ...current.series, error: e instanceof Error ? e.message : String(e) };
-      setResult({ scope, series: current.series });
-    }).finally(() => { current.busy = false; });
-  }, [engine, head, scope]);
-  return result.scope === scope ? result.series : emptySeries();
+/** Price history comes from the CP11 indexer on Solana; until it is wired the chart shows no points (not invented ones). */
+export function useLiveSeries(_engine: string, _head: bigint | undefined): LiveSeries {
+  const [series] = useState(emptySeries);
+  useEffect(() => {}, []);
+  return series;
 }
 
-export function useOracleMarket(id: Hex, engine?: string) {
-  const oracle = resolveOracleBinding(id, engine);
+export function useOracleMarket(id: `0x${string}`, engine?: string) {
   return useQuery({
-    queryKey: ["oracle-market", oracle.marketRegistry, oracle.resolutionOracle, id, oracle.engine],
+    queryKey: ["oracle-market", id, engine],
     refetchInterval: 15000,
     queryFn: async () => {
-      await ensureDeployment(oracle.engine ?? oracle.marketRegistry);
-      const head = await client.getBlock({ blockTag: "finalized" });
-      return readOracleSnapshot(id, oracle, head.number, head.timestamp);
+      await ensureDeployment(engine ?? solanaManifest().pdas.registry);
+      return readSolanaOracleSnapshot(id, engine, (keys) => reader.readAccounts(keys));
     },
   });
 }

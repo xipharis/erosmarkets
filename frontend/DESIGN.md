@@ -1,6 +1,6 @@
 ---
 name: Eros Markets
-description: Binary event perpetuals on Monad, drawn as a dark engineering sheet in four colours: black, white, orange and green.
+description: Binary event perpetuals on Solana, drawn as a dark engineering sheet in four colours: black, white, orange and green.
 colors:
   ground: "#000000"
   panel: "#121212"

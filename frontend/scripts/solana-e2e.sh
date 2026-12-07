@@ -70,7 +70,7 @@ until curl -sf --max-time 2 -o /dev/null "http://127.0.0.1:$port_indexer/v1/grap
   sleep 1
 done
 cd "$root/frontend"
-export NEXT_PUBLIC_CHAIN=solana EROS_E2E_SOLANA=1 EROS_E2E_SOLANA_MANIFEST="$dev/public-manifest.solana.json" \
+export EROS_E2E_SOLANA=1 EROS_E2E_SOLANA_MANIFEST="$dev/public-manifest.solana.json" \
   SOLANA_RPC_URL="$rpc" SOLANA_DEV_CONTROL_URL="$control" NEXT_PUBLIC_SOLANA_EXPLORER_RPC_URL="$rpc" \
   NEXT_PUBLIC_SOLANA_CHAIN_ID="$label" NEXT_PUBLIC_INDEXER_URL=/api/solana-indexer NEXT_PUBLIC_INDEXER_DEPLOYMENT="$label:$registry" \
   SOLANA_INDEXER_URL="http://127.0.0.1:$port_indexer/v1/graphql" \

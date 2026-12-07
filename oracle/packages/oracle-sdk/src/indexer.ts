@@ -1,5 +1,5 @@
-// Queries against the Envio indexer's GraphQL API (oracle/indexer), used because Monad's public RPC caps log reads
-// at 100 blocks. The indexer's tests validate every query against its schema.
+// Queries against the indexer's GraphQL API (solana/indexer, Hasura-shaped). The indexer's tests validate every
+// query against its schema.
 //
 // `_meta.progressBlock` is the last block whose events are fully written; readers that need every event read no
 // further, and fall back to RPC logs when the indexer is down or behind.

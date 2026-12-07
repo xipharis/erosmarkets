@@ -16,7 +16,7 @@ related_targets: ["src/app/layout.tsx"]
 
 Scope: Operate. Users: perp-native traders first, prediction-market users second. Task: read the
 market (chart, book, mark, lifecycle), place/cancel orders, watch position, margin and deadlines.
-Constraints: live chain reads (Monad testnet, chain 10143); deployed market is unactivated, unpriced
+Constraints: live chain reads (Solana devnet); deployed market is unactivated, unpriced
 and 1x, so empty and unavailable states are first-class. No rounded corners. Brand colours only
 (Ink, Ivory, Signal); green/red limited to side and P&L.
 

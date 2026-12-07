@@ -1,13 +1,12 @@
-# Standing regression and real local-validator workflows for the Solana port (docs_port/TESTING.md).
-# The critical path is the SBF build, then its parallel test and service-validator jobs; per-job
-# wall times are recorded in docs_port/STATUS.md. Deep EVM fuzzing (10k runs) lives in evm-deep.yml.
+# Standing regression and real local-validator workflows. The critical path is the SBF build, then its parallel
+# test and service-validator jobs.
 name: solana-port
 
 on:
   push:
-    branches: [port/solana, port/solana-cp05-cp07]
+    branches: [main, dev]
   pull_request:
-    branches: [port/solana, port/solana-cp05-cp07]
+    branches: [main, dev]
 
 permissions:
   contents: read
@@ -22,55 +21,6 @@ env:
   CARGO_PROFILE_DEV_DEBUG: '0'
 
 jobs:
-  evm:
-    name: R1-R2 EVM engine and oracle (fast fuzz) + R14 guards
-    runs-on: ubuntu-24.04
-    timeout-minutes: 25
-    env:
-      # Same tests as the repo's CI profile (it lifts the harness code-size limit), with CI-sized
-      # fuzzing: 256 fuzz runs, 16 invariant runs at depth 32. Locally ~15 s for 930 tests.
-      FOUNDRY_FUZZ_RUNS: "256"
-      FOUNDRY_INVARIANT_RUNS: "16"
-      FOUNDRY_INVARIANT_DEPTH: "32"
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          submodules: true
-      # Every job runs the repository Python (.python-version: the latest release); the runner image ships an older one.
-      - uses: actions/setup-python@v5
-        with:
-          python-version-file: .python-version
-      - uses: foundry-rs/foundry-toolchain@v1
-        with:
-          version: v1.8.3
-      - name: Cache forge build outputs
-        uses: actions/cache@v4
-        with:
-          path: |
-            contracts/out
-            contracts/cache
-            oracle/out
-            oracle/cache
-          key: forge-${{ hashFiles('contracts/src/**', 'contracts/test/**', 'contracts/foundry.toml', 'oracle/src/**', 'oracle/test/**', 'oracle/foundry.toml') }}
-          restore-keys: forge-
-      - name: R1 engine (size check + tests)
-        working-directory: contracts
-        run: forge build --sizes && FOUNDRY_PROFILE=ci forge test
-      - name: R2 oracle
-        working-directory: oracle
-        run: forge build && forge test
-      - name: R14 mapping and spec-delta guards (CP01)
-        run: |
-          python3 solana/scripts/check_mapping.py
-          python3 -m unittest solana/scripts/test_check_mapping.py
-          python3 solana/scripts/check_deltas.py
-          python3 -m unittest solana/scripts/test_check_deltas.py
-      - name: R6b Solidity samples still match the committed comparison data (kernel CP02, book CP03, engine CP04)
-        run: |
-          python3 solana/scripts/sample_solidity_kernel.py --check
-          python3 solana/scripts/sample_solidity_book.py --check
-          python3 solana/scripts/sample_solidity_engine.py --check
-
   reference:
     name: R3 Python reference (math suites)
     runs-on: ubuntu-24.04
@@ -100,15 +50,10 @@ jobs:
     timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
-        with:
-          submodules: true
       # Every job runs the repository Python (.python-version: the latest release); the runner image ships an older one.
       - uses: actions/setup-python@v5
         with:
           python-version-file: .python-version
-      - uses: foundry-rs/foundry-toolchain@v1
-        with:
-          version: v1.8.3
       - uses: actions/download-artifact@v4
         with:
           name: solana-preview-math
@@ -133,12 +78,11 @@ jobs:
       - name: Generated Privy policy artifacts (live enforcement remains unverified)
         working-directory: frontend
         run: |
-          npm run privy:policies -- --solana src/config/public-manifest.solana.json ../services/automation/solana.example.json
+          npm run privy:policies -- src/config/public-manifest.solana.json ../services/automation/solana.example.json
           git diff --exit-code -- privy-policies
       - name: Existing operational policy tests
         run: |
-          node --import ./frontend/node_modules/tsx/dist/loader.mjs --test scripts/e2e/*.test.mjs scripts/e2e/manifest-selection.test.ts scripts/ops/*.test.mjs
-          bun test scripts/e2e/keeper-gas-policy.test.ts
+          node --import ./frontend/node_modules/tsx/dist/loader.mjs --test scripts/e2e/*.test.mjs scripts/ops/*.test.mjs
       - name: SDK types and regressions
         run: |
           for package in oracle-sdk feedspec oracle-cli; do
@@ -148,14 +92,13 @@ jobs:
           npm run typecheck --prefix solana/tests/cp09
       - name: Service regressions and types
         run: |
-          for service in keeper panel-runner watchdog snapshotter committee-console local-integration; do
+          for service in panel-runner watchdog snapshotter committee-console; do
             (cd "oracle/services/$service" && bun run test && bunx tsc --noEmit)
           done
-          (cd oracle/services/market-ops && bun run typecheck)
+          for service in keeper local-integration market-ops; do (cd "oracle/services/$service" && bunx tsc --noEmit); done
           (cd oracle/services/panel-runner && npm run test:solana)
-          (cd oracle/workflows/listen && bun run test && npm run test:solana && bunx tsc --noEmit)
-          (cd oracle/workflows/resolution && bun run test && bun run typecheck)
-          (cd oracle/workflows/dryrun && bun run typecheck)
+          (cd oracle/workflows/listen && npm run test:solana && bunx tsc --noEmit)
+          (cd oracle/workflows/resolution && bun run typecheck)
 
   solana-host:
     name: R5-R6 Solana workspace (fmt, clippy, tests, vectors)
@@ -365,7 +308,7 @@ jobs:
         run: df -h
 
   solana-sbf-workflows:
-    name: CU benchmark + R7/R9/R9b workflows and CU regression + R8 parity
+    name: CU benchmark + R7/R9/R9b workflows and CU regression
     needs: solana-sbf
     runs-on: ubuntu-24.04
     timeout-minutes: 40
@@ -374,17 +317,11 @@ jobs:
         working-directory: solana
     steps:
       - uses: actions/checkout@v4
-        with:
-          # R8 runs the unchanged Solidity engine (forge-std, solady).
-          submodules: true
       # Every job runs the repository Python (.python-version: the latest release); the runner image ships an older one.
       - uses: actions/setup-python@v5
         with:
           python-version-file: .python-version
       - run: df -h
-      - uses: foundry-rs/foundry-toolchain@v1
-        with:
-          version: v1.8.3
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: solana
@@ -399,8 +336,6 @@ jobs:
         run: cargo test -p eros-engine-tests -- --skip every_instruction_fits_and_matches_the_snapshot
       - name: R7 + R9 + R9b workflows and CU regression (snapshot + 5%, at least 10% headroom)
         run: bash scripts/cu-check.sh
-      - name: R8 EVM <-> Solana parity (CP06; every scenario identical on the unchanged BookRiskEngine and the program)
-        run: bash scripts/parity.sh
       - name: Runner disk usage
         if: always()
         run: df -h
@@ -464,8 +399,6 @@ jobs:
         workflow: [cp09, transport-publisher, market-ops, native, indexer]
     steps:
       - uses: actions/checkout@v4
-        with:
-          submodules: true
       # Every job runs the repository Python (.python-version: the latest release); the runner image ships an older one.
       - uses: actions/setup-python@v5
         with:
@@ -479,14 +412,9 @@ jobs:
         with:
           workflow: ${{ matrix.workflow }}
           validator: 'true'
-      - uses: foundry-rs/foundry-toolchain@v1
-        if: matrix.workflow == 'cp09'
-        with:
-          version: v1.8.3
       - name: CP09 both adapter journeys, manifests and SDK signatures
         if: matrix.workflow == 'cp09'
         run: |
-          forge build --root contracts
           npm test --prefix packages/chain
       - name: CP12 frontend validator workflows (transport, ticket preview, UI calls, spot)
         if: matrix.workflow == 'cp09'

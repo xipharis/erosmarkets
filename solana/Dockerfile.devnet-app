@@ -1,0 +1,38 @@
+# CP14: the app (Next.js, Solana devnet) for the hosted devnet stack (solana/deploy/azure/compose.yaml).
+#   docker build -f solana/Dockerfile.devnet-app --build-arg NEXT_PUBLIC_PRIVY_APP_ID=... --build-arg NEXT_PUBLIC_INDEXER_DEPLOYMENT=... .
+# Public build-time values only. Secrets (Privy app secret and signers, faucet key) and RPC URLs are runtime env.
+FROM --platform=linux/amd64 oven/bun:1.3.13-debian@sha256:550178b0d9fefc73c8758eb1ee9bb7eff90747ba1008d80a5bb76695b3fd9265 AS bun
+
+FROM --platform=linux/amd64 node:24.21.0-bookworm-slim@sha256:51b1100cc2a83d370c6a60952e3f2989c8a43159d0e38586e090f3b3326efefd
+RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates && rm -rf /var/lib/apt/lists/*
+COPY --from=bun /usr/local/bin/bun /usr/local/bin/bun
+WORKDIR /app
+
+# Local file dependencies are built before npm packs them (frontend/.npmrc install-links).
+COPY solana/clients solana/clients
+COPY packages/chain packages/chain
+COPY packages/solana-tx packages/solana-tx
+RUN npm ci --prefix solana/clients --ignore-scripts --no-audit --no-fund && npm run build --prefix solana/clients \
+ && npm ci --prefix packages/chain --ignore-scripts --no-audit --no-fund && npm run build --prefix packages/chain \
+ && npm ci --prefix packages/solana-tx --ignore-scripts --no-audit --no-fund && npm run build --prefix packages/solana-tx
+# The server's delegated automation imports market-ops, which resolves its packages from the oracle workspace.
+COPY oracle/package.json oracle/bun.lock oracle/
+COPY oracle/packages oracle/packages
+COPY oracle/services oracle/services
+COPY oracle/workflows/listen/package.json oracle/workflows/listen/
+RUN cd oracle && bun install --frozen-lockfile --ignore-scripts
+COPY frontend/package.json frontend/package-lock.json frontend/.npmrc frontend/
+RUN npm ci --prefix frontend --ignore-scripts --no-audit --no-fund
+
+COPY . .
+ARG NEXT_PUBLIC_PRIVY_APP_ID
+ARG NEXT_PUBLIC_INDEXER_DEPLOYMENT
+ARG NEXT_PUBLIC_SOLANA_CHAIN_ID=7565165
+ENV NEXT_PUBLIC_INDEXER_URL=/api/solana-indexer NEXT_TELEMETRY_DISABLED=1 \
+    NEXT_PUBLIC_PRIVY_APP_ID=$NEXT_PUBLIC_PRIVY_APP_ID NEXT_PUBLIC_INDEXER_DEPLOYMENT=$NEXT_PUBLIC_INDEXER_DEPLOYMENT \
+    NEXT_PUBLIC_SOLANA_CHAIN_ID=$NEXT_PUBLIC_SOLANA_CHAIN_ID
+RUN test -n "$NEXT_PUBLIC_PRIVY_APP_ID" && test -n "$NEXT_PUBLIC_INDEXER_DEPLOYMENT" && npm run build --prefix frontend
+
+ENV NODE_ENV=production
+WORKDIR /app/frontend
+CMD ["npx", "next", "start", "-p", "3000", "-H", "127.0.0.1"]

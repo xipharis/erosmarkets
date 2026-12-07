@@ -1,4 +1,4 @@
-// Port of oracle/indexer/src/handlers/{ResolutionOracle,MarketRegistry,BondTreasury}.ts over eros-oracle's events
+// Resolution, registry and bond-treasury entities from eros-oracle's events
 // (MAPPING: same names; BondTreasury's BondReturned/BondLost/BondStuck are `BondBooked` with `how` 0/1/2 and
 // RewardOwed is `RewardPaid` with `owed`, SD-18). The proposer EVM reads from `tx.from` is the fee payer.
 import type { EntityRow } from '../entities.ts'

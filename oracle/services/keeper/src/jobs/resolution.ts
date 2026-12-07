@@ -13,7 +13,6 @@
 //   sync dispute Proposed, the venue shows the assertion disputed and unsettled                   syncAssertion
 //   finalize     Proposed past expiresAt or settled on the venue; Disputed (the DVM may have answered)
 //                finalizeMarket, or KeeperRouter.finalizeMany for up to 4 markets in one tick
-import { gasLimit, type GasTable } from '@eros-oracle/oracle-sdk'
 import type { Hex } from 'viem'
 import type { Batch, Job, MarketView, Planner, Target } from '../types'
 
@@ -35,19 +34,10 @@ export type ResolutionPlannerOptions = {
   requestEverySecs?: bigint
 }
 
-/** `finalizeMany1.limit + (k - 1) × finalizeMany4.perExtraMarket`. */
-export function finalizeManyGas(table: GasTable, k: number): bigint {
-  if (!Number.isInteger(k) || k < 1 || k > FINALIZE_BATCH_MAX) throw new RangeError(`finalizeMany batch of ${k} is not measured`)
-  const per = (table.calls.finalizeMany4 as { perExtraMarket?: unknown } | undefined)?.perExtraMarket
-  if (typeof per !== 'number') throw new Error('gas.json has no finalizeMany4.perExtraMarket')
-  return gasLimit(table, 'finalizeMany1') + BigInt(k - 1) * BigInt(per)
-}
-
 export const FINALIZE_BATCH: Batch = {
   key: 'finalize',
   max: FINALIZE_BATCH_MAX,
   call: (ids: Hex[]) => ({ target: 'KeeperRouter', functionName: 'finalizeMany', args: [ids] }),
-  gas: finalizeManyGas,
 }
 
 export function resolutionPlanner(opts: ResolutionPlannerOptions = {}): Planner {

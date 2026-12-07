@@ -55,7 +55,8 @@ export class FakeChain implements WatchdogChain {
   last = 0n
   simulateError: string | null = null
   windows = { livenessL1: 3600n, livenessAuto: 3600n, livenessReviewed: 7200n }
-  disputed: { id: Hex; gas: bigint }[] = []
+  disputed: { id: Hex }[] = []
+  /** The time of each heartbeat sent. */
   beats: bigint[] = []
 
   /** Unasserted when `assertionId` is omitted. */
@@ -108,15 +109,15 @@ export class FakeChain implements WatchdogChain {
   async simulateDispute() {
     if (this.simulateError) throw new Error(this.simulateError)
   }
-  async dispute(id: Hex, gas: bigint) {
-    this.disputed.push({ id, gas })
+  async dispute(id: Hex) {
+    this.disputed.push({ id })
     const r = this.res.get(id.toLowerCase())!
     const st = this.status.get(r.assertionId)!
     st.disputed = true
     return `0x${'d1'.repeat(32)}` as Hex
   }
-  async heartbeat(gas: bigint) {
-    this.beats.push(gas)
+  async heartbeat() {
+    this.beats.push(this.t)
     this.last = this.t
     return `0x${'be'.repeat(32)}` as Hex
   }

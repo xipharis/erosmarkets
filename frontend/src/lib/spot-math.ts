@@ -1,36 +1,13 @@
 /**
- * Kuru spot arithmetic for native YES/NO books. Units (verified on a Monad-testnet fork):
- * price = tick (pricePrecision 1000, 1 tick = 0.001), size = lot (sizePrecision 1000, 1 lot = 0.001 claim),
- * token atoms have 6 decimals, so one lot at tick p costs exactly p atoms of collateral.
- * Market buys take a quote size in units of 1000 atoms (0.001 tUSDC); market sells take a size in lots;
- * minAmountOut and the returned amount are token atoms. Integer arithmetic only.
+ * Spot arithmetic for the native YES/NO OpenBook markets. Units: price = tick (1 tick = 0.001),
+ * size = lot (1 lot = 0.001 claim); token atoms have 6 decimals, so one lot at tick p costs exactly p atoms
+ * of collateral. Market buys take a quote size in units of 1000 atoms (0.001 tUSDC); market sells take a
+ * size in lots; the minimum out and the returned amount are token atoms. Integer arithmetic only.
  */
 export type L2Level = { tick: number; lots: bigint };
 export type L2 = { block: bigint; bids: L2Level[]; asks: L2Level[] };
 export const LOT_ATOMS = 1000n;   // 1 lot = 0.001 claim = 1000 outcome-token atoms
 export const QUOTE_UNIT_ATOMS = 1000n;
-
-/** getL2Book() bytes: block word, (price, size) pairs for bids until a zero price, then asks likewise. */
-export function decodeL2(data: `0x${string}`): L2 {
-  if (!/^0x([0-9a-fA-F]{64})+$/.test(data)) throw new Error("Invalid Kuru book encoding.");
-  const words = data.slice(2).match(/.{64}/g)!.map((w) => BigInt(`0x${w}`));
-  let i = 1;
-  const side = () => {
-    const out: L2Level[] = [];
-    while (i < words.length) {
-      const price = words[i++];
-      if (price === 0n) break;
-      if (i >= words.length || price >= 1000n) throw new Error("Invalid Kuru book level.");
-      const lots = words[i++];
-      if (lots > 0n) out.push({ tick: Number(price), lots });
-      if (out.length > 10000) throw new Error("Kuru book too large.");
-    }
-    return out;
-  };
-  const bids = side(), asks = side();
-  if (words.slice(i).some((w) => w !== 0n)) throw new Error("Invalid Kuru book encoding.");
-  return { block: words[0], bids: bids.sort((a, b) => b.tick - a.tick), asks: asks.sort((a, b) => a.tick - b.tick) };
-}
 
 export type Fill = { inAtoms: bigint; outAtoms: bigint; lots: bigint; worstTick?: number; complete: boolean };
 

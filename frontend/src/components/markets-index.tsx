@@ -18,7 +18,7 @@ import { Chip, Num, SectionRule, cx } from "./ui";
 import { WarmingUp } from "./warming-up";
 import { chainCopy } from "@/config/chain";
 
-/** One question, traded as a perp, as Kuru YES/NO tokens, or both (same question text). */
+/** One question, traded as a perp, as OpenBook YES/NO tokens, or both (same question text). */
 type Question = { key: string; title: string; category?: string; perp?: MarketManifest; spot?: MarketManifest };
 type Point = { t: number; v: number };
 
@@ -70,7 +70,7 @@ function summarize(q: Question, perp: MarketSnapshot | undefined, spot: SpotSnap
 }
 type Summary = ReturnType<typeof summarize>;
 
-/** The last 24h of published index prices (perp), or of Kuru YES fills (spot only). */
+/** The last 24h of published index prices (perp), or of OpenBook YES fills (spot only). */
 function useTrace(q: Question) {
   const engine = (q.perp ?? q.spot)?.engine;
   return useQuery({
@@ -86,10 +86,10 @@ function useTrace(q: Question) {
           .filter((p) => p.depthValid === true).map((p) => ({ t: Number(p.observedAt), v: Number(BigInt(p.priceWad) / 10n ** 12n) / 1e6 }))
           .sort((a, b) => a.t - b.t);
       }
-      const r = await fetch(`/api/kuru-trades/${q.spot!.engine}`, { signal, cache: "no-store" });
+      const r = await fetch(`/api/dex-trades/${q.spot!.engine}`, { signal, cache: "no-store" });
       if (!r.ok) throw new Error("Trades unavailable");
-      const body = await r.json() as { trades: { outcome: string; timestamp: number; tick: number }[] };
-      return body.trades.filter((t) => t.outcome === "yes").map((t) => ({ t: t.timestamp, v: t.tick / 1000 })).sort((a, b) => a.t - b.t);
+      const body = await r.json() as { trades: { outcome: string; timestamp: string; tick: string }[] };
+      return body.trades.filter((t) => t.outcome === "yes").map((t) => ({ t: Number(t.timestamp), v: Number(t.tick) / 1000 })).sort((a, b) => a.t - b.t);
     },
   });
 }

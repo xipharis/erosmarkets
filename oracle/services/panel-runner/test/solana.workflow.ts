@@ -6,7 +6,6 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { createNoopSigner } from '@solana/kit'
-import { loadGas } from '@eros-oracle/oracle-sdk'
 import { solanaWatchdogChain } from '../../watchdog/src/solana-chain.js'
 import { Watchdog } from '../../watchdog/src/watchdog.js'
 import { solanaPanelChain } from '../src/solana-chain.js'
@@ -47,7 +46,7 @@ for (const failed of [false, true]) test(`watchdog_evaluates_new_proposal_and_de
     const chain = solanaWatchdogChain({ registry, scanner, signer: createNoopSigner(EROS_ORACLE_PROGRAM_ADDRESS), path: join(dir, 'events.json'), scope: 'test',
       journal: { list: () => failed ? [failedRecord] : [], pending: () => [], get: () => undefined } as any,
       tx: { async resume() { resumed++; return failedRecord } } as any })
-    const watchdog = new Watchdog({ chain, gas: loadGas(), page: async () => {}, model: { model: 'test', loadSnapshot: async () => null } })
+    const watchdog = new Watchdog({ chain, page: async () => {}, model: { model: 'test', loadSnapshot: async () => null } })
     watchdog.check = async () => { evaluated++; return { kind: 'AGREE', reason: 'independent fixture verdict', signals: [] } }
     return { chain, watchdog }
   }

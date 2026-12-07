@@ -29,7 +29,7 @@ if [ -z "$indexer_url" ]; then
   trap 'kill -- -$indexer 2>/dev/null' EXIT; trap 'exit 143' INT TERM   # the supervisor's process group
 fi   # else the CP13 local stack (solana/scripts/local_stack.py) runs the indexer across its clock warps
 cd "$root/frontend"
-env NEXT_PUBLIC_CHAIN=solana SOLANA_RPC_URL="$rpc" SOLANA_DEV_CONTROL_URL="$control" NEXT_PUBLIC_SOLANA_EXPLORER_RPC_URL="$rpc" \
+env SOLANA_RPC_URL="$rpc" SOLANA_DEV_CONTROL_URL="$control" NEXT_PUBLIC_SOLANA_EXPLORER_RPC_URL="$rpc" \
   NEXT_PUBLIC_SOLANA_CHAIN_ID="$label" NEXT_PUBLIC_INDEXER_URL=/api/solana-indexer NEXT_PUBLIC_INDEXER_DEPLOYMENT="$label:$registry" \
   SOLANA_INDEXER_URL="$indexer_url" \
   SOLANA_NATIVE_MANIFEST="$dev/native-dex.json" SOLANA_NATIVE_RPC="$rpc" \

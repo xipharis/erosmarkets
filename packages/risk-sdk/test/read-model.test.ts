@@ -1,4 +1,4 @@
-// B042: SDK read model against docs/app-state-fixtures.json. Run with node:test via tsx.
+// B042: SDK read model against test/fixtures/app-state.json. Run with node:test via tsx.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
@@ -17,7 +17,7 @@ import {
   type ViewIdentity,
 } from "../src/index";
 
-const fx = JSON.parse(readFileSync(join(__dirname, "../../../docs/app-state-fixtures.json"), "utf8"));
+const fx = JSON.parse(readFileSync(join(__dirname, "../../../packages/risk-sdk/test/fixtures/app-state.json"), "utf8"));
 
 const big = (o: Record<string, unknown>) =>
   Object.fromEntries(Object.entries(o).map(([k, v]) => [k, typeof v === "string" && /^-?\d+$/.test(v) ? BigInt(v) : v]));

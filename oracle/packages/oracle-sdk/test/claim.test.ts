@@ -3,7 +3,7 @@ import { describe, expect, test } from 'bun:test'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { bytesToHex, type Hex, stringToBytes } from 'viem'
-import { ORACLE_ROOT } from '../src/abi/sources'
+import { ORACLE_ROOT } from '../src/root'
 import { type ClaimFields, InvalidTemplate, isValidTemplate, l1Evidence, NoOutcome, renderClaim, utc, worstCaseLength } from '../src/claim'
 
 const V = JSON.parse(readFileSync(join(ORACLE_ROOT, 'vectors', 'claim.json'), 'utf8'))

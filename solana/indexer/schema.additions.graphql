@@ -1,4 +1,4 @@
-# CP11 additions to oracle/indexer/schema.graphql (read unchanged). Only `extend type` blocks with new, nullable
+# CP11 additions to schema.graphql (read unchanged). Only `extend type` blocks with new, nullable
 # fields are allowed; src/schema.ts refuses anything else, so every existing query and response field is unchanged.
 #
 # finalized: CP11 indexes at `confirmed` for UI freshness and sets this once every write to the row is in a finalized

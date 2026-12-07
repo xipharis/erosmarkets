@@ -1,7 +1,7 @@
 //! Compute units per eros-math workload, measured in LiteSVM 0.15.2 (Agave 4.1.2 runtime) against
 //! the SBF build of `eros-math-bench`. Build it first:
 //!     cargo-build-sbf --tools-version v1.57 --manifest-path tests/math-bench/Cargo.toml
-//! Prints a markdown table (copied into docs_port/CAPACITY.md) and fails if any workload errors
+//! Prints a markdown table and fails if any workload errors
 //! or violates its budget classification (case 12 fits; the 64-halving case still exceeds it).
 
 use litesvm::LiteSVM;

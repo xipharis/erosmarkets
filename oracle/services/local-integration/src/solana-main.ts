@@ -3,7 +3,9 @@ import { createServer } from 'node:http'
 import { address } from '@solana/kit'
 import { openSolanaService } from './solana-runtime.js'
 import { SolanaLocalReadModel } from './solana-read-model.js'
-import { defaultOrigins } from './main.js'
+
+/** Browser origins allowed to call the read API unless READ_ALLOWED_ORIGINS is set. */
+const defaultOrigins = ['http://localhost:3000', 'http://127.0.0.1:3000', 'http://localhost:3100', 'http://127.0.0.1:3100', 'http://localhost:5173', 'http://127.0.0.1:5173', 'http://localhost:8787', 'http://127.0.0.1:8787']
 
 async function main() {
   const command = process.argv[2] ?? 'snapshot'

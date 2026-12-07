@@ -1,0 +1,37 @@
+{
+  "_note": "Oracle registry parameters for the Solana deployment: the registry globals, the bond treasury limits and the CRE workflow name. Read by solana/scripts/devnet/deploy.ts and the oracle tests.",
+  "globals": {
+    "minHorizonSecs": 600,
+    "maxListingHorizon": 2588400,
+    "maxVoidSecs": 604800,
+    "l2MinSecs": 60,
+    "l2MaxSecs": 3600,
+    "bufferMinSecs": 60,
+    "bufferMaxSecs": 600,
+    "l1TimeoutMinSecs": 120,
+    "l1TimeoutMaxSecs": 3600,
+    "tMinSecs": 60,
+    "bondBpsFloor": 1112,
+    "highConfFloorBps": 5000,
+    "maxClaimBytes": 16384,
+    "dvmRoundSecs": 300,
+    "dvmMaxRolls": 0,
+    "reviewTargetSecs": 600,
+    "voidSlackSecs": 600,
+    "retryWindowSecs": 300,
+    "earlyTtlSecs": 600,
+    "minRequestIntervalSecs": 60,
+    "heartbeatMaxAgeSecs": 900,
+    "deltaPmaxBps": 200,
+    "nMin": 150,
+    "reviewLimitAtoms": 1668000000,
+    "proposerRewardAtoms": 0
+  },
+  "treasuryLimits": {
+    "maxPerMarketAtoms": 100000000,
+    "maxOpenDisputes": 20
+  },
+  "cre": {
+    "workflowName": "eros-resolution-stg"
+  }
+}

@@ -1,7 +1,7 @@
-// CP14 (owner, 2026-12-06, option A): the Solana spot maker's centre follows net YES demand, as the Monad native maker
-// did (scripts/native-spot/maker.ts: "no probability model; fair moves only with net demand"). Demand is the change in
+// CP14 (owner, 2026-12-06, option A): the spot maker's centre follows net YES demand, with no probability model:
+// fair moves only with net demand. Demand is the change in
 // what our makers hold, in lots (0.001 claim): the spot maker's YES minus NO tokens (spot fills), plus the perp makers'
-// combined position (perp fills, which the Monad maker never saw). When others buy YES our makers hold less YES, so
+// combined position (perp fills). When others buy YES our makers hold less YES, so
 // demand = previous holding − current holding. The centre moves STEP ticks per PER_LOTS of demand (half away from zero;
 // followPolicy: one quote level per level's lots, owner 2026-12-07), at most MAX_MOVE per round, within [MIN_TICK, 1000 − MIN_TICK]. Demand worth less than a tick is not dropped: the
 // unspent part carries to the next round (kept as lots × STEP, so nothing is rounded twice), bounded by one round's

@@ -11,10 +11,6 @@
       "types": "./dist/index.d.ts",
       "default": "./dist/index.js"
     },
-    "./evm": {
-      "types": "./dist/evm.d.ts",
-      "default": "./dist/evm.js"
-    },
     "./solana": {
       "types": "./dist/solana.d.ts",
       "default": "./dist/solana.js"

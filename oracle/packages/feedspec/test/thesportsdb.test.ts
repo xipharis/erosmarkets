@@ -131,7 +131,7 @@ test('the Christmas spec builds the public free-key URL, needs no credential, an
   expect(buildUrl(spec)).toBe('https://www.thesportsdb.com/api/v1/json/123/lookupevent.php?id=2475601')
   expect(spec.authRef).toBe('0x' + '00'.repeat(32))
   const host = 'www.thesportsdb.com'
-  // Monad testnet globals (devnet globals v1): the 2 h buffer is above bufferMaxSecs 600.
+  // Devnet globals v1: the 2 h buffer is above bufferMaxSecs 600.
   expect(validateSpec(spec, host, true, { bufferMinSecs: 60, bufferMaxSecs: 600, l1TimeoutMinSecs: 120, l1TimeoutMaxSecs: 3600 })).toBe(BadFeed.TIMING)
   // Devnet globals v2 (owner, 2026-12-06): buffer up to 7,200 s, L1 timeout up to 21,600 s.
   expect(validateSpec(spec, host, true, { bufferMinSecs: 60, bufferMaxSecs: 7200, l1TimeoutMinSecs: 120, l1TimeoutMaxSecs: 21600 })).toBe(BadFeed.OK)

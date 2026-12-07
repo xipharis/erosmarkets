@@ -15,8 +15,5 @@
     "src",
     "test",
     "scripts"
-  ],
-  "exclude": [
-    "test/evm-fixture"
   ]
 }

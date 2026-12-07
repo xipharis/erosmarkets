@@ -5,7 +5,6 @@
   "type": "module",
   "scripts": {
     "test": "bun test",
-    "start": "bun src/main.ts",
     "build:solana": "bun build src/solana-main.ts --target=node --outfile=out/solana-main.js",
     "typecheck": "tsc --noEmit"
   },

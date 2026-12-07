@@ -21,7 +21,7 @@ export enum ClearingPhase {
   COMPLETE = 4,
 }
 
-/** Mirrors `SettlementView` in contracts/src/interfaces/IResolutionIngress.sol. */
+/** The engine's settlement view. */
 export interface SettlementView {
   phase: ClearingPhase;
   halted: boolean;
@@ -89,7 +89,7 @@ export const STATUS_TEXT: Record<SettlementStatus, string> = {
   COMPLETE: "all claims paid",
 };
 
-/** Conversion fence reasons (contracts/src/settlement/ConversionGate.sol). */
+/** Conversion fence reasons. */
 export enum ConversionReason {
   ELIGIBLE = 0,
   DISABLED = 1,

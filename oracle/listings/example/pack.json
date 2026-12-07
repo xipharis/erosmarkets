@@ -1,5 +1,5 @@
 {
-  "_note": "Example listing pack for ListMarket (task O19.4): the testnet demo market of the test fixtures (stub engine, T 30 minutes after windowStart, voidSecs 2 h, OI cap 100,000 lots). Hashes of placeholder strings stand in for real references; dryRunHash and ambiguityLogHash are keccak256 of the strings 'reference.json' and 'ambiguity.log'. monitor and engineGovernance are example addresses. oracle-cli list (O22) writes real packs in this schema. Dry runs pass SHIFT_TO_NOW=true.",
+  "_note": "Example listing pack used as a test fixture by the watchdog and committee console tests: a demo market with T 30 minutes after windowStart, voidSecs 2 h and an OI cap of 100,000 lots. Hashes of placeholder strings stand in for real references.",
   "marketInput": {
     "marketId": "0xe085067fb3e1eba632de103ba472329d833cddefdb9296cc70569d9b080d5fcf",
     "question": "Will the home team score more than 2 goals?",
@@ -25,7 +25,10 @@
       "bufferSecs": 60,
       "l1TimeoutSecs": 300
     },
-    "allowList": ["api.example-sports.com", "stats.example-data.org"],
+    "allowList": [
+      "api.example-sports.com",
+      "stats.example-data.org"
+    ],
     "ai": {
       "modelIdHashes": [
         "0xce001d13151851d9c327caee4557ee199bf62096526a6d4dd324bb05e42ebe46",

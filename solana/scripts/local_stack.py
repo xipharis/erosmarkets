@@ -9,7 +9,7 @@ It orchestrates existing pieces and reimplements none: the CP13 setup test (carg
 listing through the World helpers) hands off, through the validator driver (solana/scripts/native_validator.ts), to the
 runner (frontend/tests/support/cp13-stack.mts), which starts the shipped services and the CP11 indexer and runs the
 scenario rows (solana/scripts/local_stack_scenarios.json). Up mode then serves the app (frontend/scripts/solana-dev-app.sh).
-Keys live only in a private temporary directory outside the repository, removed on exit. See docs_port/LOCAL_RUNBOOK.md.
+Keys live only in a private temporary directory outside the repository, removed on exit. See the README's Quick Start.
 """
 import argparse
 import json

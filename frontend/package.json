@@ -13,12 +13,9 @@
     "test": "npm run test:unit && npm run test:validator",
     "test:unit": "node tests/support/run-tests.mjs unit",
     "test:validator": "node tests/support/run-tests.mjs validator",
-    "gen:abis": "node scripts/gen-abis.mjs",
     "automation": "node --env-file=.env.local --import tsx ../services/automation/worker.ts",
     "test:integration": "tsx --test tests/integration/*.test.ts",
     "privy:policies": "tsx scripts/privy-policies.ts",
-    "automation:reconcile": "node --env-file=.env.local --import tsx scripts/reconcile-request.ts",
-    "typecheck:solana": "node scripts/typecheck-solana.mjs",
     "test:e2e:solana": "bash scripts/solana-e2e.sh"
   },
   "dependencies": {

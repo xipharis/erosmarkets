@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { Formula, Note, Table, Tex, type DocGroup } from "./kit";
+import * as s from "./solana/sections";
 
 export const risk: DocGroup = {
   title: "Risk and pricing",
@@ -95,17 +96,7 @@ h &= h_0 + \frac{|x|}{v} + \text{queue}
           <p>When an account first falls below initial margin, a <strong>one-hour</strong> grace period begins and is displayed in the terminal. Topping up or reducing during the period clears it. If the period expires with the account still below IM, keepers may reduce the position.</p>
           <p>The grace period is anchored to the epoch in which the account first fell below IM, is not renewed by further activity, and cannot extend beyond T − 12h.</p>
         </> },
-        { id: "routes", title: "Liquidation routes", body: <>
-          <p>A liquidation call applies the least disruptive eligible route:</p>
-          <Table rows={[
-            ["Order", "Route", "Description"],
-            ["1", "Pair reduction", "An eligible long and an eligible short are reduced against each other at the mark, without using the book"],
-            ["2", "Book close", "A reduce-only IOC through the order book, never below the account's bankruptcy price and subject to a per-block budget"],
-            ["3", "Takeover", "The entire account transfers to the reserve. Applies only at non-positive equity, or at the final-day floor"],
-          ]} />
-          <p>Insufficient liquidity never authorizes the takeover of an account with positive equity. If a book close cannot complete, the call reports that further work is required.</p>
-          <Note tone="warn">A takeover zeroes the account in that market and invalidates its orders. The account&apos;s remaining claim in the market becomes zero.</Note>
-        </> },
+        { id: "routes", title: "Liquidation routes", body: s.liquidationRoutes },
         { id: "eligibility", title: "Eligibility", body: <>
           <p>Eligibility is evaluated in the following order:</p>
           <ol>
@@ -162,13 +153,7 @@ h &= h_0 + \frac{|x|}{v} + \text{queue}
       title: "Index, perp and mark prices",
       summary: "Price sources, mark construction and availability conditions.",
       sections: [
-        { id: "prices", title: "Price types", body: <Table rows={[
-          ["Price", "Definition", "Used for"],
-          ["Index", "300-second TWAP of an external reference: Polymarket for external events, the Kuru YES book for native events", "Market anchoring, funding, final-day checks"],
-          ["Perp", "Impact mid of the Eros book, sampled by keepers; 60-second TWAP", "Mark construction"],
-          ["Basis", "Perp minus index; 900-second TWAP", "Mark construction"],
-          ["Mark", "Median of three estimates, clamped to a band around the index", "Margin, health, liquidation and P&L"],
-        ]} /> },
+        { id: "prices", title: "Price types", body: s.priceTypes },
         { id: "polymarket", title: "External reference", body: <p>For external events, Polymarket is used only as a price reference. Orders are not routed to Polymarket and its liquidity is not used; all trades match on Eros, against Eros liquidity and collateral. A price publisher fetches the source, validates it and publishes signed observations on chain.</p> },
         { id: "mark", title: "Mark construction", body: <>
           <Formula tex={String.raw`\begin{aligned}

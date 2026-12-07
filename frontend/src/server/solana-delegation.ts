@@ -1,8 +1,7 @@
-// CP12 task 8: the Solana build's /api/trade, /api/permissions and /api/protection, wired to the CP10 automation
+// CP12 task 8: /api/trade, /api/permissions and /api/protection, wired to the CP10 automation
 // (`SolanaAutomation`: Privy-signed delegated orders through the durable Solana transaction service). Responses keep
 // the EVM routes' shapes: `configured: false` when the service is not set up, `{ error, delivery }` on a failed
-// trade, the same permission and rule lists. The route files call these only when NEXT_PUBLIC_CHAIN=solana (the
-// branch is removed from the EVM build).
+// trade, the same permission and rule lists.
 import { PublicError } from "@/lib/public-error";
 import { rateLimit } from "./store";
 import { apiError, configuredSolana, jsonBody, ownedSolanaWallet, solanaPrivy } from "./privy";
@@ -19,7 +18,7 @@ export async function solanaAutomation(): Promise<SolanaAutomation | undefined> 
 /** For tests: use this service instance. */
 export function setSolanaAutomation(service: SolanaAutomation | undefined) { opened = service ? Promise.resolve(service) : undefined; }
 
-/** The access token of the Solana build's Privy app (NEXT_PUBLIC_PRIVY_APP_ID, the same app as PRIVY_SOLANA_APP_ID). */
+/** The access token of the app's Privy app (NEXT_PUBLIC_PRIVY_APP_ID, the same app as PRIVY_SOLANA_APP_ID). */
 export async function authenticateSolana(request: Request) {
   const token = request.headers.get("authorization")?.match(/^Bearer (.+)$/)?.[1];
   if (!token) throw new PublicError("Log in again to continue.");

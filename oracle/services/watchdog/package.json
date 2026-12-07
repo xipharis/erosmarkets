@@ -4,15 +4,12 @@
   "private": true,
   "description": "Independent watchdog (plan 9.2): checks every proposal (Layer 1 re-run, a fourth model family), disputes contradictions inside liveness, heartbeat and float accounting.",
   "type": "module",
-  "main": "src/index.ts",
   "types": "src/index.ts",
   "scripts": {
     "typecheck": "tsc --noEmit",
-    "test": "bun test --path-ignore-patterns='test/fork/**'",
-    "test:fork": "bun test test/fork",
-    "record": "bun scripts/record.ts",
-    "start": "bun src/main.ts",
-    "start:solana": "node --import tsx src/solana-main.ts"
+    "start:solana": "node --import tsx src/solana-main.ts",
+    "test": "bun test",
+    "record": "bun scripts/record.ts"
   },
   "dependencies": {
     "@eros-oracle/feedspec": "workspace:*",

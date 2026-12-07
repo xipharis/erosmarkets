@@ -1,17 +1,15 @@
 // Heartbeat every 10 minutes (the oracle treats over 15 as stale and switches to reviewed liveness), and an alert when
 // WATCHDOG_FLOAT cannot cover a dispute of every live assertion.
-import { gasLimit, type GasTable } from '@eros-oracle/oracle-sdk'
 import type { Hex } from 'viem'
 import { type Page, RState, type WatchdogChain } from './types'
 
 export const HEARTBEAT_EVERY_SECS = 600n
-export const GAS_HEARTBEAT = 'watchdogHeartbeat'
 
 /** Returns the transaction hash, or null when no heartbeat was due. */
-export async function beat<TxId extends string>(chain: WatchdogChain<TxId>, gas: GasTable): Promise<TxId | null> {
+export async function beat<TxId extends string>(chain: WatchdogChain<TxId>): Promise<TxId | null> {
   const [now, last] = await Promise.all([chain.now(), chain.lastHeartbeat()])
   if (now < last + HEARTBEAT_EVERY_SECS) return null // last = 0: never sent
-  return chain.heartbeat(gasLimit(gas, GAS_HEARTBEAT))
+  return chain.heartbeat()
 }
 
 export type FloatStatus = { float: bigint; liveBonds: bigint; live: { marketId: Hex; assertionId: Hex; bond: bigint }[]; short: boolean }

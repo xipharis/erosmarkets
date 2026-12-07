@@ -6,7 +6,6 @@
   "scripts": {
     "test": "bun test",
     "typecheck": "tsc --noEmit",
-    "start": "bun src/main.ts",
     "start:solana": "node --import tsx src/solana-main.ts"
   },
   "dependencies": {

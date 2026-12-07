@@ -25,23 +25,3 @@ test("only manifest-backed terminals are exposed; unknown addresses never become
   assert.equal(read.mock.callCount(), 0);
 });
 
-test("removing the final order clears cached depth without another contract call", async (t) => {
-  t.mock.method(client, "getBlock", async () => ({ hash: "0x12" }));
-  const read = t.mock.method(client, "multicall", async ({ contracts }: { contracts: unknown[] }) => contracts.map(() => ({ size: 100n })));
-  const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  const populated = ladderOptions(engine, 100n, 100, 900);
-  const observer = new QueryObserver(qc, populated);
-  const stop = observer.subscribe(() => {});
-  try {
-    const levels = await qc.fetchQuery(populated);
-    assert.ok(levels.some((level) => level.tick === 100));
-    assert.ok(levels.some((level) => level.tick === 900));
-    const calls = read.mock.callCount();
-    const empty = ladderOptions(engine, 101n, 0, 0);
-    observer.setOptions(empty);
-    assert.notDeepEqual(observer.getCurrentResult().data, levels, "old liquidity must disappear immediately");
-    assert.deepEqual(await qc.fetchQuery(empty), []);
-    assert.deepEqual(observer.getCurrentResult().data, []);
-    assert.equal(read.mock.callCount(), calls);
-  } finally { stop(); qc.clear(); }
-});

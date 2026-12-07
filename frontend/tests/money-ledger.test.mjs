@@ -18,20 +18,20 @@ test('only confirmed market funding and releases move the ledger', () => {
 
 test('flows accumulate per chain, market and wallet, case-insensitively', () => {
   const s = memory();
-  recordFlow(s, 10143, engine, owner, 10_200000n, 1000);
-  recordFlow(s, 10143, engine.toLowerCase(), owner.toUpperCase().replace('0X', '0x'), 5_000000n, 2000);
-  recordFlow(s, 10143, engine, owner, -4_000000n, 3000);
-  assert.deepEqual(readLedger(s, 10143, engine, owner), { allocatedAtoms: 15_200000n, releasedAtoms: 4_000000n, since: 1000 });
-  assert.equal(readLedger(s, 10143, vault, owner), undefined);
+  recordFlow(s, 7565165, engine, owner, 10_200000n, 1000);
+  recordFlow(s, 7565165, engine.toLowerCase(), owner.toUpperCase().replace('0X', '0x'), 5_000000n, 2000);
+  recordFlow(s, 7565165, engine, owner, -4_000000n, 3000);
+  assert.deepEqual(readLedger(s, 7565165, engine, owner), { allocatedAtoms: 15_200000n, releasedAtoms: 4_000000n, since: 1000 });
+  assert.equal(readLedger(s, 7565165, vault, owner), undefined);
   assert.equal(readLedger(s, 1, engine, owner), undefined);
 });
 
 test('a corrupt or blocked store reads as no ledger instead of throwing', () => {
-  const s = memory(); s.setItem(`eros:ledger:10143:${engine.toLowerCase()}:${owner}`, '{not json');
-  assert.equal(readLedger(s, 10143, engine, owner), undefined);
+  const s = memory(); s.setItem(`eros:ledger:7565165:${engine.toLowerCase()}:${owner}`, '{not json');
+  assert.equal(readLedger(s, 7565165, engine, owner), undefined);
   const blocked = { getItem: () => { throw new Error('denied'); }, setItem: () => { throw new Error('denied'); } };
-  assert.equal(readLedger(blocked, 10143, engine, owner), undefined);
-  assert.doesNotThrow(() => recordFlow(blocked, 10143, engine, owner, 1n, 1));
+  assert.equal(readLedger(blocked, 7565165, engine, owner), undefined);
+  assert.doesNotThrow(() => recordFlow(blocked, 7565165, engine, owner, 1n, 1));
 });
 
 test('value samples keep changes, throttle repeats and stay bounded', () => {

@@ -8,14 +8,12 @@
   "types": "src/index.ts",
   "scripts": {
     "typecheck": "tsc --noEmit",
-    "test": "bun test --path-ignore-patterns='test/fork/**'",
+    "start:solana": "node --import tsx src/solana-main.ts",
+    "test:solana": "node --import tsx --test test/solana.workflow.ts",
+    "test": "bun test",
     "record": "bun scripts/record.ts",
     "record:classifier": "bun scripts/record-classifier.ts",
-    "start": "bun src/main.ts",
-    "test:fork": "bun test test/fork",
-    "validate": "bun --env-file=../../../.env scripts/validate.ts",
-    "start:solana": "node --import tsx src/solana-main.ts",
-    "test:solana": "node --import tsx --test test/solana.workflow.ts"
+    "validate": "bun --env-file=../../../.env scripts/validate.ts"
   },
   "dependencies": {
     "@eros-oracle/feedspec": "workspace:*",

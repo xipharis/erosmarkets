@@ -1,8 +1,8 @@
-"""Risk check for the Monad testnet BASIS window change (180 s -> 60 s).
+"""Risk check for the testnet BASIS window change (180 s -> 60 s).
 
 Uses the exact pricing reference (`reference/b/pricing.py`); expected values are derived by hand
 in the comments. Prices are wad; samples every 10 s; carry 30 s unless a class says otherwise
-(BookCarry and IndexCarry use the Monad testnet carries of 300 s and 120 s).
+(BookCarry and IndexCarry use the testnet carries of 300 s and 120 s).
 
 Findings, all bounded by the I +/- b(t) clamp (b <= 0.05):
 * Manipulation: the median already follows the two 60-second book candidates, so a 60-second
@@ -134,7 +134,7 @@ class BookNoise(unittest.TestCase):
 
 
 
-INDEX_CARRY, BOOK_CARRY = 120, 300   # Monad testnet only; other chains keep 30 s for both
+INDEX_CARRY, BOOK_CARRY = 120, 300   # testnet carries (eros-math TESTNET_*_CARRY)
 
 
 def index80(start, end, value_at_t=lambda t: 5 * 10**17):
@@ -155,7 +155,7 @@ def mark_testnet(now, index, perp, basis_window=FAST):
 
 
 class BookCarry(unittest.TestCase):
-    """Monad testnet book samples (PERP/BASIS) carry 300 s.
+    """Testnet book samples (PERP/BASIS) carry 300 s.
 
     A capture seals only on a later authenticated INDEX observation. With one publish and one
     sample per 80 s cycle, sealed book samples are about two cycles (160 s) apart: 30 s and the
@@ -206,7 +206,7 @@ class BookCarry(unittest.TestCase):
 
 
 class IndexCarry(unittest.TestCase):
-    """Monad testnet INDEX observations carry 120 s (other chains 30 s).
+    """Testnet INDEX observations carry 120 s.
 
     The publisher sends about every 80 s. A 120 s carry keeps the 60-second INDEX window covered
     between observations and still turns INDEX (and so MARK) off at most 120 s after the last

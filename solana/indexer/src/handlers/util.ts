@@ -1,4 +1,4 @@
-// Shared handler types and value helpers. Ported from oracle/indexer/src/lib.ts (enum names, `blankMarket`,
+// Shared handler types and value helpers (enum names, `blankMarket`,
 // `deadlineOf`, `refresh`) with Solana value encodings: ids and hashes as lowercase 0x-hex (as Envio delivers EVM
 // bytes32), addresses lowercased in the schema's fields with the exact base58 in the `*Base58` additions.
 import type { EntityRow, EntityStore } from '../entities.ts'

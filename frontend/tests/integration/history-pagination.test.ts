@@ -3,7 +3,7 @@ import { test } from "node:test";
 import { readHistory, validatedEvents, type HistoryEvent, type indexerQuery } from "../../src/lib/history";
 import { readIndexedMarketIds } from "../../src/lib/market-discovery";
 const owner="0x1111111111111111111111111111111111111111",engine="0x2222222222222222222222222222222222222222";
-const event=(id:number):HistoryEvent=>({id:String(id),engine:"",kind:"Deposit",block:1,logIndex:id,timestamp:"1000",txHash:`0x${"12".repeat(32)}`,payload:'{"atoms":"1"}'});
+const event=(id:number):HistoryEvent=>({id:String(id),engine:"",kind:"Deposit",block:1,logIndex:id,timestamp:"1000",txHash:"5".repeat(88),payload:'{"atoms":"1"}'});
 test("vault activity is paginated, sorted and deduplicated before history is called complete",async()=>{
  const offsets:number[]=[];
  const query=(async(q:string,v:Record<string,unknown>)=>{
@@ -11,7 +11,7 @@ test("vault activity is paginated, sorted and deduplicated before history is cal
   if(q.includes("CollateralTransfer")) { offsets.push(Number(v.vaultOffset));return {TradingEvent:v.vaultOffset===0?Array.from({length:1000},(_,i)=>event(i)):v.vaultOffset===1000?[event(999),event(1000)]:[],CollateralTransfer:[]}; }
   return {TradingEvent:[]};
  }) as typeof indexerQuery;
- const result=await readHistory(10143,engine,owner,1,100n,undefined,{vault:owner,token:engine},query);
+ const result=await readHistory(7565165,engine,owner,1,100n,undefined,{vault:owner,token:engine},query);
  assert.deepEqual(offsets,[0,1000,1002]);assert.equal(result.complete,true);assert.equal(result.events.length,1001);
 });
 test("hitting the vault pagination limit leaves totals explicitly incomplete",async()=>{
@@ -19,7 +19,7 @@ test("hitting the vault pagination limit leaves totals explicitly incomplete",as
   if(q.includes("_meta"))return {_meta:[{progressBlock:100,isReady:true}]};
   return q.includes("CollateralTransfer")?{TradingEvent:Array.from({length:Number(v.vaultLimit)},(_,i)=>event(Number(v.vaultOffset)+i)),CollateralTransfer:[]}:{TradingEvent:[]};
  }) as typeof indexerQuery;
- const result=await readHistory(10143,engine,owner,1,100n,undefined,{vault:owner,token:engine},query);
+ const result=await readHistory(7565165,engine,owner,1,100n,undefined,{vault:owner,token:engine},query);
  assert.equal(result.complete,false);assert.equal(result.events.length,20000);
 });
 test("malformed history is rejected before it can crash amount/date rendering or inflate totals",()=>{
@@ -55,9 +55,9 @@ test("price history rejects foreign-engine rows and unexpected kinds without exc
   if(q.includes("_meta")) return {_meta:[{progressBlock:100,isReady:true}]};
   return {TradingEvent:[row]};
  }) as typeof indexerQuery;
- await assert.rejects(readHistory(10143,engine,undefined,undefined,100n,undefined,undefined,queryFor({...price,engine:owner})), /another market/);
- await assert.rejects(readHistory(10143,engine,undefined,undefined,100n,undefined,undefined,queryFor({...price,kind:"Deposit",payload:'{"atoms":"1"}'})), /event kind/);
- const result = await readHistory(10143,engine,undefined,undefined,100n,undefined,undefined,queryFor(price));
+ await assert.rejects(readHistory(7565165,engine,undefined,undefined,100n,undefined,undefined,queryFor({...price,engine:owner})), /another market/);
+ await assert.rejects(readHistory(7565165,engine,undefined,undefined,100n,undefined,undefined,queryFor({...price,kind:"Deposit",payload:'{"atoms":"1"}'})), /event kind/);
+ const result = await readHistory(7565165,engine,undefined,undefined,100n,undefined,undefined,queryFor(price));
  assert.equal(result.prices.length,1);
  // Empty-engine vault events remain valid in their separate account-history scope.
  assert.equal(validatedEvents([event(1)],100).length,1);
@@ -80,7 +80,7 @@ test("server row caps do not truncate account history or differently capped vaul
   const offset=Number(v.offset);accountOffsets.push(offset);
   return {TradingEvent:account.slice(offset,offset+3)};
  }) as typeof indexerQuery;
- const result=await readHistory(10143,engine,owner,1,100n,undefined,{vault:owner,token:engine},query);
+ const result=await readHistory(7565165,engine,owner,1,100n,undefined,{vault:owner,token:engine},query);
  assert.equal(result.events.length,23);
  assert.equal(result.complete,true);
  assert.deepEqual(accountOffsets,[0,3,6,7]);
@@ -100,7 +100,7 @@ test("a capped server cannot exceed the account and transfer history bounds", as
   const offset=Number(v.offset);accountOffsets.push(offset);
   return {TradingEvent:Array.from({length:Math.min(333,Number(v.limit))},(_,i)=>event(offset+i))};
  }) as typeof indexerQuery;
- const result=await readHistory(10143,engine,owner,1,100n,undefined,{vault:owner,token:engine},query);
+ const result=await readHistory(7565165,engine,owner,1,100n,undefined,{vault:owner,token:engine},query);
  assert.equal(result.complete,false);
  assert.equal(result.events.length,40000);
  assert.equal(accountOffsets.at(-1),19980);

@@ -193,7 +193,7 @@ function ActiveLiveTicker({ engine }: { engine: (typeof markets)[number]["engine
     "Lot 0.001 claim",
     "Settlement: YES 1 / NO 0",
     "Test collateral / dynamic leverage up to 5×",
-    "Chain 10143",
+    "Solana devnet",
   ];
   const row = [...items, ...items];
   return (

@@ -1,4 +1,4 @@
-// Port of oracle/indexer/src/handlers/Venue.ts. eros-venue replaces UMA OOv3 + the UmaAdapter + the sandbox DVM
+// Assertion entities from eros-venue (the Eros optimistic venue: bonds, disputes and the arbiter's decision)
 // (SD-11; MAPPING: VenueAsserted → AssertionMade, VenueDisputed and PriceRequested → AssertionDisputed, PricePushed →
 // AssertionResolved, VenueResolved → AssertionSettled). Only this deployment's venue exists, so no recipient filter is
 // needed. OOv3-only fields (identifier, domainId) have no Solana counterpart and stay unset; SandboxRequest rows are not

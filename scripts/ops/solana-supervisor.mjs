@@ -1,10 +1,10 @@
-/** Additive Solana process supervision; EVM worker configuration stays selectable. */
+/** Supervises the Solana market-ops workers (keeper, makers, sampler) for one deployment. */
 import { spawn, execFileSync } from 'node:child_process';
 import { readFileSync, mkdirSync, writeFileSync, renameSync, existsSync, unlinkSync } from 'node:fs';
 import { resolve, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { setTimeout as sleep } from 'node:timers/promises';
-import { exitPolicy, redact, STABLE_RUN_MS } from './market-supervisor.mjs';
+import { exitPolicy, redact, STABLE_RUN_MS } from './exit-policy.mjs';
 import { exclusiveProcessLock } from '../../packages/solana-tx/dist/index.js';
 
 const root = fileURLToPath(new URL('../../', import.meta.url));

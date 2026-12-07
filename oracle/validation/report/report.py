@@ -1,7 +1,7 @@
 """The validation report, review limit and governance proposals (plan §10 steps 6-7, §14.3, task O39.6).
 
 Reads the frozen gate, the maps and the holdout measurement and writes report/report.json and
-docs_oracle/validation-report.md with every data hash and the code commit. For each category:
+report/validation-report.md with every data hash and the code commit. For each category:
 
   OI_review = c_r / (Δp − r·T_r)   with Δp = U95 (u95Bps / 10,000), c_r = $50, r = 10%/year, T_r = 2 h  (§14.3)
 
@@ -10,7 +10,7 @@ no finite limit. A setCategory(categoryId, gateHash, u95Bps, N, true) call is pr
 u95Bps ≤ 200 (Δp_max 2%) and N ≥ 150 (N_min); each is the registry calldata a Timelock operation carries
 (script/GovernanceOp.sol builds and proposes operations from calls).
 
-  python3 -m report.report        # writes report/report.json, report/crypto-price.json and docs_oracle/validation-report.md
+  python3 -m report.report        # writes report/report.json, report/crypto-price.json and report/validation-report.md
 """
 
 from __future__ import annotations
@@ -32,7 +32,7 @@ OUT = HERE / "report.json"
 
 def report_file(run: Run) -> Path:
     return OUT if run is PILOT else HERE / f"{run.name}.json"
-DOC = ROOT.parent.parent / "docs_oracle" / "validation-report.md"
+DOC = ROOT / "report" / "validation-report.md"
 C_R = Fraction(50)  # review cost, USD
 R_TR = Fraction(1, 10) * Fraction(2 * 3600, 365 * 86400)  # r·T_r: 10%/year for 2 h = 1/43,800
 DELTA_PMAX_BPS, N_MIN = 200, 150

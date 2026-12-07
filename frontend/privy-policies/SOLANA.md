@@ -5,7 +5,7 @@
 From `frontend/`:
 
 ```sh
-npm run privy:policies -- --solana src/config/public-manifest.solana.json ../services/automation/solana.example.json
+npm run privy:policies -- src/config/public-manifest.solana.json ../services/automation/solana.example.json
 ```
 
 The active definitions allow `signTransaction` for `place_order`, `cancel` and `cancel_all`, with the engine program and named market account constrained together. Protection additionally requires reduce-only IOC orders. They also include the two owner-approved Compute Budget instructions below. No transfer, key export, message signing, other engine instruction or other Compute Budget instruction is allowed. The signer exposes only transaction signing; W1 persists and broadcasts the signed bytes.

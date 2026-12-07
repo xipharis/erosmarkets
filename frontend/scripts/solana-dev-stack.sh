@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # CP12: start the local Solana stack for the browser (private validator, programs, one live market, kept priced).
 # Writes tmp/solana-dev/{public-manifest.solana.json,stack.json}. Ctrl-C stops it and removes the validator.
-# Needs the CP09 prerequisites in docs_port/TESTING.md (built programs, pinned DEX, Rust 1.96.0, Agave 4.1.2).
+# Needs built programs, the pinned DEX, Rust 1.96.0 and Agave 4.1.2 (solana/TOOLCHAIN.md).
 set -euo pipefail
 root="$(cd "$(dirname "$0")/../.." && pwd)"
 export PATH="$HOME/.local/share/solana/install/active_release/bin:$PATH"

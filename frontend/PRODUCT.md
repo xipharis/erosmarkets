@@ -8,9 +8,8 @@ web
 
 ## Stack
 
-Next.js (App Router) + TypeScript strict, viem 2.57.2 + wagmi, Privy (embedded wallets, policy-restricted
-delegated signing), Tailwind CSS. All frontend files live in `frontend/`. Confirmed by the user 2026-10-05;
-matches `docs_frontend/frontend.md`.
+Next.js (App Router) + TypeScript strict, `@solana/kit` and the generated program clients, Privy (embedded and
+external Solana wallets, policy-restricted delegated signing), Tailwind CSS. All frontend files live in `frontend/`.
 
 ## Users
 
@@ -23,30 +22,30 @@ participants on the resolution pages.
 
 ## Product Purpose
 
-Eros Markets lists binary event perpetuals on Monad: each market is a YES/NO question resolving at a
+Eros Markets lists binary event perpetuals on Solana: each market is a YES/NO question resolving at a
 scheduled time T. Traders buy and sell claims (1 claim pays 1 USDC on YES) on a fully on-chain limit
 order book, fully backed or leveraged, with an isolated reserve covering leveraged deficits. Success:
-a trader can fund, trade, manage risk and claim their payout with every number matching the contracts
-at a named block.
+a trader can fund, trade, manage risk and claim their payout with every number matching the programs
+at a named slot.
 
 ## Positioning
 
 Leveraged perpetual exposure to event outcomes, with exact on-chain risk: an isolated per-market
 reserve covers losses beyond collateral in exchange for a jump premium, so no trader ever owes a debt,
-and a three-layer oracle (CRE, model panel, human committee, UMA disputes) resolves the outcome.
+and a three-layer oracle (CRE, model panel, human committee, optimistic disputes) resolves the outcome.
 Prices are probabilities on a 0.001 tick grid; the whole book, margin kernel and settlement are on chain.
 
 ## Operating Context
 
-Trading sessions on desktop terminals (dense, multi-panel) and quick checks on mobile. Monad testnet
-(chain 10143), test collateral, sub-second blocks, gas charged on the limit. Market lifecycle runs on
+Trading sessions on desktop terminals (dense, multi-panel) and quick checks on mobile. Solana devnet,
+test collateral, ~400 ms slots, transaction fees in SOL. Market lifecycle runs on
 a clock: trading → final-day backing (T−12h30m, T−12h) → reduce-only (T−1h) → halt → oracle
 resolution → settlement preparation → claims. Many values can be legitimately unavailable (no index,
 mark warming up, sweep running) and must say so.
 
 ## Capabilities and Constraints
 
-- Authoritative spec for every screen, number and flow: `docs_frontend/frontend.md`.
+- Authoritative spec for every number: `docs/spec/risk_spec.md`.
 - Live chain reads from the start (user decision 2026-10-05). The deployed testnet market
   (`0x58c6…1b69`) is verified but not activated, has no price feed and is 1x; screens must render
   those states truthfully, not fake activity.

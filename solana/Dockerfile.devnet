@@ -2,7 +2,7 @@
 #   docker build -f solana/Dockerfile.devnet .
 # Runs solana/scripts/devnet/render-start.sh: RPC router, indexer (GraphQL on $PORT), spot maker + crank, index publisher,
 # market-ops. Keys and configs come from Render secret files, RPC URLs from environment variables; the disk at /app/tmp
-# holds journals and the index. The Monad worker and its Dockerfile are separate and unchanged.
+# holds journals and the index.
 FROM --platform=linux/amd64 oven/bun:1.3.13-debian@sha256:550178b0d9fefc73c8758eb1ee9bb7eff90747ba1008d80a5bb76695b3fd9265 AS bun
 
 FROM --platform=linux/amd64 node:24.21.0-bookworm-slim@sha256:51b1100cc2a83d370c6a60952e3f2989c8a43159d0e38586e090f3b3326efefd
@@ -21,7 +21,6 @@ RUN npm ci --prefix solana/clients --ignore-scripts --no-audit --no-fund && npm 
 COPY oracle/package.json oracle/bun.lock oracle/
 COPY oracle/packages oracle/packages
 COPY oracle/services oracle/services
-COPY oracle/e2e/package.json oracle/e2e/
 COPY oracle/workflows/listen/package.json oracle/workflows/listen/
 RUN cd oracle && bun install --frozen-lockfile --ignore-scripts
 COPY packages/pricefeed/package.json packages/pricefeed/package-lock.json packages/pricefeed/

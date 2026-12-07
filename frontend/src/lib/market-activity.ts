@@ -13,8 +13,7 @@ export type ActivityCache = {
 const key = (engine: string) => `market-activity:${engine.toLowerCase()}`;
 
 /** Accept only an exact listed engine; anything else is rejected without a write. */
-// The Solana build names markets by base58 account address; the EVM rule is unchanged.
-const ENGINE_ID = process.env.NEXT_PUBLIC_CHAIN === "solana" ? /^[1-9A-HJ-NP-Za-km-z]{32,44}$/ : /^0x[0-9a-fA-F]{40}$/;
+const ENGINE_ID = /^[1-9A-HJ-NP-Za-km-z]{32,44}$/; // a base58 market account address
 export function parseHeartbeat(body: unknown, engines: readonly string[]): string | undefined {
   const engine = (body as { engine?: unknown } | null)?.engine;
   if (typeof engine !== "string" || !ENGINE_ID.test(engine)) return undefined;

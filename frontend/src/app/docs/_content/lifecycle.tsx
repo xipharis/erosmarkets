@@ -1,5 +1,7 @@
 import Link from "next/link";
 import { Formula, Note, Table, type DocGroup } from "./kit";
+import * as s from "./solana/sections";
+import { resolutionLayers } from "./solana/pages";
 
 export const lifecycle: DocGroup = {
   title: "Market lifecycle",
@@ -22,7 +24,7 @@ export const lifecycle: DocGroup = {
           ]} />
           <p>The <strong>Trading deadlines</strong> strip in the terminal counts down to the next stage.</p>
         </> },
-        { id: "rationale", title: "Rationale", body: <p>At resolution, the price moves to 0 or 1 in a single block, leaving no opportunity for liquidation. Leverage must therefore be removed before that point. The full-backing check depends only on the account&apos;s two terminal values, not on a price, so the final-day floor is enforced even if the price feed is unavailable.</p> },
+        { id: "rationale", title: "Rationale", body: s.lifecycleRationale },
         { id: "floor", title: "Final-day floor", body: <Note tone="warn">
           <p>At <strong>T − 12h</strong>, the floor sweep transfers every account that is not fully backed to the reserve, regardless of its equity at the mark. The account&apos;s claim in the market becomes zero.</p>
           <p>Reach full backing during or before the grace window by topping up or reducing. The Backing floor guard <Link href="/docs/protection">protection rule</Link> can perform this automatically.</p>
@@ -40,19 +42,9 @@ export const lifecycle: DocGroup = {
     {
       slug: "resolution",
       title: "Resolution",
-      summary: "How outcomes are proposed, disputed and finalized by the ResolutionOracle.",
+      summary: "How outcomes are proposed, disputed and finalized by the oracle program and the Eros optimistic venue.",
       sections: [
-        { id: "layers", title: "Resolution layers", body: <>
-          <p>After a market halts, the ResolutionOracle determines its outcome through three layers:</p>
-          <Table rows={[
-            ["Layer", "Mechanism", "Used when"],
-            ["1. Data feeds", "A Chainlink CRE workflow reads the listed data source", "The market has a usable data feed"],
-            ["2. Model panel and committee", "Three independent model families assess public evidence; a 2-of-3 human committee reviews", "No feed is available, the feed times out, or the models disagree"],
-            ["3. Optimistic verification", "Proposals are posted as bonded assertions through UMA's optimistic oracle", "Every proposal from layers 1 and 2"],
-          ]} />
-          <p>Every proposal is bonded and can be disputed before it becomes final.</p>
-          <Note>On testnet, layer 1 runs on a single simulation node rather than a Chainlink DON, and disputes are decided by the Eros team through a sandbox oracle rather than by UMA voters.</Note>
-        </> },
+        { id: "layers", title: "Resolution layers", body: resolutionLayers },
         { id: "outcomes", title: "Outcomes", body: <Table rows={[
           ["Outcome", "Claim payout"],
           ["YES", "1"],

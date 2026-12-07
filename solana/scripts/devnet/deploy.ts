@@ -53,8 +53,8 @@ const PROGRAMS = [
 ] as const;
 /** CP14 task 1 output: the verifiable builds (oracle with the testnet faucet), apart from target/deploy. */
 const BUILD_DIR = join(REPO, 'tmp', 'devnet', 'build');
-/** Monad testnet deploy inputs reused for devnet (oracle/deployments/params.monad-testnet.json). */
-const MONAD_PARAMS = JSON.parse(readFileSync(join(REPO, 'oracle/deployments/params.monad-testnet.json'), 'utf8'));
+/** Oracle registry parameters (solana/config/oracle-params.json). */
+const ORACLE_PARAMS = JSON.parse(readFileSync(join(REPO, 'solana/config/oracle-params.json'), 'utf8'));
 
 const enc = getAddressEncoder();
 const pda = async (program: Address, ...seeds: (string | Uint8Array)[]) => (await getProgramDerivedAddress({ programAddress: program, seeds }))[0];
@@ -265,7 +265,7 @@ async function core(ctx: Ctx) {
   // Governed oracle set-up through the multisig, in one batch (one time-lock wait).
   const gov = createNoopSigner(vault);
   const ev = await eventAuthority(oracleId);
-  const g = MONAD_PARAMS.globals as Record<string, number>;
+  const g = ORACLE_PARAMS.globals as Record<string, number>;
   const committee = [k['committee-1'], k['committee-2'], k['committee-3']].map((x) => x.address)
     .sort((a, b) => Buffer.compare(Buffer.from(enc.encode(a)), Buffer.from(enc.encode(b))));
   const trustSet = await pda(oracleId, 'trust_set', u32le(1));
@@ -300,7 +300,7 @@ async function core(ctx: Ctx) {
         watchdog: (await oracle.findWatchdogPda({ watchdogKey: k.watchdog.address }))[0], venueConfig, eventAuthority: ev, program: oracleId,
         t: { forwarder: address(DECISIONS.creSimForwarder), forwarderState: address(DECISIONS.creSimForwarderState), production: false,
           workflowIds: [new Uint8Array(32), new Uint8Array(32)], workflowOwner: new Uint8Array(20),
-          workflowName: new TextEncoder().encode((MONAD_PARAMS.cre.workflowName as string).padEnd(10, '\0').slice(0, 10)),
+          workflowName: new TextEncoder().encode((ORACLE_PARAMS.cre.workflowName as string).padEnd(10, '\0').slice(0, 10)),
           runnerAttestor: k.attestor.address, committee, threshold: DECISIONS.committeeThreshold, watchdog: k.watchdog.address,
           venue: venue.EROS_VENUE_PROGRAM_ADDRESS } })] },
     { step: 'oracle-trust-set-1-active', label: 'activate_trust_set v1', check: async () => (await readOracle()).activeTrustSetId === 1,
@@ -311,10 +311,10 @@ async function core(ctx: Ctx) {
         if (!(await s.exists(treasury))) return false;
         const info = await s.rpc.getAccountInfo(treasury, { encoding: 'base64', commitment: 'finalized' }).send();
         const t = oracle.getTreasuryDecoder().decode(Buffer.from(info.value!.data[0], 'base64'));
-        return t.maxPerMarket === BigInt(MONAD_PARAMS.treasuryLimits.maxPerMarketAtoms) && t.maxOpenDisputes === MONAD_PARAMS.treasuryLimits.maxOpenDisputes;
+        return t.maxPerMarket === BigInt(ORACLE_PARAMS.treasuryLimits.maxPerMarketAtoms) && t.maxOpenDisputes === ORACLE_PARAMS.treasuryLimits.maxOpenDisputes;
       },
       instructions: [await oracle.getSetLimitsInstructionAsync({ governance: gov, eventAuthority: ev, program: oracleId,
-        maxPerMarket: BigInt(MONAD_PARAMS.treasuryLimits.maxPerMarketAtoms), maxOpenDisputes: MONAD_PARAMS.treasuryLimits.maxOpenDisputes })] },
+        maxPerMarket: BigInt(ORACLE_PARAMS.treasuryLimits.maxPerMarketAtoms), maxOpenDisputes: ORACLE_PARAMS.treasuryLimits.maxOpenDisputes })] },
   ];
   async function readOracle() {
     const info = await s.rpc.getAccountInfo(oracleConfig, { encoding: 'base64', commitment: 'finalized' }).send();
@@ -382,7 +382,7 @@ async function verify({ r, conn, squads, vault }: Ctx) {
     const ev = await eventAuthority(oracle.EROS_ORACLE_PROGRAM_ADDRESS);
     const res = await executeEarlyMustFail(conn, keypair(keyBytes(cluster, 'deployer')), squads, { label: 'sd31 early', instructions: [
       await oracle.getSetLimitsInstructionAsync({ governance: createNoopSigner(vault), eventAuthority: ev, program: oracle.EROS_ORACLE_PROGRAM_ADDRESS,
-        maxPerMarket: BigInt(MONAD_PARAMS.treasuryLimits.maxPerMarketAtoms), maxOpenDisputes: MONAD_PARAMS.treasuryLimits.maxOpenDisputes })] });
+        maxPerMarket: BigInt(ORACLE_PARAMS.treasuryLimits.maxPerMarketAtoms), maxOpenDisputes: ORACLE_PARAMS.treasuryLimits.maxOpenDisputes })] });
     console.log(`PASS  early execution rejected: ${res.error.split('\n')[0]}`);
     done(r, 'sd31-early-execute-rejected', [], { squadsTransactionIndex: res.index, error: res.error.split('\n')[0] });
   }

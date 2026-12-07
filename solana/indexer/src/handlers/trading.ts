@@ -1,13 +1,13 @@
-// Port of oracle/indexer/src/handlers/Trading.ts. Engine events arrive in EngineEvents batches (SD-18), flattened one
-// per variant. Kinds keep the EVM event names; `payload` keeps the EVM ABI's keys, order and Envio's JSON rendering
-// (integers as decimal strings, bytes as 0x-hex), with each value's signedness taken from that ABI.
+// Engine events arrive in EngineEvents batches (SD-18), flattened one per variant. `payload` keeps the field names and
+// order of abis/*.json and the API's JSON rendering (integers as decimal strings, bytes as 0x-hex), with each value's
+// signedness taken from those definitions.
 import { readFileSync } from 'node:fs'
 import { ROOT } from '../schema.ts'
 import { big, hex, lc, wide, type Handler, type IndexedEvent } from './util.ts'
 
 type AbiInput = { name: string; type: string }
 function abiEvents(file: string): Map<string, AbiInput[]> {
-  const raw = JSON.parse(readFileSync(ROOT + 'oracle/indexer/abis/' + file, 'utf8'))
+  const raw = JSON.parse(readFileSync(ROOT + 'solana/indexer/abis/' + file, 'utf8'))
   const abi = (Array.isArray(raw) ? raw : raw.abi) as { type: string; name: string; inputs: AbiInput[] }[]
   return new Map(abi.filter((e) => e.type === 'event').map((e) => [e.name, e.inputs]))
 }

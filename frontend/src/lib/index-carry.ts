@@ -1,5 +1,5 @@
 /**
- * Seconds an authenticated INDEX observation stays valid on Monad testnet (chain 10143). The
- * publisher sends about every 80 s; the engine's `pricingWindows()` reports the same carry.
+ * Seconds an authenticated INDEX observation stays valid (eros-math `TESTNET_INDEX_CARRY`). The
+ * publisher sends about every 80 s.
  */
 export const INDEX_CARRY_SECS = 120;

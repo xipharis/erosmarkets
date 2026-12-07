@@ -14,17 +14,6 @@ export async function simulateEpochRepair(simulate) {
   }
 }
 
-/** One journal-proven stale order may share an atomic batch with one post-only replacement. */
-export function verifyRepairCalldata(pending, decoded) {
-  const ids = cleanupIds(pending.cancelIds), places = decoded.args?.[1], order = places?.[0];
-  if (ids.length !== 1 || pending.functionName !== 'batch' || decoded.functionName !== 'batch'
-    || decoded.args?.[0]?.length !== 1 || Number(decoded.args[0][0]) !== ids[0]
-    || places?.length !== 1 || order.kind !== 2 || order.isBuy !== (pending.side === 'buy')
-    || order.reduceOnly !== false || order.tick !== pending.tick || order.size !== BigInt(pending.size)
-    || order.maxFills !== 8 || order.expiryBlock !== 0)
-    throw Error('MAKER_REPAIR_CALLDATA_MISMATCH');
-}
-
 /** A crossing race can cancel successfully without resting a replacement; retain both facts. */
 export function repairReceiptOutcome(input) {
   const { events, trader, pending } = input;

@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'bun:test'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { ORACLE_ROOT } from '../src/abi/sources'
+import { ORACLE_ROOT } from '../src/root'
 import { Path, bond, isWatchdogFresh, liveness, minVoidSecs } from '../src/bond'
 
 const read = (f: string) => JSON.parse(readFileSync(join(ORACLE_ROOT, 'vectors', f), 'utf8'))

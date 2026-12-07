@@ -3,7 +3,6 @@
 // unchanged `readHistory`, exactly as the chart does. Expected values by hand: an INDEX observation at 0.500, a
 // perp sample at 0.510 and a 3-lot fill at tick 505, all for one market, plus another market's row that must not
 // appear. The chart converts a WAD price p to p / 1e18 (0.5 and 0.51).
-process.env.NEXT_PUBLIC_CHAIN = 'solana'; // history's transaction-id rule is chosen at module load
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { generateKeyPairSigner, getBase58Decoder, getU256Encoder } from '@solana/kit';

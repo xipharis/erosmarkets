@@ -435,7 +435,7 @@
       "kind": "nav",
       "refersTo": "nav-link",
       "description": "Framed 48px bar; active link Ink with a 2px Signal underline.",
-      "html": "<nav class=\"ds-nav\"><strong class=\"ds-nav-brand\">Eros Markets</strong><a class=\"ds-nav-link\" href=\"#\">Markets</a><a class=\"ds-nav-link is-active\" href=\"#\" aria-current=\"page\">Trade</a><a class=\"ds-nav-link\" href=\"#\">Portfolio</a><span class=\"ds-nav-block\"><i></i>Monad testnet #68,371,062</span></nav>",
+      "html": "<nav class=\"ds-nav\"><strong class=\"ds-nav-brand\">Eros Markets</strong><a class=\"ds-nav-link\" href=\"#\">Markets</a><a class=\"ds-nav-link is-active\" href=\"#\" aria-current=\"page\">Trade</a><a class=\"ds-nav-link\" href=\"#\">Portfolio</a><span class=\"ds-nav-block\"><i></i>Solana devnet · slot 68,371,062</span></nav>",
       "css": ".ds-nav{display:flex;align-items:stretch;gap:0;height:48px;padding:0 16px;border:1px solid #0a0a0b;background:#f2f1ec;font-family:var(--font-geist-mono),ui-monospace,monospace}.ds-nav-brand{display:flex;align-items:center;margin-right:24px;font-size:14px;color:#0a0a0b}.ds-nav-link{position:relative;display:flex;align-items:center;padding:0 12px;color:#57544e;text-decoration:none;font-size:11px;letter-spacing:.08em;text-transform:uppercase;transition:color .15s}.ds-nav-link:hover{color:#0a0a0b}.ds-nav-link.is-active{color:#0a0a0b}.ds-nav-link.is-active::after{content:'';position:absolute;left:12px;right:12px;bottom:0;height:2px;background:#ff5a36}.ds-nav-link:focus-visible{outline:2px solid #ff5a36;outline-offset:-2px}.ds-nav-block{display:flex;align-items:center;gap:8px;margin-left:auto;font-size:11px;letter-spacing:.08em;text-transform:uppercase;color:#57544e}.ds-nav-block i{width:8px;height:8px;background:#ff5a36}"
     },
     {
@@ -451,7 +451,7 @@
       "kind": "custom",
       "refersTo": "panel-head-inverted",
       "description": "Ink panel that types live chain state behind a blinking block caret.",
-      "html": "<section class=\"ds-term\"><div class=\"ds-term-head\"><span>TERMINAL.SYS</span></div><div class=\"ds-term-body\"><div>&gt; connecting to monad testnet</div><div class=\"ds-caret\">&gt; market not yet activated</div></div></section>",
+      "html": "<section class=\"ds-term\"><div class=\"ds-term-head\"><span>TERMINAL.SYS</span></div><div class=\"ds-term-body\"><div>&gt; connecting to solana devnet</div><div class=\"ds-caret\">&gt; market not yet activated</div></div></section>",
       "css": ".ds-term{width:360px;background:#0a0a0b;color:#a8a59d;font-family:var(--font-geist-mono),ui-monospace,monospace;font-size:12px;line-height:1.7}.ds-term-head{display:flex;align-items:center;height:32px;padding:0 12px;box-shadow:inset 0 -1px 0 #2a2a2c;font-size:11px;letter-spacing:.08em;text-transform:uppercase}.ds-term-body{padding:16px}.ds-caret{color:#f2f1ec}.ds-caret::after{content:'';display:inline-block;width:.55em;height:1em;margin-left:2px;vertical-align:-.12em;background:currentColor;animation:ds-blink 1s steps(1) infinite}@keyframes ds-blink{0%,49%{opacity:1}50%,100%{opacity:0}}@media (prefers-reduced-motion:reduce){.ds-caret::after{animation:none}}"
     },
     {

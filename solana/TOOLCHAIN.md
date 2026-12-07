@@ -29,15 +29,14 @@ Exact versions only. Each was checked on 2026-11-29 against the source listed. C
 | Codama | `codama` 1.11.0, `@codama/renderers-js` 2.9.1 *(added in CP09)* | npm `latest` dist-tags | 2.0 is a release candidate and is not used. |
 | Node | unchanged: frontend `engines >=22`, Docker `node:24.21.0` | existing repo pins | Local machine: v25.9.0. |
 | Bun | 1.3.13 | existing Dockerfile pin; matches local | |
-| CP11 indexer (`solana/indexer`) | Node 24.21.0 (`node:sqlite`, as `packages/solana-tx`), `graphql` 16.11.0 (the `oracle/indexer` pin), `pg` 8.23.1 and `@types/pg` 8.23.1 *(added in CP11)*, `tsx` 4.23.15 / `typescript` 5.9.3 / `@types/node` 24.19.1 (existing pins) | npm `latest` for `pg` (published 2026-09-30) | SQLite locally, Postgres when hosted; serves the unchanged schema's Hasura query surface. |
+| CP11 indexer (`solana/indexer`) | Node 24.21.0 (`node:sqlite`, as `packages/solana-tx`), `graphql` 16.11.0, `pg` 8.23.1 and `@types/pg` 8.23.1 *(added in CP11)*, `tsx` 4.23.15 / `typescript` 5.9.3 / `@types/node` 24.19.1 (existing pins) | npm `latest` for `pg` (published 2026-09-30) | SQLite locally, Postgres when hosted; serves the unchanged schema's Hasura query surface. |
 
-## Existing EVM tools (unchanged; needed for R1, R2 and the CP06 parity harness)
+## Other tools
 
 CP09 uses Kit **8.6.0**, Codama **1.11.0**, JS renderer **2.9.1**, and the compatible Anchor-IDL converter `@codama/nodes-from-anchor` **1.5.6**. `@anchor-lang/core` is unnecessary and is not installed. Direct codegen formatting is pinned to Prettier **3.10.1**. Official Kit-compatible clients are `@solana-program/compute-budget` **0.20.0**, `token` **0.18.0**, `loader-v3` **0.8.0**, and `address-lookup-table` **0.16.0**. TypeScript **5.9.3**, Node types **24.19.1**, Zod **4.6.5** and existing tsx **4.23.15** are pinned in package manifests/locks. No Rust, Anchor, Agave or OpenBook pin changed. The frontend explicitly pins Kit **8.6.0** to satisfy official program-client peers under its existing `legacy-peer-deps` configuration; Privy remains **3.47.0**. Build local client/chain packages before npm packs them for frontend installation (`files: ["dist"]`).
 
 | Tool | Repo pin | Local machine on 2026-11-29 | Effect |
 |---|---|---|---|
-| Foundry | **1.8.3** (README, Dockerfile) | 1.8.3 (upgraded from 1.5.1 on 2026-11-29) | On 1.5.1, `forge build --sizes` applied the 24 KiB EIP-170 limit and 8 `BookGasTest` tests failed on an unknown cheatcode. On 1.8.3, run the engine tests with `FOUNDRY_PROFILE=ci` (see `docs_port/TESTING.md` R1). |
 | Python | 3 (standard library only for the reference) | 3.15.2 | `reference/tests/audit` also needs `numpy` for `verify_spec_vectors.py`. |
 
 ## Installing (a human runs these; the agent's sandbox may block installers)
@@ -52,6 +51,4 @@ export PATH="$HOME/.local/share/solana/install/active_release/bin:$PATH"
 cargo install --git https://github.com/otter-sec/anchor --tag v1.2.2 avm --locked
 avm install 1.2.2 && avm use 1.2.2
 
-# Foundry to the repo's pin
-foundryup -i 1.8.3
 ```

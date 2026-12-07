@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { followPolicy, nextFair } from '../src/native/spot-follow.js';
 import { spotLadder } from '../src/native/dex-spot.js';
 
-// Monad maker parity: 4 ticks per 100 claims (100,000 lots) of net demand, at most 10 per round, within [30, 970].
+// Policy: 4 ticks per 100 claims (100,000 lots) of net demand, at most 10 per round, within [30, 970].
 const p = { openTick: 500n, stepTicks: 4n, perLots: 100_000n, maxMoveTicks: 10n, minTick: 30n };
 
 test('the centre follows the owner journey: buy 175 YES on the perp, then sell 100 back, then a big YES run hits the per-round and range limits', () => {

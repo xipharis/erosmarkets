@@ -11,14 +11,6 @@
         "typescript": "5.9.3",
       },
     },
-    "e2e": {
-      "name": "@eros-oracle/e2e",
-      "version": "0.1.0",
-      "dependencies": {
-        "@eros-oracle/oracle-sdk": "workspace:*",
-        "viem": "2.57.2",
-      },
-    },
     "packages/feedspec": {
       "name": "@eros-oracle/feedspec",
       "version": "0.1.0",
@@ -206,8 +198,6 @@
     "@eros-oracle/committee-console": ["@eros-oracle/committee-console@workspace:services/committee-console"],
 
     "@eros-oracle/cre-listener": ["@eros-oracle/cre-listener@workspace:workflows/listen"],
-
-    "@eros-oracle/e2e": ["@eros-oracle/e2e@workspace:e2e"],
 
     "@eros-oracle/feedspec": ["@eros-oracle/feedspec@workspace:packages/feedspec"],
 

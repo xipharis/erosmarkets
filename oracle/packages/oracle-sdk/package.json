@@ -8,14 +8,12 @@
   "types": "src/index.ts",
   "exports": {
     ".": "./src/index.ts",
-    "./browser": "./src/browser.ts",
     "./solana": "./src/solana/index.ts",
     "./solana/signing": "./src/solana/signing.ts"
   },
   "scripts": {
     "test": "bun test",
-    "typecheck": "tsc --noEmit -p tsconfig.json",
-    "sync-abis": "bun scripts/sync-abis.ts"
+    "typecheck": "tsc --noEmit -p tsconfig.json"
   },
   "dependencies": {
     "@eros/chain": "file:../../../packages/chain",

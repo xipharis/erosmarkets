@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { createWalletGuard, runWalletCalls } from '../src/lib/wallet-safety.ts';
 
-const chainId = 10143;
+const chainId = 7565165;
 const external = '0x1111111111111111111111111111111111111111';
 const embedded = '0x2222222222222222222222222222222222222222';
 function session(address = external) {

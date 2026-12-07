@@ -2,7 +2,7 @@ import { deployment } from "@/config/deployment";
 import { historyDirections } from "./history-direction";
 export type HistoryEvent = {
   id: string; engine: string; kind: string; block: number; logIndex: number; timestamp: string;
-  txHash: `0x${string}`; owner?: string; trader?: string; maker?: string; taker?: string; orderId?: string; payload: string;
+  txHash: string; owner?: string; trader?: string; maker?: string; taker?: string; orderId?: string; payload: string;
 };
 export type HistorySnapshot = {
   events: HistoryEvent[]; prices: HistoryEvent[]; progress: number; complete: boolean;
@@ -116,7 +116,7 @@ async function readMakerOrders(chainId: number, engine: string, events: HistoryE
 }
 
 /** A transaction id: an EVM hash, or on the Solana build (CP12) a base58 signature (64 bytes → 64–88 characters). */
-const TX_ID = process.env.NEXT_PUBLIC_CHAIN === "solana" ? /^[1-9A-HJ-NP-Za-km-z]{64,88}$/ : /^0x[\da-fA-F]{64}$/;
+const TX_ID = /^[1-9A-HJ-NP-Za-km-z]{64,88}$/; // a base58 Solana transaction signature
 /** Reject malformed indexed payloads before rendering dates, amounts, prices or totals. */
 export function validatedEvents(events: HistoryEvent[], through: number): HistoryEvent[] {
   const unique = new Map<string, HistoryEvent>();

@@ -25,7 +25,7 @@ import { ReservePanel } from "./reserve-panel";
 import { OperationsPanel } from "./operations-panel";
 import { OracleMarket } from "./resolution";
 import { ResolutionBanner, ResolutionStory } from "./resolution-story";
-import { SpotHeader, SpotWorkspace, VenueBar, useKuruTrades } from "@/components/spot-terminal";
+import { SpotHeader, SpotWorkspace, VenueBar, useSpotTrades } from "@/components/spot-terminal";
 import { useSpot } from "@/lib/spot";
 import { nativeBinding } from "@/config/native";
 import { AccountHistory } from "./account-history";
@@ -46,7 +46,7 @@ export function Terminal({ manifest }: { manifest: MarketManifest }) {
   const spotView = native && (spotOnly || venue === "spot");
   // Each view polls only what it shows: the shared read proxy admits a few requests at a time.
   const spot = useSpot(manifest.engine, spotView ? owner.address : undefined, native ? block : undefined);
-  const kuruTrades = useKuruTrades(manifest.engine, native);
+  const spotTrades = useSpotTrades(manifest.engine, native);
   // A spot-only market's engine is a resolution anchor: none of the perp reads below apply to it.
   const market = useMarket(manifest.engine, spotOnly ? undefined : block);
   const snapshot = useTradingSnapshot(manifest.engine, owner.address, spotView ? undefined : block);
@@ -101,7 +101,7 @@ export function Terminal({ manifest }: { manifest: MarketManifest }) {
       <Link href="/markets" aria-label="Back to all markets" className="flex min-h-11 shrink-0 items-center gap-2 px-3 text-xs text-fg-2 hover:bg-hover hover:text-fg">
         <ArrowLeft size={15} aria-hidden /><span className="hidden sm:inline">Markets</span>
       </Link>
-      {spotView ? <SpotHeader manifest={manifest} s={spot.data} trades={kuruTrades.data?.trades} now={Number(head.data?.timestamp ?? BigInt(Math.floor(Date.now() / 1000)))} />
+      {spotView ? <SpotHeader manifest={manifest} s={spot.data} trades={spotTrades.data?.trades} now={Number(head.data?.timestamp ?? BigInt(Math.floor(Date.now() / 1000)))} />
         : <MarketHeader manifest={manifest} m={md} source={live.index} readError={!!live.error || publicUnavailable} />}
     </div>
     <ResolutionBanner manifest={manifest} m={md} onOpen={openResolution} />
@@ -117,7 +117,7 @@ export function Terminal({ manifest }: { manifest: MarketManifest }) {
       </ol>
       <span className="text-fg-3">{waking.detail}</span>
     </div>}
-    {spotView ? <SpotWorkspace manifest={manifest} halted={spotOnly ? !!spot.data?.resolved : !!md?.halted} spot={spot} trades={kuruTrades} live={live} /> : <div className={styles.workspace}>
+    {spotView ? <SpotWorkspace manifest={manifest} halted={spotOnly ? !!spot.data?.resolved : !!md?.halted} spot={spot} trades={spotTrades} live={live} /> : <div className={styles.workspace}>
       <div className={styles.chart} aria-busy={!md && !publicUnavailable}>
         <PriceAxis index={live.index} perp={live.perp}
           markUnit={md?.risk.markAvailable ? wadToUnit(md.risk.markWad) : undefined}

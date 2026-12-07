@@ -555,10 +555,10 @@ impl Env {
     }
 }
 
-/// The Monad testnet deployment's globals (`oracle/deployments/params.monad-testnet.json`).
+/// The deployment's registry globals (`solana/config/oracle-params.json`).
 pub fn testnet_globals() -> GlobalsArgs {
     let p = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-        .join("../../../oracle/deployments/params.monad-testnet.json");
+        .join("../../config/oracle-params.json");
     let v: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(p).unwrap()).unwrap();
     let g = &v["globals"];
     let n = |f: &str| g[f].as_u64().unwrap();

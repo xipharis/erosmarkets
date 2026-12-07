@@ -1,5 +1,5 @@
 //! CP07 piece 1a: the registry's §14.4 globals bounds and `createMarket` rules 2-6. The baseline is
-//! the Monad testnet deployment's globals (`oracle/deployments/params.monad-testnet.json`), valid by
+//! the deployment's registry globals (`solana/config/oracle-params.json`), valid by
 //! construction; each case breaks one rule and expects that rule's code in the EVM order (the
 //! `MarketRegistry` NatSpec), and a case breaking two rules expects the earlier code.
 #![allow(clippy::cast_possible_truncation, clippy::arithmetic_side_effects)] // JSON fixtures
@@ -9,7 +9,7 @@ use eros_oracle_core::types::*;
 
 fn testnet() -> Globals {
     let p = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-        .join("../../../oracle/deployments/params.monad-testnet.json");
+        .join("../../config/oracle-params.json");
     let v: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(p).unwrap()).unwrap();
     let g = &v["globals"];
     let n = |f: &str| g[f].as_u64().unwrap();

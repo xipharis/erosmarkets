@@ -1,12 +1,11 @@
-// CP11: the entity model and its Hasura-shaped GraphQL API. The entities are oracle/indexer/schema.graphql's, read
-// unchanged, plus solana/indexer/schema.additions.graphql (`extend type` blocks only: additions, never edits). The
-// API is derived exactly as oracle/indexer/test/queries.test.ts derives the API Envio serves from that file, so the
-// frontend's and services' queries run unchanged.
+// CP11: the entity model and its Hasura-shaped GraphQL API. The entities are schema.graphql's, plus
+// schema.additions.graphql (`extend type` blocks only: additions, never edits). The API has the Hasura shape the
+// frontend's and services' queries use (test/support/envio-surface.ts).
 import { readFileSync } from 'node:fs'
 import { buildSchema, type GraphQLSchema } from 'graphql'
 
 export const ROOT = new URL('../../../', import.meta.url).pathname
-export const BASE_SDL_PATH = ROOT + 'oracle/indexer/schema.graphql'
+export const BASE_SDL_PATH = ROOT + 'solana/indexer/schema.graphql'
 export const ADDITIONS_SDL_PATH = ROOT + 'solana/indexer/schema.additions.graphql'
 
 export type Scalar = 'ID' | 'String' | 'Int' | 'BigInt' | 'Boolean'
@@ -72,7 +71,7 @@ export const refColumn = (f: Field) => (f.entity ? `${f.name}_id` : f.name)
 /** Envio's `_meta` row (indexing progress per chain). */
 export const META_FIELDS = 'chainId: Int! progressBlock: Int! eventsProcessed: Int! bufferBlock: Int! firstEventBlock: Int sourceBlock: Int! readyAt: String isReady: Boolean! startBlock: Int! endBlock: Int'
 
-/** The Hasura API: the same derivation as oracle/indexer/test/queries.test.ts `hasuraSchema`. */
+/** The Hasura-shaped API: the same derivation as test/support/envio-surface.ts `hasuraSchema`. */
 export function apiSdl(entities: Entity[]): string {
   const out: string[] = ['scalar numeric', 'enum order_by { asc desc }']
   for (const s of ['String', 'Int', 'Boolean', 'numeric']) out.push(`input ${s}_comparison_exp { _eq: ${s} _neq: ${s} _gt: ${s} _lt: ${s} _gte: ${s} _lte: ${s} _in: [${s}!] _nin: [${s}!] }`)

@@ -3,8 +3,7 @@
   "private": true,
   "scripts": {
     "test": "bun test",
-    "typecheck": "tsc --noEmit -p .",
-    "build": "cre-compile main.ts out.wasm"
+    "typecheck": "tsc --noEmit -p ."
   },
   "dependencies": {
     "@chainlink/cre-sdk": "1.23.0",

@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { type Hex, concatHex, keccak256, numberToHex, toHex } from 'viem'
 import { privateKeyToAccount } from 'viem/accounts'
-import { ORACLE_ROOT } from '../src/abi/sources'
+import { ORACLE_ROOT } from '../src/root'
 import {
   HALF_N,
   type PanelResult,

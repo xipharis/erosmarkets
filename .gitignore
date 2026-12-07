@@ -1,6 +1,7 @@
 .env
 .env.*
 !.env.example
+# Test and run outputs (artifacts/port/...)
 artifacts
 
 # Local integration runs and Python caches.
@@ -20,7 +21,6 @@ secrets.md
 # Runtime journal archives (multi-hundred-MB; never commit)
 *.tgz
 
-# Local tool state, never tracked in this fork
-# (contracts/lib/ and oracle/lib/ are git submodules; see .gitmodules)
+# Local tool state, never tracked
 frontend/.vercel/
 frontend/.impeccable/questions/

@@ -31,6 +31,6 @@ test('open-order rows exclude expired, invalidated, foreign and recycled nodes',
  assert.deepEqual(openOrdersAt([base],context).map(o=>o.id),[id]);
 });
 test('receipt discovery isolates chain, market and wallet without storage',()=>{
- rememberOrders(10143,'0xabc','0xdef',[id,id]);assert.deepEqual(rememberedOrders(10143,'0xABC','0xDEF'),[id]);
- for(const args of [[1,'0xabc','0xdef'],[10143,'0x000','0xdef'],[10143,'0xabc','0x000']])assert.deepEqual(rememberedOrders(...args),[]);
+ rememberOrders(7565165,'0xabc','0xdef',[id,id]);assert.deepEqual(rememberedOrders(7565165,'0xABC','0xDEF'),[id]);
+ for(const args of [[1,'0xabc','0xdef'],[7565165,'0x000','0xdef'],[7565165,'0xabc','0x000']])assert.deepEqual(rememberedOrders(...args),[]);
 });

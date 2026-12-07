@@ -1,22 +1,6 @@
-# Render Blueprint: one always-on market supervisor. The user creates the account and service;
-# see docs/integration/RENDER_WORKER.md for the hand-off. Never use the free tier: it sleeps and
-# loses its filesystem, which breaks nonce and journal safety.
+# Render Blueprint for the Solana devnet services. Never run the writers on the free tier: it sleeps and loses its
+# filesystem, which breaks the journals. The current devnet hosting runs on Azure (solana/deploy/azure/compose.yaml).
 services:
-  - type: worker
-    name: eros-market-supervisor
-    runtime: docker
-    dockerfilePath: ./Dockerfile
-    plan: starter
-    numInstances: 1
-    autoDeploy: false
-    disk:
-      name: eros-private
-      mountPath: /app/tmp
-      sizeGB: 1
-    envVars:
-      - key: EROS_SUPERVISOR_CONFIG
-        value: tmp/redeploy-20261011/supervisor.json
-  # Solana writes are local-only until CP14 (assertLocalSolanaWrites).
   - type: worker
     name: eros-solana-market-supervisor
     runtime: docker
@@ -37,7 +21,7 @@ services:
     runtime: docker
     dockerfilePath: ./solana/Dockerfile.devnet
     dockerContext: .
-    branch: port/solana
+    branch: dev
     # Free plan (owner, 2026-12-07): router + indexer only (EROS_SERVICES=0). No disk: the indexer rebuilds from devnet
     # history after each restart or wake-up. The writers (makers, publisher, spot maker) need a persistent disk and run
     # elsewhere; to run them here, use a paid plan, add a disk at /app/tmp and set EROS_SERVICES=1.

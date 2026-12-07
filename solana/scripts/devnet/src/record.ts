@@ -1,6 +1,6 @@
 // The deployment record: public values only (addresses, signatures, slots, hashes). Every step records what it did,
 // so a rerun skips finished steps after re-checking them on chain. Written to tmp/devnet/<cluster>/record.json
-// (git-ignored); docs_port/DEVNET_DEPLOYMENT.md is generated from it.
+// (git-ignored); docs/devnet-deployment.md is generated from it.
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { REPO, type Cluster } from './env.ts';

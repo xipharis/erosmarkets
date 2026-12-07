@@ -1,4 +1,3 @@
-import { gasLimit, loadGas } from '@eros-oracle/oracle-sdk'
 import { describe, expect, test } from 'bun:test'
 import type { Hex } from 'viem'
 import { actOnContradiction, DISPUTE_MARGIN_SECS } from '../src/dispute'
@@ -7,7 +6,6 @@ import type { Page, Verdict } from '../src/types'
 import { Watchdog } from '../src/watchdog'
 import { event, FakeChain, ID, L1_URL, l1Proposal, tableFetch } from './fake'
 
-const gas = loadGas()
 const A1 = `0x${'a1'.repeat(32)}` as Hex
 const contradiction: Verdict = { kind: 'CONTRADICT', signals: [{ source: 'L1', outcome: 'NO', detail: 'home 1' }], reason: 'L1 NO against the proposed YES' }
 const pager = () => {
@@ -16,14 +14,14 @@ const pager = () => {
 }
 
 describe('acting on a contradiction', () => {
-  test('a live assertion is disputed with the float, with gas.json’s limit, and a human is paged', async () => {
+  test('a live assertion is disputed with the float, and a human is paged', async () => {
     const chain = new FakeChain()
     const p = l1Proposal(1)
     chain.propose(p, A1)
     const { page, pages } = pager()
-    const r = await actOnContradiction(p, contradiction, chain, gas, page)
+    const r = await actOnContradiction(p, contradiction, chain, page)
     expect(r.action).toBe('DISPUTED')
-    expect(chain.disputed).toEqual([{ id: ID, gas: gasLimit(gas, 'disputeViaVenue') }])
+    expect(chain.disputed).toEqual([{ id: ID }])
     expect(pages.map((x) => x.kind)).toEqual(['DISPUTED'])
   })
 
@@ -31,7 +29,7 @@ describe('acting on a contradiction', () => {
     const chain = new FakeChain()
     const p = l1Proposal(1)
     chain.propose(p)
-    expect(await actOnContradiction(p, contradiction, chain, gas, pager().page)).toEqual({ action: 'WAIT', reason: 'not asserted yet' })
+    expect(await actOnContradiction(p, contradiction, chain, pager().page)).toEqual({ action: 'WAIT', reason: 'not asserted yet' })
   })
 
   test('page only: too late, no float, limit reached, not this market’s watchdog, already disputed, superseded, a revert', async () => {
@@ -52,7 +50,7 @@ describe('acting on a contradiction', () => {
       chain.propose(p, A1)
       set(chain)
       const { page, pages } = pager()
-      const r = await actOnContradiction(p, contradiction, chain, gas, page)
+      const r = await actOnContradiction(p, contradiction, chain, page)
       expect(r.action).toBe('PAGED')
       expect((r as { reason: string }).reason).toContain(reason)
       expect(chain.disputed).toEqual([])
@@ -65,19 +63,19 @@ describe('acting on a contradiction', () => {
     const p = l1Proposal(1)
     chain.propose(p, A1)
     chain.t = chain.status.get(A1)!.expiresAt - DISPUTE_MARGIN_SECS - 1n
-    expect((await actOnContradiction(p, contradiction, chain, gas, pager().page)).action).toBe('DISPUTED')
+    expect((await actOnContradiction(p, contradiction, chain, pager().page)).action).toBe('DISPUTED')
   })
 })
 
 describe('heartbeat and float', () => {
-  test('a heartbeat when none was sent, then every 10 minutes, with gas.json’s limit', async () => {
+  test('a heartbeat when none was sent, then every 10 minutes', async () => {
     const chain = new FakeChain()
-    expect(await beat(chain, gas)).not.toBeNull()
-    expect(chain.beats).toEqual([gasLimit(gas, 'watchdogHeartbeat')])
+    expect(await beat(chain)).not.toBeNull()
+    expect(chain.beats).toEqual([chain.t])
     chain.t += HEARTBEAT_EVERY_SECS - 1n
-    expect(await beat(chain, gas)).toBeNull()
+    expect(await beat(chain)).toBeNull()
     chain.t += 1n
-    expect(await beat(chain, gas)).not.toBeNull()
+    expect(await beat(chain)).not.toBeNull()
     expect(chain.beats.length).toBe(2)
   })
 
@@ -111,7 +109,7 @@ describe('the loop', () => {
     const chain = new FakeChain()
     const { page, pages } = pager()
     const feed = tableFetch({ [L1_URL]: { body: event(1, 1) } })
-    const w = new Watchdog({ chain, gas, page, l1: { fetchFn: feed.fn }, model: { loadSnapshot: async () => null } })
+    const w = new Watchdog({ chain, page, l1: { fetchFn: feed.fn }, model: { loadSnapshot: async () => null } })
     const p = l1Proposal(1)
     chain.propose(p)
     chain.queue.proposals.push(p)
@@ -138,7 +136,7 @@ describe('the loop', () => {
       if (down) throw new TypeError('down')
       return new Response(body)
     }) as unknown as typeof fetch
-    const w = new Watchdog({ chain, gas, page, l1: { fetchFn }, model: { loadSnapshot: async () => null } })
+    const w = new Watchdog({ chain, page, l1: { fetchFn }, model: { loadSnapshot: async () => null } })
     const p = l1Proposal(1)
     chain.propose(p)
     chain.queue.proposals.push(p)

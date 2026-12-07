@@ -18,7 +18,7 @@ export function solanaExplorer(cluster: string, localRpcUrl?: string) {
   };
 }
 
-/** Parsed lazily: an EVM build never evaluates the Solana manifest. */
+/** Parsed once, on first use. */
 let parsed: ReturnType<typeof parseSolanaManifest> | undefined;
 export function solanaManifest() {
   parsed ??= parseSolanaManifest(verified);

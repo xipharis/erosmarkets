@@ -17,13 +17,6 @@ const entities = loadEntities()
 const ours = apiSchema(entities)
 const roots = new Set([...entities.flatMap((e) => [e.name, `${e.name}_by_pk`]), '_meta'])
 
-test('the Envio surface copy is verbatim from oracle/indexer/test/queries.test.ts', () => {
-  const source = readFileSync(ROOT + 'oracle/indexer/test/queries.test.ts', 'utf8')
-  const copy = readFileSync(new URL('./support/envio-surface.ts', import.meta.url), 'utf8')
-  const verbatim = /\/\/ BEGIN VERBATIM\n([\s\S]*?)\/\/ END VERBATIM/.exec(copy)![1]!.replace('export function hasuraSchema', 'function hasuraSchema')
-  assert.ok(source.includes(verbatim.trimEnd()), 'envio-surface.ts drifted from the EVM query test')
-})
-
 test('our API adds to Envio’s surface for the unchanged schema and breaks nothing', () => {
   assert.deepEqual(findBreakingChanges(envio, ours).map((c) => c.description), [])
   // The additions are really there (so the comparison above is not vacuous).

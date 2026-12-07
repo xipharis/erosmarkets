@@ -1,18 +1,19 @@
 "use client";
-
+// CP12 task 2: `@/components/providers`.
+// Same behaviour as `components/providers.tsx`: public reads work without Privy; the wallet provider is loaded only
+// after browser storage is confirmed, and a load failure leaves public markets available.
 import { useEffect, useState, type ComponentType, type ReactNode } from "react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { WagmiProvider, createConfig, createStorage, http } from "wagmi";
-import { chain, PRIVY_APP_ID, RPC_URL } from "@/config/chain";
+import { WagmiProvider } from "wagmi";
+import { PRIVY_APP_ID } from "@/config/chain";
 import { WalletSessionContext, unavailableWalletSession } from "./wallet-session";
+import { inertWagmi } from "./solana/inert-wagmi";
 
 export const PRIVY_ENABLED = PRIVY_APP_ID.length > 0;
-const readOnlyWagmi = createConfig({ chains: [chain], connectors: [], multiInjectedProviderDiscovery: false,
-  storage: createStorage({ key: "eros-public" }), transports: { [chain.id]: http(RPC_URL) }, ssr: true });
 
 export function Providers({ children }: { children: ReactNode }) {
   const [queryClient] = useState(() => new QueryClient({ defaultOptions: { queries: { retry: 1, staleTime: 3500, refetchOnWindowFocus: false } } }));
-  const [WalletProvider, setWalletProvider] = useState<ComponentType<{ children: ReactNode; queryClient: QueryClient }>>();
+  const [WalletProvider, setWalletProvider] = useState<ComponentType<{ children: ReactNode }>>();
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
@@ -28,9 +29,8 @@ export function Providers({ children }: { children: ReactNode }) {
       setError("Wallet login needs browser storage. Allow storage for this site and reload. Public markets remain available.");
       return;
     }
-    // A static import can crash the entire page before an error boundary mounts.
-    void import("./privy-wallet-provider").then(({ PrivyWalletProvider }) => {
-      if (!cancelled) setWalletProvider(() => PrivyWalletProvider);
+    void import("./solana/privy-provider").then(({ SolanaPrivyProvider }) => {
+      if (!cancelled) setWalletProvider(() => SolanaPrivyProvider);
     }).catch(() => {
       if (!cancelled) setError("Wallet services could not load. Reload to retry; public markets remain available.");
     });
@@ -38,10 +38,9 @@ export function Providers({ children }: { children: ReactNode }) {
   }, []);
 
   return <QueryClientProvider client={queryClient}>
-    {WalletProvider ? <WalletProvider queryClient={queryClient}>{children}</WalletProvider> : <WagmiProvider config={readOnlyWagmi}>
-      <WalletSessionContext.Provider value={{ ...unavailableWalletSession, configured: PRIVY_ENABLED, error }}>
-        {children}
-      </WalletSessionContext.Provider>
-    </WagmiProvider>}
+    <WagmiProvider config={inertWagmi}>
+      {WalletProvider ? <WalletProvider>{children}</WalletProvider>
+        : <WalletSessionContext.Provider value={{ ...unavailableWalletSession, configured: PRIVY_ENABLED, error }}>{children}</WalletSessionContext.Provider>}
+    </WagmiProvider>
   </QueryClientProvider>;
 }

@@ -45,7 +45,7 @@ trap 'kill -- -$indexer 2>/dev/null' EXIT; trap 'exit 143' INT TERM   # the supe
 faucet_key="${EROS_DEVNET_KEYS:-$HOME/keys/eros-devnet}/faucet-payer.json"
 faucet_env=(); [ -f "$faucet_key" ] && faucet_env=(SOLANA_DEVNET_FAUCET_KEYPAIR="$faucet_key")
 cd "$root/frontend"
-env ${faucet_env[@]+"${faucet_env[@]}"} NEXT_PUBLIC_CHAIN=solana SOLANA_RPC_URL="$rpc" NEXT_PUBLIC_SOLANA_EXPLORER_RPC_URL="$rpc" \
+env ${faucet_env[@]+"${faucet_env[@]}"} SOLANA_RPC_URL="$rpc" NEXT_PUBLIC_SOLANA_EXPLORER_RPC_URL="$rpc" \
   NEXT_PUBLIC_SOLANA_CHAIN_ID="$label" NEXT_PUBLIC_INDEXER_URL=/api/solana-indexer NEXT_PUBLIC_INDEXER_DEPLOYMENT="$label:$registry" \
   SOLANA_INDEXER_URL="$indexer_url" SOLANA_NATIVE_MANIFEST="$dev/native-dex.json" SOLANA_NATIVE_RPC="$rpc" \
   npx next dev -p "${PORT:-3000}"

@@ -63,7 +63,7 @@ export interface ViewIdentity {
   cutoff?: bigint; // accounting cutoff when the source view reports one
 }
 
-/** Mirrors RiskView.AccountRiskView (contracts/src/risk/RiskView.sol). */
+/** The engine's account risk view. */
 export interface AccountRiskViewRaw {
   trader: number;
   asOfTime: bigint;

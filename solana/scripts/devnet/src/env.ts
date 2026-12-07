@@ -17,7 +17,7 @@ export const CLUSTERS = {
 } as const;
 export type Cluster = keyof typeof CLUSTERS;
 
-/** Owner decisions recorded in docs_port/STATUS.md (2026-12-06). */
+/** Owner decisions (2026-12-06). */
 export const DECISIONS = {
   squadsThreshold: 2,
   squadsMembers: 3,
@@ -32,7 +32,7 @@ export const DECISIONS = {
   creSimForwarder: '7kuEAA3mSC1Tz8gQjnvH7bKFda9xSPRRin9SZbH49cNK',
   creSimForwarderState: '5Tipz3yhTBdVsDbaBxZkrp7Gjf3brGq5SKkxReefPMP7',
   /**
-   * Oracle globals v2 (owner decision 2026-12-06, devnet only): v1 (the Monad testnet globals) with three timing limits
+   * Oracle globals v2 (owner decision 2026-12-06, devnet only): v1 (the original testnet globals) with three timing limits
    * widened for sports feeds. bufferMaxSecs 7,200 and l1TimeoutMaxSecs 21,600 are the 2 h / 6 h the sports adapters use;
    * maxVoidSecs 2,592,000 (30 d) = maxListingHorizon 2,588,400 + the engine's 3,600 s capture grace, so a market can list
    * anywhere inside the horizon. Every other field is unchanged.

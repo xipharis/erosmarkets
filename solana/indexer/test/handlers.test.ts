@@ -1,5 +1,5 @@
-// The ported handlers on hand-built decoded events. Expected rows are worked out by hand from oracle/indexer's
-// handler rules (Trading.ts, ResolutionOracle.ts, Venue.ts, BondTreasury.ts) and lib.ts.
+// The handlers on hand-built decoded events. Expected rows are worked out by hand from the handler rules
+// (trading, oracle, venue and bond-treasury entities).
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { loadEntities } from '../src/schema.ts'

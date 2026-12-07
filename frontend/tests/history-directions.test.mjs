@@ -6,7 +6,7 @@ import { historyDirections } from "../src/lib/history-direction.ts";
 const engine = "0x1111111111111111111111111111111111111111", owner = "0x2222222222222222222222222222222222222222";
 const event = (id, kind, payload, block, logIndex = 0) => ({
   id: `${kind}-${id}`, engine, kind, orderId: String(id), block, logIndex,
-  timestamp: "1000", txHash: `0x${"12".repeat(32)}`, payload: JSON.stringify(payload),
+  timestamp: "1000", txHash: "5".repeat(88), payload: JSON.stringify(payload),
 });
 const placement = (id, overrides = {}) => event(id, "OrderPlaced", { id: String(id), trader: "7", flags: 1, tick: 400, size: "1000", ...overrides }, 1, id);
 const fill = (id) => event(id, "Fill", { makerOrder: String(id), maker: "7", taker: "8", tick: 400, size: "1000", makerFeeQ: "11", takerFeeQ: "13" }, 2, id);
@@ -16,7 +16,7 @@ const queryFor = (events, makerQuery) => async (query, variables) => {
   if (query.includes("$owner")) return { TradingEvent: events.slice(variables.offset, variables.offset + Math.min(17, variables.limit)) };
   return { TradingEvent: [] };
 };
-const read = (events, makerQuery) => readHistory(10143, engine, owner, 8, 100n, undefined, undefined, queryFor(events, makerQuery));
+const read = (events, makerQuery) => readHistory(7565165, engine, owner, 8, 100n, undefined, undefined, queryFor(events, makerQuery));
 
 test("maker lookup is engine-scoped, ID-chunked and paginates past small server caps", async () => {
   const events = Array.from({ length: 101 }, (_, i) => fill(i + 1));
@@ -26,7 +26,7 @@ test("maker lookup is engine-scoped, ID-chunked and paginates past small server 
     assert.match(query, /kind:\{_eq:"OrderPlaced"\}/);
     assert.match(query, /orderId:\{_in:\$ids\}/);
     assert.equal(v.engine, engine);
-    assert.equal(v.chain, 10143);
+    assert.equal(v.chain, 7565165);
     assert.equal(v.block, 100);
     assert.ok(v.ids.length <= 100);
     return { TradingEvent: v.ids.slice(v.offset, v.offset + 7).map(Number).map(id => placement(id)) };

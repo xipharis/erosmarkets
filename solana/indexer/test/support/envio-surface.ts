@@ -1,4 +1,4 @@
-// Envio's Hasura API surface: `hasuraSchema` copied VERBATIM from oracle/indexer/test/queries.test.ts (the reference the
+// The Hasura API surface the app's queries are written against: `hasuraSchema` (kept VERBATIM from the original reference; the
 // EVM indexer validates its queries against). test/api.test.ts fails if this copy drifts from that source.
 import { buildSchema, type GraphQLSchema } from 'graphql'
 

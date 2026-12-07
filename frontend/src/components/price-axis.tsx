@@ -25,7 +25,7 @@ type Props = {
   warming?: boolean;
   historyStatus: string;
   readError?: boolean;
-  /** Price source label, e.g. "Polymarket" or "Eros native (Kuru)". */
+  /** Price source label, e.g. "Polymarket" or "Eros native (OpenBook)". */
   source?: string;
 };
 

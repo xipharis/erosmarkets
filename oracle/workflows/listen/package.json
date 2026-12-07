@@ -4,8 +4,6 @@
   "type": "module",
   "scripts": {
     "typecheck": "tsc --noEmit",
-    "test": "bun test",
-    "start": "bun main.ts",
     "start:solana": "node --import tsx solana-main.ts",
     "test:solana": "node --import tsx --test solana.workflow.ts"
   },

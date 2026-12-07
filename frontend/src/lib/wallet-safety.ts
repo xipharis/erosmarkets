@@ -14,7 +14,7 @@ export function createWalletGuard(read: () => WalletSnapshot, account: Address, 
   if (!initial.ready || !initial.connectorUid || initial.address?.toLowerCase() !== account.toLowerCase()) {
     throw new Error("Select a connected wallet before continuing.");
   }
-  if (initial.chainId !== chainId) throw new Error("Switch your wallet to Monad testnet before continuing.");
+  if (initial.chainId !== chainId) throw new Error("Switch your wallet to Solana devnet before continuing.");
   let changed = false;
   const observe = () => {
     const next = read();

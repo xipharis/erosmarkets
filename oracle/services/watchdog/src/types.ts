@@ -65,8 +65,8 @@ export type WatchdogChain<TxId extends string = Hex> = {
   openDisputes(): Promise<{ open: number; max: number }>
   lastHeartbeat(): Promise<bigint>
   simulateDispute(id: Hex): Promise<void>
-  dispute(id: Hex, gas: bigint): Promise<TxId | null>
-  heartbeat(gas: bigint): Promise<TxId | null>
+  dispute(id: Hex): Promise<TxId | null>
+  heartbeat(): Promise<TxId | null>
 }
 
 export type Signal = {

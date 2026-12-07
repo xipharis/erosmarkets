@@ -1,6 +1,5 @@
 // Each tick: heartbeat if due, check new proposals (AGREE: done, UNSURE: page, CONTRADICT: dispute once asserted or
 // page), then check the float against live bonds.
-import type { GasTable } from '@eros-oracle/oracle-sdk'
 import type { Hex } from 'viem'
 import { actOnContradiction, type DisputeResult } from './dispute'
 import { beat, FloatWatch, floatStatus } from './heartbeat'
@@ -12,7 +11,6 @@ import { assertLiveness, DISPUTE_MARGIN_SECS } from './timing'
 
 export type WatchdogDeps<TxId extends string = Hex> = {
   chain: WatchdogChain<TxId>
-  gas: GasTable
   page: Page
   disputeMarginSecs?: bigint
   l1?: L1Deps
@@ -41,7 +39,7 @@ export class Watchdog<TxId extends string = Hex> {
     const log = this.d.log ?? (() => {})
     let heartbeat: TxId | null = null
     try {
-      heartbeat = await beat(this.d.chain, this.d.gas)
+      heartbeat = await beat(this.d.chain)
     } catch (e) {
       await this.d.page({ kind: 'HEARTBEAT_FAILED', detail: String(e) })
     }
@@ -66,7 +64,7 @@ export class Watchdog<TxId extends string = Hex> {
           await this.d.page({ kind: 'UNSURE', marketId: x.p.marketId, detail: `${what}: ${v.reason}`, data: { signals: v.signals } })
           checked.push({ proposal: x.p, verdict: v })
         } else {
-          const result = await actOnContradiction(x.p, v, this.d.chain, this.d.gas, this.d.page, this.d.disputeMarginSecs)
+          const result = await actOnContradiction(x.p, v, this.d.chain, this.d.page, this.d.disputeMarginSecs)
           checked.push({ proposal: x.p, verdict: v, result })
           if (result.action === 'WAIT') keep.push(x)
         }

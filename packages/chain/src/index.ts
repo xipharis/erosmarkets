@@ -1,7 +1,5 @@
-/** Transport identity; Solana addresses and genesis hashes remain case-sensitive. */
-export type ChainIdentity =
-  | { chain: 'evm'; chainId: number }
-  | { chain: 'solana'; genesisHash: string };
+/** Transport identity; Solana addresses and genesis hashes are case-sensitive. */
+export type ChainIdentity = { chain: 'solana'; genesisHash: string };
 
 export type ChainEvent = {
   programAddress: string;

@@ -1,7 +1,7 @@
 // CP14: Render secret files for one devnet market's hosted services (solana/scripts/devnet/render-start.sh).
 //   node --import tsx render-secrets.ts <slug> [--out DIR]     (default DIR: <keys>/render-secrets/<slug>, outside the repo)
 // Reads this machine's service configs (<keys>/services/<slug>/), rewrites every path to the container layout
-// (keys under /app/tmp/devnet/keys, deployment files under /app/tmp/devnet/devnet; the disk is mounted at /app/tmp) and
+// (keypairs in /etc/secrets, state under /app/tmp/devnet/keys, deployment files under /app/tmp/devnet/devnet; the disk is mounted at /app/tmp) and
 // every RPC URL to the in-container router, then writes flat files for Render's Secret Files (which have no folders).
 // RPC provider URLs are never written: they go in Render environment variables (SOLANA_NATIVE_RPC, SOLANA_HISTORY_RPC).
 import { copyFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
@@ -14,7 +14,9 @@ if (!slug) throw new Error('render-secrets.ts <slug> [--out DIR]');
 const keys = process.env.EROS_DEVNET_KEYS ?? join(homedir(), 'keys/eros-devnet');
 const src = join(keys, 'services', slug), dev = join(REPO, 'tmp/devnet/devnet');
 const outFlag = process.argv.indexOf('--out'), out = outFlag > 0 ? process.argv[outFlag + 1]! : join(keys, 'render-secrets', slug);
-const C_KEYS = '/app/tmp/devnet/keys', C_DEV = '/app/tmp/devnet/devnet', ROUTER = 'http://127.0.0.1:18999';
+// Keypairs are read where the secret files are mounted (/etc/secrets, outside the repository at /app: market-ops refuses
+// keys inside the repository); state stays on the disk under C_KEYS.
+const C_SECRETS = '/etc/secrets', C_KEYS = '/app/tmp/devnet/keys', C_DEV = '/app/tmp/devnet/devnet', ROUTER = 'http://127.0.0.1:18999';
 mkdirSync(out, { recursive: true, mode: 0o700 });
 
 const keypairs = new Map<string, string>(); // container file name → local path
@@ -22,7 +24,7 @@ const keypair = (local: string) => {
   const name = basename(local);
   if (keypairs.has(name) && keypairs.get(name) !== local) throw new Error(`two keypairs named ${name}`);
   keypairs.set(name, local);
-  return `${C_KEYS}/${name}`;
+  return `${C_SECRETS}/${name}`;
 };
 const services = JSON.parse(readFileSync(join(src, 'services.env.json'), 'utf8'));
 const ops = JSON.parse(readFileSync(join(src, 'market-ops.json'), 'utf8'));

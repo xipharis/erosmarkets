@@ -9,8 +9,7 @@ their own exporters and outputs are not modified.
     python3 solana/scripts/export_math_vectors.py --check  # exit 1 if the committed files differ
 
 Determinism: fixed seeds. The B-lane vectors replay `reference/b/export_vectors.py`'s generators
-in the same order with the same seed, so they are the exact inputs the Solidity differential test
-(`contracts/test/math/B/RiskDifferential.t.sol`) uses.
+in the same order with the same seed.
 """
 from __future__ import annotations
 
@@ -101,7 +100,7 @@ def a_vectors() -> dict:
     a, b = Account(0, 120_000_000 * Q), Account(0, 100_000_000 * Q)
     reserve = Account(0, 100_000_000_000 * Q)
     fees, rows = 0, []
-    for i in range(2000):  # same walk as reference/a/integrated_traces.py
+    for i in range(2000):  # the A-lane integrated trace walk (fixed seed)
         buy_a = i % 2 == 0
         lots, tick = rng.randint(1, 1000), rng.randint(1, 999)
         bf, sf = 3, 7
@@ -125,7 +124,7 @@ def a_vectors() -> dict:
 # --------------------------------------------------------------------------- B lane
 
 def b_vectors() -> dict:
-    rng = random.Random(bx.SEED)  # same order as bx.main()
+    rng = random.Random(bx.SEED)  # fixed generator order: the vectors depend on it
     margin = [[n, il, s(q), sec, s(mm), s(im), full] for n, il, q, sec, mm, im, full in bx.margin_vectors(rng)]
     tail = [[s(a0), s(a1), il, full, s(k)] for a0, a1, il, full, k in bx.tail_vectors(rng)]
     twap = [[[[smp.t, s(smp.price_wad), smp.valid] for smp in samples], end, win, avail, s(tw), cov]
@@ -140,7 +139,7 @@ def b_vectors() -> dict:
                     "hazard1WadPerDay": s(10**14), "epsilonWad": s(10**16), "gammaWad": s(15 * 10**17),
                     "sWad": s(5 * 10**15), "lambdaWadPerClaim": s(10**12), "template": "SCHEDULED",
                     "envelope": {"hSecs": [10**12], "sigmaWad": ["0"], "validFrom": 0, "validUntil": (1 << 64) - 1},
-                    "note": "contracts/test/math/B/B011.t.sol RiskFixture.profile(cap, true)"},
+                    "note": "B011 RiskFixture.profile(cap, true)"},
         "tolerance": "T-1: result >= reference upper bracket and result - ref <= max(ref / 1e12, 1000)",
         "margin": margin, "tail": tail, "twap": twap, "estimate": estimate,
         "bankruptcy": bankruptcy, "stage": stage,

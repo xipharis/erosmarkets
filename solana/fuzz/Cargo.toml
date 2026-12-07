@@ -1,7 +1,7 @@
 # CP15 coverage-guided fuzzing (cargo-fuzz 0.13.1, libFuzzer). Its own workspace: libFuzzer needs a
 # nightly toolchain and sanitizer flags the main workspace never uses. Cargo.lock starts as a copy
 # of ../Cargo.lock, so every shared dependency is the version the programs are tested with.
-# Run: see docs_port/TESTING.md (CP15 fuzzing).
+# Run from solana/fuzz: cargo +nightly fuzz run <target> (targets in fuzz_targets/).
 [package]
 name = "eros-fuzz"
 version = "0.0.0"
