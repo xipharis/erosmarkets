@@ -1,8 +1,5 @@
 <p align="center">
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/akronim26/eros-markets/main/docs/assets/eros-mark-on-dark.svg">
-    <img src="https://raw.githubusercontent.com/akronim26/eros-markets/main/docs/assets/eros-mark-on-light.svg" alt="Eros Markets logo" width="104" height="104">
-  </picture>
+  <img src="docs/assets/eros-logo.svg" alt="Eros Markets logo" width="104" height="104">
 </p>
 
 <h1 align="center">Eros Markets</h1>
