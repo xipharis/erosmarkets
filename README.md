@@ -7,7 +7,7 @@
 <p align="center">Long or short real-world event outcomes. Trade on Solana.</p>
 
 <p align="center">
-  <a href="https://erosmarkets.duckdns.org">Live on devnet</a> &middot;
+  <a href="https://eros.markets">Live on devnet</a> &middot;
   <a href="#key-features">Features</a> &middot;
   <a href="#architecture--user-flow">Architecture</a> &middot;
   <a href="#-quick-start">Quick start</a>
@@ -166,8 +166,8 @@ Exact pins are in [`solana/TOOLCHAIN.md`](solana/TOOLCHAIN.md):
 
 ```bash
 # Clone the repository
-git clone --recursive https://github.com/akronim26/eros-markets.git
-cd eros-markets/solana
+git clone https://github.com/xipharis/erosmarkets.git
+cd erosmarkets/solana
 
 # Build every program for SBF and regenerate the IDLs
 anchor build
@@ -199,7 +199,7 @@ npm run dev --prefix frontend
 
 Then open the URL Next.js prints, usually `http://localhost:3000`. The app talks to our Solana devnet deployment, which it checks against the committed manifest (`frontend/src/config/public-manifest.solana.json`) before reading or writing. To log in, set `NEXT_PUBLIC_PRIVY_APP_ID` in `frontend/.env.local` and allow your local URL in Privy. Without it you can still browse, you just can't sign anything. Keep RPC URLs that contain keys in the server-only `SOLANA_RPC_URL`; the browser reaches them through the app's `/api/solana-rpc` proxy.
 
-The frontend on its own won't start the price publisher, makers, keepers or indexer, and without them there's no market data. The hosted devnet stack is at [erosmarkets.duckdns.org](https://erosmarkets.duckdns.org).
+The frontend on its own won't start the price publisher, makers, keepers or indexer, and without them there's no market data. The hosted devnet stack is at [eros.markets](https://eros.markets).
 
 ### Development Team
 

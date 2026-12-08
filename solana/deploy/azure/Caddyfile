@@ -1,5 +1,9 @@
 # CP14: HTTPS for the hosted devnet app (installed as /etc/caddy/Caddyfile on the VM; certificate from Let's Encrypt).
-eros-devnet.koreacentral.cloudapp.azure.com, erosmarkets.duckdns.org {
+eros.markets, eros-devnet.koreacentral.cloudapp.azure.com {
 	encode zstd gzip
 	reverse_proxy 127.0.0.1:3000
+}
+
+www.eros.markets {
+	redir https://eros.markets{uri} permanent
 }
