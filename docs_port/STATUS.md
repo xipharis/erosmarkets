@@ -1755,6 +1755,13 @@ Owner chose Azure ($100 Azure for Students credit) over Render after the free-pl
 - Seen, not fixed: the Start page's log-in step says "email or Google", but the Solana Privy app has Google login off.
 - Commits: none (not asked).
 
+### 2026-12-08 agent — CP14 (tested oracle results on the Resolution page; testnet banner removed)
+- Owner: show earlier oracle results on the devnet site. Listing fresh demo markets on devnet was tried first and stopped: the engine requires T at least 24 h after listing (`MIN_LISTING_HORIZON`, risk_spec "Require T at least 24 hours after listing"); the one attempt (`demo-l1-sea-dal-20261207`) left an outcome vault, two OpenBook books and staged listing text on devnet (about 1.4 devnet SOL) and no market. Its tooling change and market files were removed.
+- Owner chose to show the CP13 full-stack run instead: `solana/scripts/export_oracle_results.py` writes `frontend/src/config/oracle-results.json` from `artifacts/port/CP13/run38-result.json` and `run38-stack.log` only (keeper oracle signatures, panel answers, committee signers, dispute, claims); `--check` confirms it is current. `/resolution` gains a "Tested results" section (five markets: CRE YES and NO, disputed YES, AI panel + committee INVALID, native YES). Each card shows an owner-chosen illustrative question whose true answer matches the outcome (TheSportsDB events 2475566 and 2475565; a non-existent exhibition final for INVALID), labelled "Illustrative question. Tested as: <the question the oracle answered>".
+- Owner: the full-width testnet strip is removed (the terminal keeps its one-line notice); the Resolution disclaimer no longer mentions UMA.
+- Tests (written first): `frontend/tests/oracle-results.test.mjs` (expected values read by hand from run 38) → 7/7; frontend `npm run test:unit` → 0 (206/206); `npx tsc --noEmit -p .` → 0. Browser: local preview (next dev, no services) checked by screenshot; live check after the VM rebuild.
+- Real vs mock: the results are real transactions of a private local validator run (not devnet); the questions on the cards are illustrative and labelled.
+
 ### <YYYY-MM-DD> <who> — <checkpoint(s)>
 - Did: <what changed>
 - Commits: <sha …>

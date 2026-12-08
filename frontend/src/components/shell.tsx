@@ -4,7 +4,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useHead } from "@/lib/reads";
 import { WalletButton } from "@/components/wallet";
-import { chainCopy, networkLabel } from "@/config/chain";
+import { networkLabel } from "@/config/chain";
 import { cx } from "./ui";
 import { BrandImage } from "./brand-image";
 
@@ -74,17 +74,8 @@ export function TopBar() {
 /** Testnet stand-ins are disclosed, never dressed up as production (frontend.md R11). */
 export function TestnetStrip() {
   const terminal = usePathname().startsWith("/m/");
-  if (terminal) return <div className="flex min-h-7 flex-wrap items-center gap-x-3 px-4 py-1 text-2xs text-fg-3 md:px-6">
+  if (!terminal) return null;
+  return <div className="flex min-h-7 flex-wrap items-center gap-x-3 px-4 py-1 text-2xs text-fg-3 md:px-6">
     <span className="font-medium text-signal-text">Testnet</span><span>Test collateral · no monetary value</span>
   </div>;
-  return (
-    <div className="label flex flex-wrap items-center gap-x-4 gap-y-0.5 px-6 py-2 text-fg-3 max-md:px-4">
-      <span className="font-semibold text-signal-text">// Testnet</span>
-      <span>Collateral is a test token, not USDC</span>
-      <span aria-hidden className="text-line max-md:hidden">/</span>
-      <span>Polymarket + Eros native ({chainCopy.venue}) prices · testnet oracle sandbox</span>
-      <span aria-hidden className="text-line max-md:hidden">/</span>
-      <span>Synthetic risk calibration · dynamic leverage up to 5×</span>
-    </div>
-  );
 }

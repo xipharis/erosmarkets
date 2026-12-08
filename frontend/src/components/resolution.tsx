@@ -13,6 +13,7 @@ import { OracleActions } from "@/components/oracle-actions";
 import { useMarketList } from "@/lib/market-list";
 import Link from "next/link";
 import { Chip, Row, SectionRule } from "./ui";
+import { TestedResults } from "./tested-results";
 
 const LIVE_STATES = new Set([5, 6, 7, 8]);
 
@@ -78,8 +79,8 @@ export function ResolutionPage() {
         proposal open to dispute before it becomes final. Payouts open only after the market&apos;s own settlement is prepared.
       </p>
       <p className="mt-6 max-w-3xl border-t border-b border-line py-3 text-xs leading-relaxed text-fg-2">
-        Disputes on testnet are decided by the Eros team through a sandbox oracle, not by UMA voters. Layer 1 runs on a single
-        simulation node, not a Chainlink DON.
+        Disputes on testnet are decided by the Eros arbiter multisig. Layer 1 runs on a single simulation node, not a
+        Chainlink DON.
       </p>
       <div className="mt-10">
         <SectionRule name="ORACLE_MARKETS" index={1} />
@@ -88,6 +89,10 @@ export function ResolutionPage() {
       <div className="frame mt-4">
         {entries.map(entry => <ResolutionEntry key={`${entry.id}:${entry.engine ?? "oracle"}`} {...entry} />)}
       </div>
+      <div className="mt-14">
+        <SectionRule name="TESTED_RESULTS" index={2} />
+      </div>
+      <TestedResults />
     </main>
   );
 }

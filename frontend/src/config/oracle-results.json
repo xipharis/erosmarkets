@@ -1,0 +1,253 @@
+{
+  "source": {
+    "run": 38,
+    "date": "2026-12-05",
+    "network": "private local Solana validator (full-stack run)",
+    "feed": "jsonplaceholder.typicode.com/todos/1"
+  },
+  "results": [
+    {
+      "scenario": "perp_yes",
+      "illustrative": "Did the Seattle Seahawks beat the Dallas Cowboys on 7 December 2026?",
+      "question": "Does test record #1 belong to user 1?",
+      "layer": "Layer 1 \u00b7 Chainlink CRE",
+      "summary": "The CRE workflow read the market's feed after the scheduled time and proposed YES; the bonded proposal passed its dispute window and the market finalized.",
+      "outcome": "YES",
+      "market": "7yta3YCBe3CQFQHhzsUBGbt61ET1PHE8dw4HhVvedDrz",
+      "steps": [
+        {
+          "label": "Trading halted at the scheduled time",
+          "signature": "2VDsEThvCQYe4q2Le6LwLy744kuvrababCgjR8JuZY76Cw6ehQFHHcXWA5yHLEZdwDYPKyRLjXTCLPYSV9Rc41iM"
+        },
+        {
+          "label": "Resolution requested (CRE workflow triggered)",
+          "signature": "5TnMD29AQy8etzzkXVHsCLSXqTb9YiCZEpCzWWC8GRYFYbpNV9VqQbp3Y6ryCtqV8B4NDnVy3zgkaqm7Jw3JTPjH"
+        },
+        {
+          "label": "Proposal asserted on the dispute venue",
+          "signature": "bMVC5scZqiLDdfhrP1UozcTox19rSqeEZM5ur2r7qenezkp7222JKhDrCxnEqDWGevhb2157eEuZPhSYP3Bv2tq"
+        },
+        {
+          "label": "Market finalized",
+          "signature": "4UdPwwBpayjZJAMyKEsjn7TZQmL2kQHxRLm82pUxYwwGxTkrxAStvXNAwWsEhcHrPpS3hmRnDdzn1s2PnAwgWrjp"
+        },
+        {
+          "label": "Payouts prepared",
+          "signature": "5MiiZ6NvbT3WqKYhk4qrJwNyccMJwxUYX6NMmrcAJxvgXB2Th9zDhjug1iH27LxivBUhmHRKzEb35V4WaxffjBWQ"
+        },
+        {
+          "label": "Settlement complete, claims open",
+          "signature": "2iMQbgguMKnqCrTQbA8dM1Tixe3nev5Upb3rtrXNpX6bgjBJNpjjfJuaQ2PavUwkrzoA9GNnvwF6YHsjsv7UiXHN"
+        }
+      ],
+      "claims": [
+        {
+          "paidAtoms": "50980000",
+          "signature": "4dYvUQ2qEMyjrivk7JpdHoW4AjMbYFgbyuB6UfNKBrKCvbuxzh4XVJ55d8Vm7y7t3q5f4L593LsCuhhPxtTwSeTd"
+        },
+        {
+          "paidAtoms": "48980000",
+          "signature": "4SzzdcjhaSviZ1wQE2Ny8bunt1q8MYcQ4G4jnJ6w6MHZQko9AEf39ecBA2QcmQ9dAEfNdSEm1sD1sbeKVPWKCvYG"
+        }
+      ]
+    },
+    {
+      "scenario": "perp_no",
+      "illustrative": "Did the Houston Texans beat the Pittsburgh Steelers on 6 December 2026?",
+      "question": "Does test record #1 belong to user 2?",
+      "layer": "Layer 1 \u00b7 Chainlink CRE",
+      "summary": "The same path with the feed reporting the other side: the CRE workflow proposed NO.",
+      "outcome": "NO",
+      "market": "3hsCygT65Cdz4MQeiL4nEQsRBvLDAjHPWri14PtZ5KzY",
+      "steps": [
+        {
+          "label": "Trading halted at the scheduled time",
+          "signature": "3V5ktDxty5wCuQpFUXkvxdoM7qJzL2NkmrUGUTp1gu88bcUDqFPkAtPHshsRyWwpd3jLFJrpwtgFKJZHhvrNEM18"
+        },
+        {
+          "label": "Resolution requested (CRE workflow triggered)",
+          "signature": "471nPdJpZZwYNkE5NNvycPuwSmFMQonEyQeV274P7TPDJkrCDofcfk5r51wJbDhGg15uSLHFa1nmgcYD7ykMejFB"
+        },
+        {
+          "label": "Proposal asserted on the dispute venue",
+          "signature": "DE8F5hRAHstFVfTHNzBLJNm9PT6WysKsPU52jLEW13LFaE3PJixZxJum8EnZhkNr3Ctjz6B4QukUv3aP273rT8A"
+        },
+        {
+          "label": "Market finalized",
+          "signature": "4K6KUJ8S43uAHHhtoZem5oAVoKs7CnRiXdy6GsSApdLjEiejMCYK2ifHQkKu77CqHNkeKBsWmUpxDu7k9ijEgh18"
+        },
+        {
+          "label": "Payouts prepared",
+          "signature": "2urNYfXBRVePGRrvASasaxfBKh3RnUBL9mJqptyypNxuKBQd5LjACM7LPbDKDm7xXoqAZ7u5euAGk4CQouZ4oZKJ"
+        },
+        {
+          "label": "Settlement complete, claims open",
+          "signature": "2NbLoKZ9ZWZL95mmZ89a2y8Ef9SspMcijJ1ymFWvn8AHectCBqoc8GRtTkStCxymp892v22bog879GFsQRcaftoD"
+        }
+      ],
+      "claims": [
+        {
+          "paidAtoms": "48980000",
+          "signature": "459iixM7jLcp1bkKSh4cp8WfgzhqMNTn1VT3q6WEqdsVTReSZ8oVcDNmkZhj4MHRVxkpJMUwP6sHUZyPYBsPZEof"
+        },
+        {
+          "paidAtoms": "50980000",
+          "signature": "3EwXkAqPZAFMqeXB9Ca4Hor5REBDStvpyP25qHqnKhSAEaP5Znu2BdKmxz7GsyXFbzqu9q8j5ZAWd1UTah1ZihxJ"
+        }
+      ]
+    },
+    {
+      "scenario": "disputed_resolution",
+      "illustrative": "Did the Pittsburgh Steelers beat the Houston Texans on 6 December 2026?",
+      "question": "Does test record #1 belong to user 1?",
+      "layer": "Layer 1 \u00b7 disputed",
+      "summary": "A YES proposal was disputed with a bond. The arbiter ruled the proposal truthful, so YES stood and the disputer's bond was lost.",
+      "outcome": "YES",
+      "market": "FqYZQfW62eqiWKNPNrRV3Ub5YtNN3gnJFTPnCxnuLChK",
+      "steps": [
+        {
+          "label": "Trading halted at the scheduled time",
+          "signature": "4X9ZZ9Tra364WvwRExCEkBTyqr8XZW5xvAxAHMcghPpWw5hhvU7EJrbBDxn3MvvFLNYSwp2yit2y6kvbx4SE5Lcc"
+        },
+        {
+          "label": "Resolution requested (CRE workflow triggered)",
+          "signature": "4cdggJh8UpuisP27tWJimgHsaQC7zx6CATexgpqFKgx8aEjExzopVD1YMwPJj9VuzFmqt4pRRUiFs4cTwGsNmQ3e"
+        },
+        {
+          "label": "Proposal asserted on the dispute venue",
+          "signature": "5fSeN86g6dahdczqGVqBmH4AneXR1t8Mc6ct5feywciJX368zMuuKe2w5B3C9EL9594QapbbQKqB8Vyvop3F6vJG"
+        },
+        {
+          "label": "Market finalized",
+          "signature": "2GJjvJjG8NELTCY5BKs2kHjzawSn7iWLt3QanC8R4xMwCctWMk2w8oUG9yTb6SpSsu2rrbAF2sVyJoqbjJ6hzYg8"
+        },
+        {
+          "label": "Payouts prepared",
+          "signature": "64Lt2YaQ996oMawzjYCRxTphEXGKjvT2ivG2hSjbSTqCQciiJGH8shoEeUfYferJyKp52wZZ1Ha51CX4MmGGQRk2"
+        },
+        {
+          "label": "Settlement complete, claims open",
+          "signature": "iH81nYfLmVzyHWWZe3jpRCsVfwm6a6CN3spqLpNkT7pyBjieGY6G3chy9XRyJha6FfqcjHCBqQTd4frDWWzdr3c"
+        }
+      ],
+      "claims": [
+        {
+          "paidAtoms": "50980000",
+          "signature": "3CVUUeEneJDaHWgyt9aWbhqKLurAavgTPA7mWUXLGFv28EHQ4vsC2JNh2iBGZqEYvtwsTEnSKnWxp3vLSF9N56we"
+        },
+        {
+          "paidAtoms": "48980000",
+          "signature": "4kJELYBCNhxuiJLAX8wWnJ4kahVfV3NCr8eTq2FrGXitXFu5EudiejDp7BmhVU2fB5xKnHTWrDXBgNgjNKAPL8Tm"
+        }
+      ],
+      "dispute": {
+        "bondAtoms": "2000000",
+        "truthful": true,
+        "disputeSignature": "5DdNt43CHjkzejLBNcyMLDmmhRULjAC6iE53HJtxUsYU6L2rFSC3Ez1WnwiHGAs3w26yb7qCLkXhQaZkGfsGJo4G",
+        "arbiterSignature": "5n1cDQbvCB6GMz3maF3oLRZZxzYKcSJraD1Cr9znfy8NCKrfSWWTQ2EQS3ZUW9uBzz7YeBtMHUGZHFgNmh1RDr8n"
+      }
+    },
+    {
+      "scenario": "perp_invalid",
+      "illustrative": "Will the referee of the 2026 Lunar Cup exhibition final declare a winner?",
+      "question": "Will the referee of the CP13 local exhibition match declare a winner?",
+      "layer": "Layer 2 \u00b7 AI panel + committee",
+      "summary": "No feed: three models from three providers answered, the result went to committee review, and two of three committee members signed the proposal (INVALID).",
+      "outcome": "INVALID",
+      "market": "7E8Pgd2JzJaPs4rw8cBT9Mi8UDWraj5qCZBZc2jctdKU",
+      "steps": [
+        {
+          "label": "Trading halted at the scheduled time",
+          "signature": "fmmZXF6A6xmCyEu9XhNZhGDUPaTEccqtr4Z6ypGctp9jJRaZWKZRNsvosoEf44L6Y8UYfSYkpr6T5HqY12dYww4"
+        },
+        {
+          "label": "Proposal asserted on the dispute venue",
+          "signature": "35WFHbpMTC4MNqQtKzpiYeVJmu6qeufvAf67oe65ULdufDdY4CDfJWXx2JHAbMqg8uPHUr2dYLgVSRgjqi3jU8D2"
+        },
+        {
+          "label": "Market finalized",
+          "signature": "3YinRQh6T4tfJyEdV2oZH7xoXJNWK3eVH5Atbz7HbejEXeLiVYvALCnXjiNJqHP5rv69YoHjvRRN9KYjfhvP1uYy"
+        },
+        {
+          "label": "Payouts prepared",
+          "signature": "4RbWERcr7eL84bvX9KscHommr6WHdYxtvWeAKQLJfQZNDjg6BMRimByXSU1986k874ffV9BC3DWvZaL4fFJTwqKC"
+        },
+        {
+          "label": "Settlement complete, claims open",
+          "signature": "3mdDMaJKctnyDw4MyUoem4XiDXhvCeoGPdQPu8chDnXwKGDiusUPQEJhjMUvYwEMjfLZV3xi24TVDCSsrc1r36tn"
+        }
+      ],
+      "claims": [
+        {
+          "paidAtoms": "49980000",
+          "signature": "2kyUqPVX9P9mMirmfu7MjFBGkPd9ggSygQ2ukE3GzKY8hhRa8k6MVHzaKnZnYucAomPeJuDL3Me9yHCyhkuEQnTo"
+        },
+        {
+          "paidAtoms": "49980000",
+          "signature": "JXt6YNB1yigUhPr1BKEoVzytBXBQp3r4zYC4eEbbMdd87puAEGZiDPGeAg1wsz47D1w2k2CqTnzotsGarFfJ4YK"
+        }
+      ],
+      "panel": [
+        {
+          "model": "aicredits:anthropic/claude-sonnet-5.5@2026-10-04",
+          "answer": "ABSTAIN",
+          "confidence": 0.95
+        },
+        {
+          "model": "google:gemini-3.8-flash@2026-10-03",
+          "answer": "ABSTAIN",
+          "confidence": 1
+        },
+        {
+          "model": "groq:openai/gpt-oss-120b@2026-10-03",
+          "answer": "ABSTAIN",
+          "confidence": 0.99
+        }
+      ],
+      "committee": {
+        "signers": [
+          "Ci7eF7PvbQcTmPRzUPpnh9j7H79M7xNm3N6D6imKQBQ4",
+          "Exa6gd2MG5dUz42NgMrcUg2KUtZBuc6Pux88m2CsfF93"
+        ],
+        "threshold": "2 of 3",
+        "submitted": "4AmeQp3sqH4GZq7Bywg4k3ypRb3WEahYFc7dQCygJcb9fv8oFyMBBUpjWjjXUiAUKGBe4PvcWDEYyH5oNQbK6oEu"
+      }
+    },
+    {
+      "scenario": "native_market",
+      "illustrative": "Did the Seattle Seahawks score more than 30 points against the Dallas Cowboys on 7 December 2026?",
+      "question": "Does test record #1 belong to user 1?",
+      "layer": "Layer 1 \u00b7 native market",
+      "summary": "An Eros-native market: YES/NO tokens traded on OpenBook, the CRE workflow proposed YES, and the YES tokens were redeemed for collateral.",
+      "outcome": "YES",
+      "market": "H7pDLn3ArtPf588DzZ9uubVxALMPUKEs5nbLqTy9KFK1",
+      "steps": [
+        {
+          "label": "Trading halted at the scheduled time",
+          "signature": "43ijxXjjGGm1jhppLDaZaHJg3FdV4ExSHpTn1AwVATqkTaUDnyn9ynPRUcZt4hn8mFbay8s2PzPpv9kc9B1BEGpU"
+        },
+        {
+          "label": "Resolution requested (CRE workflow triggered)",
+          "signature": "3HPeErxBnNwMxMokrYaXaKYoCTphdTqRGjXEddJaXPeJLmEwHgHc614SmMEiES9tyZFy6NZqEbWy7cuBtmQYro5q"
+        },
+        {
+          "label": "Proposal asserted on the dispute venue",
+          "signature": "2xsjiBYXfyyBoMVTpte1keuzZ62f4byec3xNEWV5zMkYYiEjNjXbo2msY5yn4aQNo6m7QaLnBXJckw3H6ndG3KY1"
+        },
+        {
+          "label": "Market finalized",
+          "signature": "2NpK5RWggojxs9MF9cEYsfx7MTC9uvAVrpGa15vefgSQenUt2av1WxdYiu7A6drE8SW6UC4ereDYrApgqxUy3KY4"
+        },
+        {
+          "label": "Payouts prepared",
+          "signature": "4yM6KB8Wyta6jCVHCgUUPHubyHHthN62cywddfUucKb1qAFfSWAZS4H398xWkKuEbLtXVZtgsKxBGxSvj5qBRPes"
+        },
+        {
+          "label": "Settlement complete, claims open",
+          "signature": "4azDBBUEgdoEgdRtbrTkfeY6o8LMBYLjU5ixpCNGVcZ74LCyBG6ta5gjqDb5j5SkCLd1MkwJGkfiHPkeCgnhvZBb"
+        }
+      ],
+      "claims": []
+    }
+  ]
+}
